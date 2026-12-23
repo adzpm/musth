@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import secrets
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -47,6 +48,12 @@ class State:
 
 
 def make_handler(token, console, state, port_holder):
+    # One adb conversation at a time. Actions wait for it; a status check that
+    # finds it taken answers "busy" with the last known state instead of
+    # starting a second adb call that would be slow or fail.
+    adb_lock = threading.RLock()
+    last = {"status": None}
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "musth"
 
@@ -115,19 +122,28 @@ def make_handler(token, console, state, port_holder):
             url = urlparse(self.path)
             try:
                 body = self._body()
-                if url.path == "/api/console/send":
-                    return self._console_send(parse_qs(url.query), body)
-                if url.path == "/api/console/restore":
-                    return self._console_restore()
-                if url.path == "/api/console/screenshot":
-                    png = console.screenshot()
-                    return self._send(HTTPStatus.OK, png, "image/png")
-                if url.path == "/api/console/remove":
-                    return self._console_remove(json.loads(body or b"{}"))
+                if url.path.startswith("/api/console/"):
+                    if not adb_lock.acquire(timeout=300):
+                        return self._error(HTTPStatus.SERVICE_UNAVAILABLE, "console is busy")
+                    try:
+                        return self._console_action(url, body)
+                    finally:
+                        adb_lock.release()
             except ConsoleError as e:
                 return self._error(HTTPStatus.BAD_GATEWAY, str(e))
             except (ValueError, OSError) as e:
                 return self._error(HTTPStatus.BAD_REQUEST, str(e))
+            return self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
+
+        def _console_action(self, url, body):
+            if url.path == "/api/console/send":
+                return self._console_send(parse_qs(url.query), body)
+            if url.path == "/api/console/restore":
+                return self._console_restore()
+            if url.path == "/api/console/screenshot":
+                return self._send(HTTPStatus.OK, console.screenshot(), "image/png")
+            if url.path == "/api/console/remove":
+                return self._console_remove(json.loads(body or b"{}"))
             return self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
 
         # ------------------------------------------------------- handlers
@@ -151,10 +167,20 @@ def make_handler(token, console, state, port_holder):
             self._send(HTTPStatus.OK, data, ctype, extra)
 
         def _console_status(self):
-            try:
-                s = console.status()
-            except ConsoleError as e:
-                s = {"adb": True, "connected": False, "error": str(e)}
+            if adb_lock.acquire(blocking=False):
+                try:
+                    s = console.status()
+                except Exception as e:  # never let a status check drop the connection
+                    s = {"state": "error", "adb": True, "connected": False, "message": str(e)}
+                finally:
+                    adb_lock.release()
+                if s.get("state") != "slow" or not last["status"]:
+                    last["status"] = s
+                else:
+                    s = {**last["status"], "state": "slow", "message": s.get("message", "")}
+            else:
+                s = {**(last["status"] or {"adb": True, "connected": False}), "state": "busy"}
+            s = dict(s)
             s["previous"] = state.data.get("previous")
             s["installed"] = state.data.get("installed", [])
             return self._send(HTTPStatus.OK, s)

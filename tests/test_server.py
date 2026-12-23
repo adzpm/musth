@@ -26,7 +26,7 @@ class FakeConsole:
         self.calls = []
 
     def status(self):
-        return {"adb": True, "connected": True, "active": self.active, "font": "2"}
+        return {"state": "ok", "adb": True, "connected": True, "active": self.active, "font": "2"}
 
     def install(self, slug, data):
         self.calls.append(("install", slug, len(data)))
@@ -152,6 +152,116 @@ class ConsoleCommandTest(unittest.TestCase):
             self.assertIn(part, script)
         with self.assertRaises(ConsoleError):
             c.apply('x"; rm -rf /; "')
+
+
+def runner_with(devices_out, shell=None):
+    def runner(cmd, **kw):
+        if cmd[1] == "devices":
+            if isinstance(devices_out, Exception):
+                raise devices_out
+            return subprocess.CompletedProcess(cmd, 0, devices_out, "")
+        if shell:
+            return shell(cmd, **kw)
+        return subprocess.CompletedProcess(cmd, 0, "musth-x\n1\n", "")
+    return runner
+
+
+class StatusTest(unittest.TestCase):
+    """The page used to say "adb not found" whenever /api/console failed. A
+    timed-out adb call raised out of the handler, the server dropped the
+    connection, and the page took any failed request for a missing adb."""
+
+    ONE = "List of devices attached\nabc\tdevice\n\n"
+
+    def test_slow_shell_is_slow_not_missing(self):
+        def slow(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        s = Console(adb="/bin/true", runner=runner_with(self.ONE, slow)).status()
+        self.assertEqual(s["state"], "slow")
+        self.assertTrue(s["adb"])
+
+    def test_slow_devices_is_slow(self):
+        s = Console(adb="/bin/true", runner=runner_with(subprocess.TimeoutExpired(["adb"], 15))).status()
+        self.assertEqual(s["state"], "slow")
+
+    def test_daemon_starting_is_no_device(self):
+        out = "* daemon not running; starting now at tcp:5037\n* daemon started successfully\nList of devices attached\n\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(out)).status()["state"], "no-device")
+
+    def test_unauthorized_and_several(self):
+        un = "List of devices attached\nabc\tunauthorized\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(un)).status()["state"], "unauthorized")
+        two = "List of devices attached\nabc\tdevice\ndef\tdevice\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(two)).status()["state"], "several")
+
+    def test_ok(self):
+        s = Console(adb="/bin/true", runner=runner_with(self.ONE)).status()
+        self.assertEqual((s["state"], s["active"], s["font"]), ("ok", "musth-x", "1"))
+
+    def test_missing_adb(self):
+        import musth.console as mc
+        saved = mc.find_adb
+        mc.find_adb = lambda: None
+        try:
+            self.assertEqual(Console(runner=runner_with(self.ONE)).status()["state"], "no-adb")
+        finally:
+            mc.find_adb = saved
+
+
+class StatusOverHttpTest(unittest.TestCase):
+    def serve(self, console):
+        self.tmp = tempfile.mkdtemp()
+        self.httpd = make_server(0, console=console, state=State(os.path.join(self.tmp, "s.json")), token="t")
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.port = self.httpd.server_address[1]
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        shutil.rmtree(self.tmp)
+
+    def get_status(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/api/console", headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t"})
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+
+    def test_timeout_answers_instead_of_dropping(self):
+        def slow(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        self.serve(Console(adb="/bin/true", runner=runner_with(StatusTest.ONE, slow)))
+        status, body = self.get_status()
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"], "slow")
+        self.assertTrue(body["adb"])
+
+    def test_status_during_send_is_busy(self):
+        gate = threading.Event()
+        entered = threading.Event()
+
+        class Blocking(FakeConsole):
+            def install(self, slug, data):
+                entered.set()
+                gate.wait(10)
+                return super().install(slug, data)
+
+        self.serve(Blocking())
+        self.assertEqual(self.get_status()[1]["active"], "Stock")
+
+        def send():
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("POST", "/api/console/send?name=x", body=b"PK..",
+                      headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t"})
+            c.getresponse().read()
+
+        t = threading.Thread(target=send)
+        t.start()
+        self.assertTrue(entered.wait(5))
+        status, body = self.get_status()
+        self.assertEqual((status, body["state"]), (200, "busy"))
+        self.assertTrue(body["connected"])  # last known state, not "adb not found"
+        gate.set()
+        t.join(10)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")

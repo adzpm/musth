@@ -54,29 +54,44 @@ def folder_for(slug):
     return PREFIX + slug
 
 
+class ConsoleTimeout(ConsoleError):
+    pass
+
+
 class Console:
     def __init__(self, adb=None, runner=subprocess.run):
-        self.adb = adb or find_adb()
+        self._adb_path = adb
         self.run = runner
+
+    @property
+    def adb(self):
+        # Looked up again until found, so installing adb needs no restart.
+        if not self._adb_path:
+            self._adb_path = find_adb()
+        return self._adb_path
 
     def _adb(self, *args, timeout=60, check=True):
         if not self.adb:
             raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
-        proc = self.run([self.adb, *args], capture_output=True, text=True, timeout=timeout)
+        try:
+            proc = self.run([self.adb, *args], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise ConsoleTimeout(f"adb {args[0]} did not answer within {timeout} s")
+        except OSError as e:
+            raise ConsoleError(f"could not run adb: {e}")
         if check and proc.returncode != 0:
             raise ConsoleError((proc.stderr or proc.stdout or "adb failed").strip())
         return proc
 
     def devices(self):
-        out = self._adb("devices").stdout
-        return [ln.split()[0] for ln in out.splitlines()[1:] if ln.strip().endswith("\tdevice")]
-
-    def connected(self):
-        try:
-            n = len(self.devices())
-        except (ConsoleError, OSError, subprocess.TimeoutExpired):
-            return False
-        return n == 1
+        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ..."""
+        out = self._adb("devices", timeout=15).stdout
+        pairs = []
+        for ln in out.splitlines():
+            parts = ln.split("\t")
+            if len(parts) == 2 and not ln.startswith(("*", "List of")):
+                pairs.append((parts[0].strip(), parts[1].strip()))
+        return pairs
 
     def shell(self, script, timeout=60):
         proc = self._adb("shell", script, timeout=timeout, check=False)
@@ -85,16 +100,38 @@ class Console:
         return proc.stdout
 
     def status(self):
+        """What is going on with the console, as one of these states:
+        no-adb, no-device, several, unauthorized, offline, slow, error, ok.
+        A slow or failed call is reported as such, never as adb missing."""
         if not self.adb:
-            return {"adb": False, "connected": False}
-        if not self.connected():
-            return {"adb": True, "connected": False}
-        out = self.shell(
-            f'{ENV}; printf "%s\\n%s\\n" "$(GET_VAR config theme/active)" '
-            '"$(GET_VAR config settings/advanced/font)"'
-        )
+            return {"state": "no-adb", "adb": False, "connected": False}
+        base = {"adb": True, "connected": False}
+        try:
+            devs = self.devices()
+        except ConsoleTimeout as e:
+            return {**base, "state": "slow", "message": str(e)}
+        except ConsoleError as e:
+            return {**base, "state": "error", "message": str(e)}
+        ready = [d for d in devs if d[1] == "device"]
+        if not devs:
+            return {**base, "state": "no-device"}
+        if len(ready) > 1:
+            return {**base, "state": "several"}
+        if not ready:
+            return {**base, "state": devs[0][1] if devs[0][1] in ("unauthorized", "offline") else "error",
+                    "message": f"device is {devs[0][1]}"}
+        try:
+            out = self.shell(
+                f'{ENV}; printf "%s\\n%s\\n" "$(GET_VAR config theme/active)" '
+                '"$(GET_VAR config settings/advanced/font)"',
+                timeout=20,
+            )
+        except ConsoleTimeout as e:
+            return {**base, "state": "slow", "message": str(e)}
+        except ConsoleError as e:
+            return {**base, "state": "error", "message": str(e)}
         lines = (out.splitlines() + ["", ""])[:2]
-        return {"adb": True, "connected": True, "active": lines[0].strip(), "font": lines[1].strip()}
+        return {**base, "state": "ok", "connected": True, "active": lines[0].strip(), "font": lines[1].strip()}
 
     def install(self, slug, archive_bytes):
         """Unpack the archive into THEME_DIR/musth-<slug>, replacing an older copy."""

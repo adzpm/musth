@@ -395,26 +395,72 @@ async function api(path, opts = {}) {
   return type.includes('json') ? res.json() : res.blob();
 }
 
+// Text for each state the server reports (see Console.status in musth/console.py).
+const STATE_TEXT = {
+  'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
+  'no-device': 'no console connected',
+  several: 'more than one device connected; unplug the others',
+  unauthorized: 'connected but adb is not authorised on the console',
+  offline: 'console is offline to adb; replug the cable',
+  slow: 'console is slow to answer, trying again',
+  busy: 'busy with the last action',
+  error: 'adb error',
+};
+
 let consoleState = { connected: false };
+let actionRunning = false;
 async function checkConsole() {
+  let next;
   try {
-    consoleState = await api('/api/console');
+    next = await api('/api/console');
   } catch (e) {
-    consoleState = { connected: false, error: e.message };
+    // The page could not reach its own server; that says nothing about adb.
+    next = { state: 'server', connected: false, message: 'builder server not reachable: is python3 server.py running?' };
   }
+  // A busy or slow answer keeps what we knew, so the line does not flap.
+  if ((next.state === 'busy' || next.state === 'slow') && consoleState.connected) {
+    next = { ...consoleState, state: next.state, previous: next.previous, installed: next.installed };
+  }
+  consoleState = next;
   const s = $('console-status');
-  if (!consoleState.adb) s.textContent = 'Console: adb not found';
-  else if (!consoleState.connected) s.textContent = 'Console: not connected';
-  else s.textContent = `Console: connected, theme “${consoleState.active}”`;
+  const st = consoleState.state;
+  if (consoleState.connected) {
+    s.textContent = `Console: connected, theme “${consoleState.active}”` + (st === 'busy' || st === 'slow' ? ` (${STATE_TEXT[st]})` : '');
+  } else if (st === 'server') {
+    s.textContent = `Console: ${consoleState.message}`;
+  } else {
+    const detail = st === 'error' && consoleState.message ? `: ${consoleState.message}` : '';
+    s.textContent = `Console: ${STATE_TEXT[st] || 'not connected'}${detail}`;
+  }
   s.classList.toggle('ok', Boolean(consoleState.connected));
-  $('send').disabled = !consoleState.connected;
-  $('capture').disabled = !consoleState.connected;
+  const usable = consoleState.connected && !actionRunning;
+  $('send').disabled = !usable;
+  $('capture').disabled = !usable;
   const prev = consoleState.previous;
   $('restore').hidden = !(consoleState.connected && prev);
   if (prev) $('restore').textContent = `Put back “${prev.active}”`;
   const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
   $('remove').hidden = !(consoleState.connected && removable.length);
   $('remove').textContent = `Remove sent themes (${removable.length})`;
+}
+
+// Notice plugging and unplugging without a click; paused during actions.
+setInterval(() => {
+  if (!document.hidden && !actionRunning) checkConsole();
+}, 15000);
+
+// Run one console action at a time and refresh the status line afterwards.
+async function consoleAction(fn) {
+  if (actionRunning) return;
+  actionRunning = true;
+  try {
+    await fn();
+  } catch (e) {
+    fail(e);
+  } finally {
+    actionRunning = false;
+    await checkConsole();
+  }
 }
 
 // Deletes only the musth- folders this machine sent, never the active one.
@@ -549,10 +595,10 @@ function wire() {
       fail(e);
     }
   });
-  $('send').addEventListener('click', () => send().catch(fail));
-  $('capture').addEventListener('click', () => capture().catch(fail));
-  $('restore').addEventListener('click', () => restore().catch(fail));
-  $('remove').addEventListener('click', () => removeSent().catch(fail));
+  $('send').addEventListener('click', () => consoleAction(send));
+  $('capture').addEventListener('click', () => consoleAction(() => capture()));
+  $('restore').addEventListener('click', () => consoleAction(restore));
+  $('remove').addEventListener('click', () => consoleAction(removeSent));
   $('refresh').addEventListener('click', () => checkConsole());
   $('file-pick').closest('details').addEventListener('toggle', renderFiles);
   $('file-pick').addEventListener('change', renderFiles);
