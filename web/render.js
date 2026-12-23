@@ -3,7 +3,7 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { ICONS } from './icons.js';
-import { layout, SCREEN } from './scheme.js';
+import { layout, mix as mixHex, SCREEN } from './scheme.js';
 
 export const SCREENS = ['main', 'content', 'settings'];
 
@@ -31,7 +31,7 @@ const SETTINGS_ITEMS = [
 
 // Invented titles; no real games.
 const CONTENT_ITEMS = [
-  ['folder', 'Favourites'],
+  ['rom', 'Aster Field'],
   ['rom', 'Amber Harbour'],
   ['rom', 'Brick Garden'],
   ['rom', 'Cloud Atlas Run'],
@@ -43,12 +43,19 @@ const CONTENT_ITEMS = [
   ['rom', 'Iron Meadow'],
   ['rom', 'Juniper Line'],
   ['rom', 'Kestrel Bay'],
+  ['rom', 'Lantern Road'],
+  ['rom', 'Marble Coast'],
+  ['rom', 'Nettle Hill'],
+  ['rom', 'Oak and Ash'],
+  ['rom', 'Pine Signal'],
+  ['rom', 'Quarry Lights'],
 ];
 
+// Footer hints as 2606.0 shows them on these screens.
 const HINTS = {
   main: [['a', 'Select']],
-  content: [['a', 'Open'], ['b', 'Back'], ['x', 'Search']],
-  settings: [['a', 'Select'], ['b', 'Back']],
+  content: [['a', 'Open'], ['b', 'Back'], ['x', 'Options'], ['y', 'Collect'], ['menu', 'More']],
+  settings: [['a', 'Select'], ['b', 'Back'], ['x', 'Advanced']],
 };
 
 const TITLES = { main: 'Main Menu', content: 'Explore Content', settings: 'Configuration' };
@@ -75,9 +82,13 @@ export function fontMetrics(bytes) {
   return { upm, asc, desc, gap };
 }
 
+// tiny_ttf: line_height = scale * (asc - desc + gap), base_line = scale *
+// (gap - desc), both truncated; the baseline sits base_line above the bottom.
 function lineBox(m, size) {
   const s = size / m.upm;
-  return { height: Math.round(s * (m.asc - m.desc + m.gap)), ascent: s * m.asc };
+  const height = Math.floor(s * (m.asc - m.desc + m.gap));
+  const base = Math.floor(s * (m.gap - m.desc));
+  return { height, ascent: height - base };
 }
 
 function alpha(a) {
@@ -155,15 +166,35 @@ function fitText(ctx, text, maxW) {
 
 // Text label vertically centred in [top, top + h], like an LVGL label with
 // LV_ALIGN_*_MID. align: 'left' | 'center' | 'right'.
+const SS = 3;
+let textCanvas = null;
+
+// Browser text is dilated by font smoothing and looks heavier than the
+// console's plain greyscale rasteriser. Drawing it three times larger and
+// scaling down brings the stroke weight close to what the console shows.
 function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity) {
   const box = lineBox(env.metrics, size);
   ctx.save();
   ctx.font = `${size}px "${env.family}"`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  const y = top + Math.floor((h - box.height) / 2) + box.ascent;
-  ctx.fillText(fitText(ctx, text, maxW), x, y);
+  const shown = fitText(ctx, text, maxW);
+  const w = Math.ceil(ctx.measureText(shown).width) + 4;
+  // Measured against console captures: the console puts text 1 px higher.
+  const y0 = top + Math.floor((h - box.height) / 2) - 1;
+  const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2;
+  if (!textCanvas) textCanvas = document.createElement('canvas');
+  const tc = textCanvas;
+  tc.width = w * SS;
+  tc.height = (box.height + 8) * SS;
+  const t = tc.getContext('2d');
+  t.clearRect(0, 0, tc.width, tc.height);
+  t.scale(SS, SS);
+  t.font = `${size}px "${env.family}"`;
+  t.fillStyle = color;
+  t.textBaseline = 'alphabetic';
+  t.fillText(shown, 2, 4 + box.ascent);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tc, Math.round(left - 2), y0 - 4, w, box.height + 8);
   ctx.restore();
 }
 
@@ -204,13 +235,15 @@ function drawHeader(ctx, t, L, env, screen) {
   }
   if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, c.text, 'center');
   if (t.header.battery) {
-    const px = L.header.iconPx;
+    // Status glyphs are drawn at the header height; the percentage sits left
+    // of the battery (right of it when the clock is on the right).
+    const px = L.header.h;
     const right = t.header.clock !== 'right';
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    let x = right ? W - 12 - px : 12;
+    const x = right ? W - 12 - px : 12;
     drawIcon(ctx, ICONS.header.capacity_80, x, Math.floor((hh - px) / 2), px, c.text, t.icons.stroke);
-    const tx = right ? x - 4 - tw : x + px + 4;
+    const tx = right ? x - 8 - tw : x + px + 8;
     label(ctx, env, pct, size, tx, 0, hh, c.text, 'left');
   }
 }
@@ -222,42 +255,78 @@ function drawFooter(ctx, t, L, env, screen) {
   fillBox(ctx, 0, top, W, fh, 0, t.colors.footer, t.footer.barAlpha);
   if (t.footer.hints === 'hidden') return;
   const size = t.font.footer;
-  const px = L.footer.iconPx;
+  // Footer glyphs come out at 3/4 of the list item height, not the footer's.
+  const px = Math.floor((L.content.itemH * 3) / 4);
   const spacing = 6;
   const items = HINTS[screen].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
-  const total = items.reduce((n, it) => n + spacing + px + it.w + spacing, 0);
+  const total = items.reduce((n, it) => n + spacing + px + spacing + it.w + spacing, 0);
   let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
   for (const it of items) {
     x += spacing;
     drawIcon(ctx, ICONS.footer[it.g], x, top + Math.floor((fh - px) / 2), px, t.colors.accent, t.icons.stroke);
-    x += px;
+    x += px + spacing;
     label(ctx, env, it.text, size, x, top, fh, t.colors.text, 'left');
     x += it.w + spacing;
   }
 }
 
+// muOS keeps the focused row in the middle of the list and scrolls by pixels,
+// so rows at the edges can be cut in half.
+function listScroll(L, n, focus) {
+  const pitch = L.content.itemH + L.content.rowGap;
+  const total = n * pitch - L.content.rowGap;
+  const view = L.content.panel * L.content.count;
+  if (total <= view) return 0;
+  const want = focus * pitch + L.content.itemH / 2 - view / 2;
+  return Math.round(Math.max(0, Math.min(total - view, want)));
+}
+
 function drawList(ctx, t, L, env, items, group, width, focus) {
   const c = t.colors;
-  const { itemH, count } = L.content;
+  const { itemH } = L.content;
   const x = L.list.x;
   const r = L.list.radius;
-  const start = Math.max(0, Math.min(focus - Math.floor(count / 2), items.length - count));
-  const visible = items.slice(Math.max(0, start), Math.max(0, start) + count);
-  visible.forEach(([glyph, text], i) => {
-    const index = Math.max(0, start) + i;
-    const y = L.content.y + i * (itemH + L.content.rowGap);
+  const pitch = itemH + L.content.rowGap;
+  const view = L.content.panel * L.content.count;
+  const scroll = listScroll(L, items.length, focus);
+  // An LVGL border narrows the content area, so a left or full mark pushes
+  // the icon and text right by its width; an underline lifts them.
+  const w = t.list.mark === 'none' ? 0 : t.list.markWidth;
+  const dx = t.list.mark === 'left' || t.list.mark === 'frame' ? w : 0;
+  const dy = t.list.mark === 'bottom' ? -Math.floor(w / 2) : 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, L.content.y, SCREEN.w, view);
+  ctx.clip();
+  items.forEach(([glyph, text], index) => {
+    const y = L.content.y + index * pitch - scroll;
+    if (y + itemH < L.content.y || y > L.content.y + view) return;
     const focused = index === focus;
     fillBox(ctx, x, y, width, itemH, r, c.panel, t.list.panelAlpha);
-    if (focused) {
-      fillBox(ctx, x, y, width, itemH, r, c.focus, t.list.focusFill);
-      borderBox(ctx, x, y, width, itemH, r, t.list.mark, t.list.markWidth, c.accent);
-    }
+    if (focused) fillBox(ctx, x, y, width, itemH, r, c.focus, t.list.focusFill);
+    borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, focused ? c.accent : 'transparent');
     if (t.list.glyphs) {
       const gs = L.list.glyphSize;
-      drawIcon(ctx, ICONS[group][glyph], x + L.list.glyphX, y + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon, t.icons.stroke);
+      drawIcon(ctx, ICONS[group][glyph], x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon, t.icons.stroke);
     }
-    label(ctx, env, text, t.font.list, x + L.list.textX, y, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
+    label(ctx, env, text, t.font.list, x + dx + L.list.textX, y + dy, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
   });
+  ctx.restore();
+}
+
+// The "3 / 12" badge in content lists: list font, right-aligned under the header.
+function drawCounter(ctx, t, L, env, focus, n) {
+  const text = `${focus + 1} / ${n}`;
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const pad = 4;
+  const w = Math.ceil(textWidth(ctx, env, text, size)) + pad * 2;
+  const h = box.height + pad * 2;
+  const x = SCREEN.w - 16 - w;
+  const y = L.header.h;
+  const surface = mixHex(t.colors.background, t.colors.text, 0.1);
+  fillBox(ctx, x, y, w, h, Math.min(t.list.radius, 10), surface, 255);
+  label(ctx, env, text, size, x + pad, y, h, t.colors.text, 'left');
 }
 
 function drawBoxArt(ctx, t, L) {
@@ -355,8 +424,9 @@ export function drawScreen(ctx, theme, screen, env) {
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
   } else {
-    drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
     drawBoxArt(ctx, t, L);
+    drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
+    drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
   }
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen);

@@ -50,6 +50,8 @@ version.txt                  2606.0
 name.txt, credits.txt
 musth.json                   the editor settings, to reopen later
 font/default.ttf, OFL.txt    the chosen typeface (TTF is loaded directly)
+font/panel/default.ttf       the same face with a scaled em square, for list text (see below)
+font/panel/grid/default.ttf  the original again, for the main menu grid labels
 640x480/scheme/default.ini   every scheme key, so nothing falls back to stock colours
 640x480/scheme/muxlaunch.ini main menu grid or row
 640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art
@@ -69,6 +71,10 @@ to its internal icon set) with the theme's colours.
   percentage or network icon show, box art position and size, and the
   selection animation are console settings (Configuration, Interface Options).
 - Only the main menu gets the grid or row; other screens stay lists.
+- 2606.0 sizes list text with its "panel" font section, which outside grid
+  mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
+  works around it with a copy of the font whose em square is scaled so that
+  20 px renders at the chosen list size.
 - No sounds, boot logo, charging or shutdown images, alternates, or per-screen
   wallpapers.
 

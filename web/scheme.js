@@ -593,6 +593,28 @@ export function parseIni(text) {
 
 const enc = new TextEncoder();
 
+// Size the frontend gives the list ("panel") font outside grid mode at 640x480.
+export const PANEL_DEFAULT_SIZE = 20;
+
+// Copy of a TTF/OTF whose glyphs render `1 / factor` times larger at the same
+// pixel size: only head.unitsPerEm changes.
+export function scaleFont(bytes, factor) {
+  const out = new Uint8Array(bytes);
+  const v = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  const n = v.getUint16(4);
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(out[o], out[o + 1], out[o + 2], out[o + 3]);
+    if (tag === 'head') {
+      const at = v.getUint32(o + 8) + 18;
+      const upm = v.getUint16(at);
+      v.setUint16(at, Math.max(16, Math.min(16384, Math.round(upm * factor))));
+      return out;
+    }
+  }
+  throw new Error('font has no head table');
+}
+
 // All files of the theme, as {path, data} with data a string or Uint8Array.
 // `assets`:
 //   font:        Uint8Array of the TTF            (required)
@@ -623,7 +645,12 @@ export function themeEntries(input, assets = {}) {
 
   const stroke = t.icons.stroke;
   for (const [group, icons] of Object.entries(ICONS)) {
-    for (const [name, parts] of Object.entries(icons)) add(`glyph/${group}/${name}.svg`, iconSvg(parts, stroke));
+    for (const [name, parts] of Object.entries(icons)) {
+      // Glyph alpha keys only stop the recolouring, so a hidden battery or
+      // network icon has to be an empty picture.
+      const hidden = group === 'header' && !t.header.battery;
+      add(`glyph/${group}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke));
+    }
   }
   if (L.grid) {
     for (const [name, parts] of Object.entries(ICONS.muxlaunch)) {
@@ -634,6 +661,15 @@ export function themeEntries(input, assets = {}) {
   if (!assets.font) throw new Error('font bytes missing');
   add('font/default.ttf', assets.font);
   add('font/OFL.txt', assets.fontLicense || '');
+  // 2606.0 draws list text with the "panel" font section, and outside grid
+  // mode that section always gets the device default size (20 px at 640x480),
+  // whatever FONT_LIST_SIZE says. A copy of the font with a smaller em square
+  // renders larger at the same pixel size, which gives lists the chosen size.
+  // The grid copy keeps the original so FONT_PANEL_SIZE still applies there.
+  if (t.font.list !== PANEL_DEFAULT_SIZE) {
+    add('font/panel/default.ttf', scaleFont(assets.font, PANEL_DEFAULT_SIZE / t.font.list));
+    add('font/panel/grid/default.ttf', assets.font);
+  }
 
   const saved = clone(t);
   if (saved.wallpaper.image) saved.wallpaper.image = '';

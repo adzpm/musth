@@ -41,6 +41,15 @@ function unzip(buf) {
   return files;
 }
 
+function headOffset(b) {
+  const n = b.readUInt16BE(4);
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    if (b.toString('latin1', o, o + 4) === 'head') return b.readUInt32BE(o + 8);
+  }
+  throw new Error('no head table');
+}
+
 async function variants() {
   const dir = join(root, 'variants');
   const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort();
@@ -158,6 +167,20 @@ for (const { file, theme } of await variants()) {
       assert.ok(g.y >= t.header.height && g.y + g.rows * g.rowH <= 480 - t.footer.height);
       assert.equal(def.glyph.GRID, String(g.iconPx));
     }
+    // Lists use the "panel" font section, which 2606.0 sizes at 20 px outside
+    // grid mode; the export ships a copy with a scaled em square.
+    if (t.font.list !== 20) {
+      const upm = (b) => b.readUInt16BE(headOffset(b) + 18);
+      const ttf = files.get('font/default.ttf');
+      const panel = files.get('font/panel/default.ttf');
+      assert.equal(upm(panel), Math.round((upm(ttf) * 20) / t.font.list));
+      assert.ok(files.get('font/panel/grid/default.ttf').equals(ttf));
+    } else {
+      assert.ok(!files.has('font/panel/default.ttf'));
+    }
+    const battery = files.get('glyph/header/capacity_50.svg').toString();
+    assert.equal(battery.includes('<path'), t.header.battery);
+
     const saved = JSON.parse(files.get('musth.json').toString());
     assert.deepEqual(normalize(saved), t);
   });

@@ -16,7 +16,7 @@
     "iconFocus": "#d9a521"
   },
   "wallpaper": { "mode": "flat" },
-  "font": { "id": "atkinson", "list": 22, "header": 19, "footer": 18, "panel": 21 },
+  "font": { "id": "lato", "list": 22, "header": 19, "footer": 18, "panel": 21 },
   "list": { "items": 9, "padLeft": 18, "radius": 6, "focusFill": 255, "mark": "left", "markWidth": 3, "panelAlpha": 0, "glyphs": true, "margin": 0 },
   "launcher": { "layout": "grid", "labels": "current", "cellRadius": 12, "iconSize": 60, "cellAlpha": 255 },
   "header": { "height": 42, "barAlpha": 0, "clock": "left", "battery": true },
