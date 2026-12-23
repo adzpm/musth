@@ -248,7 +248,7 @@ function drawHeader(ctx, t, L, env, screen) {
   }
 }
 
-function drawFooter(ctx, t, L, env, screen) {
+function drawFooter(ctx, t, L, env, screen, focus) {
   const { w: W, h: H } = SCREEN;
   const fh = L.footer.h;
   const top = H - fh;
@@ -258,7 +258,9 @@ function drawFooter(ctx, t, L, env, screen) {
   // Footer glyphs come out at 3/4 of the list item height, not the footer's.
   const px = Math.floor((L.content.itemH * 3) / 4);
   const spacing = 6;
-  const items = HINTS[screen].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
+  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
+  const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
   const total = items.reduce((n, it) => n + spacing + px + spacing + it.w + spacing, 0);
   let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
   for (const it of items) {
@@ -429,6 +431,6 @@ export function drawScreen(ctx, theme, screen, env) {
     drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
   }
   drawHeader(ctx, t, L, env, screen);
-  drawFooter(ctx, t, L, env, screen);
+  drawFooter(ctx, t, L, env, screen, focus);
   ctx.restore();
 }
