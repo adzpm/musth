@@ -99,6 +99,125 @@ function setPath(obj, path, value) {
 const bindings = [];
 const usedIds = new Set();
 
+// One control row for a spec [path, kind, label, options, when, note].
+function makeRow(spec, prefix = 'c-') {
+  const [path, kind, text, opts, when, note] = spec;
+  const row = document.createElement('div');
+  row.className = 'row';
+  let id = prefix + path.replace(/\./g, '-');
+  while (document.getElementById(id) || (prefix === 'c-' && usedIds.has(id))) id += '-2';
+  usedIds.add(id);
+  const lab = document.createElement(kind === 'seg' ? 'span' : 'label');
+  lab.textContent = text;
+  if (kind !== 'seg') lab.htmlFor = id;
+  row.append(lab);
+  const box = document.createElement('div');
+  box.className = 'pair';
+  row.append(box);
+  const isPreview = path.startsWith('preview.');
+  const read = () => (isPreview ? getPath({ preview }, path) : getPath(theme, path));
+  const write = (v) => {
+    if (isPreview) preview[path.split('.')[1]] = v;
+    else {
+      const next = JSON.parse(JSON.stringify(theme));
+      setPath(next, path, v);
+      theme = normalize(next);
+    }
+    changed(path);
+  };
+  let sync;
+  if (kind === 'color') {
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.id = id;
+    const hexIn = document.createElement('input');
+    hexIn.type = 'text';
+    hexIn.className = 'hex';
+    hexIn.maxLength = 7;
+    hexIn.spellcheck = false;
+    hexIn.setAttribute('aria-label', text + ' hex');
+    picker.addEventListener('input', () => write(picker.value));
+    hexIn.addEventListener('change', () => write(hexIn.value));
+    box.append(picker, hexIn);
+    sync = () => {
+      picker.value = read();
+      if (document.activeElement !== hexIn) hexIn.value = read();
+    };
+  } else if (kind === 'range') {
+    const [min, max, step] = opts;
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.id = id;
+    Object.assign(r, { min, max, step });
+    const out = document.createElement('output');
+    r.addEventListener('input', () => write(Number(r.value)));
+    box.append(r, out);
+    sync = () => {
+      r.value = read();
+      out.textContent = read();
+    };
+  } else if (kind === 'seg') {
+    const seg = document.createElement('div');
+    seg.className = 'seg';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', text);
+    for (const [value, name] of opts) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = name;
+      b.dataset.value = value;
+      b.addEventListener('click', () => write(/^\d+$/.test(value) ? Number(value) : value));
+      seg.append(b);
+    }
+    box.append(seg);
+    sync = () => {
+      for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read()) === b.dataset.value));
+    };
+  } else if (kind === 'select') {
+    const s = document.createElement('select');
+    s.id = id;
+    for (const [value, name] of opts) s.append(new Option(name, value));
+    s.addEventListener('change', () => write(s.value));
+    box.append(s);
+    sync = () => {
+      s.value = read();
+    };
+  } else if (kind === 'check') {
+    const c = document.createElement('input');
+    c.type = 'checkbox';
+    c.id = id;
+    c.addEventListener('change', () => write(c.checked));
+    box.append(c);
+    sync = () => {
+      c.checked = Boolean(read());
+    };
+  } else if (kind === 'file') {
+    const f = document.createElement('input');
+    f.type = 'file';
+    f.id = id;
+    f.accept = 'image/png,image/jpeg,image/webp';
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear';
+    f.addEventListener('change', async () => {
+      if (f.files[0]) write(await coverImage(f.files[0]));
+      f.value = '';
+    });
+    clear.addEventListener('click', () => write(''));
+    box.append(f, clear);
+    sync = () => {
+      clear.disabled = !read();
+    };
+  }
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = note;
+    row.append(document.createElement('span'), p);
+  }
+  return { row, sync, when };
+}
+
 function buildControls() {
   const root = $('controls');
   for (const [title, items] of GROUPS) {
@@ -107,122 +226,10 @@ function buildControls() {
     const h = document.createElement('h2');
     h.textContent = title;
     g.append(h);
-    for (const [path, kind, text, opts, when, note] of items) {
-      const row = document.createElement('div');
-      row.className = 'row';
-      let id = 'c-' + path.replace(/\./g, '-');
-      while (document.getElementById(id) || usedIds.has(id)) id += '-2';
-      usedIds.add(id);
-      const lab = document.createElement(kind === 'seg' ? 'span' : 'label');
-      lab.textContent = text;
-      if (kind !== 'seg') lab.htmlFor = id;
-      row.append(lab);
-      const box = document.createElement('div');
-      box.className = 'pair';
-      row.append(box);
-      const isPreview = path.startsWith('preview.');
-      const read = () => (isPreview ? getPath({ preview }, path) : getPath(theme, path));
-      const write = (v) => {
-        if (isPreview) preview[path.split('.')[1]] = v;
-        else {
-          const next = JSON.parse(JSON.stringify(theme));
-          setPath(next, path, v);
-          theme = normalize(next);
-        }
-        changed(path);
-      };
-      let sync;
-      if (kind === 'color') {
-        const picker = document.createElement('input');
-        picker.type = 'color';
-        picker.id = id;
-        const hexIn = document.createElement('input');
-        hexIn.type = 'text';
-        hexIn.className = 'hex';
-        hexIn.maxLength = 7;
-        hexIn.spellcheck = false;
-        hexIn.setAttribute('aria-label', text + ' hex');
-        picker.addEventListener('input', () => write(picker.value));
-        hexIn.addEventListener('change', () => write(hexIn.value));
-        box.append(picker, hexIn);
-        sync = () => {
-          picker.value = read();
-          if (document.activeElement !== hexIn) hexIn.value = read();
-        };
-      } else if (kind === 'range') {
-        const [min, max, step] = opts;
-        const r = document.createElement('input');
-        r.type = 'range';
-        r.id = id;
-        Object.assign(r, { min, max, step });
-        const out = document.createElement('output');
-        r.addEventListener('input', () => write(Number(r.value)));
-        box.append(r, out);
-        sync = () => {
-          r.value = read();
-          out.textContent = read();
-        };
-      } else if (kind === 'seg') {
-        const seg = document.createElement('div');
-        seg.className = 'seg';
-        seg.setAttribute('role', 'group');
-        seg.setAttribute('aria-label', text);
-        for (const [value, name] of opts) {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.textContent = name;
-          b.dataset.value = value;
-          b.addEventListener('click', () => write(/^\d+$/.test(value) ? Number(value) : value));
-          seg.append(b);
-        }
-        box.append(seg);
-        sync = () => {
-          for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read()) === b.dataset.value));
-        };
-      } else if (kind === 'select') {
-        const s = document.createElement('select');
-        s.id = id;
-        for (const [value, name] of opts) s.append(new Option(name, value));
-        s.addEventListener('change', () => write(s.value));
-        box.append(s);
-        sync = () => {
-          s.value = read();
-        };
-      } else if (kind === 'check') {
-        const c = document.createElement('input');
-        c.type = 'checkbox';
-        c.id = id;
-        c.addEventListener('change', () => write(c.checked));
-        box.append(c);
-        sync = () => {
-          c.checked = Boolean(read());
-        };
-      } else if (kind === 'file') {
-        const f = document.createElement('input');
-        f.type = 'file';
-        f.id = id;
-        f.accept = 'image/png,image/jpeg,image/webp';
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.textContent = 'Clear';
-        f.addEventListener('change', async () => {
-          if (f.files[0]) write(await coverImage(f.files[0]));
-          f.value = '';
-        });
-        clear.addEventListener('click', () => write(''));
-        box.append(f, clear);
-        sync = () => {
-          clear.disabled = !read();
-        };
-      }
-      if (note) {
-        const p = document.createElement('p');
-        p.className = 'hint';
-        p.textContent = note;
-        row.append(document.createElement('span'), p);
-      }
-      g.append(row);
-      bindings.push({ row, sync, when });
+    for (const spec of items) {
+      const b = makeRow(spec);
+      g.append(b.row);
+      bindings.push(b);
     }
     root.append(g);
   }
@@ -230,10 +237,177 @@ function buildControls() {
 
 function syncControls() {
   $('name').value = theme.name;
-  for (const b of bindings) {
+  for (const b of [...bindings, ...quickBindings]) {
     b.row.hidden = b.when ? !b.when(theme) : false;
     b.sync();
   }
+}
+
+// ---------------------------------------------------------------- quick editor
+
+// What a click on each part of the preview edits. Paths point at the same
+// controls as the left panel, so both stay in sync.
+const EDITORS = {
+  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken']],
+  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height']],
+  clock: ['Clock', ['header.clock', 'colors.text', 'font.header', 'font.id']],
+  battery: ['Battery', ['header.battery', 'colors.text', 'colors.accent'], 'Shown in the text colour; the accent colour while charging.'],
+  footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height']],
+  hint: ['Button hints', ['footer.hints', 'colors.accent', 'colors.text', 'font.footer']],
+  item: ['List items', ['colors.text', 'font.list', 'colors.panel', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'font.id']],
+  focusItem: ['Focused item', ['colors.focus', 'colors.focusText', 'list.focusFill', 'list.mark', 'list.markWidth', 'list.radius']],
+  icon: ['List icons', ['colors.icon', 'colors.iconFocus', 'list.glyphs', 'icons.stroke']],
+  counter: ['Counter', ['colors.text', 'font.list'], 'The badge uses the list font and a tint of the background.'],
+  boxart: ['Box art area', ['boxart.listWidth'], 'The picture itself comes from the console\'s catalogue; the theme only sets where the list ends.'],
+  cell: ['Menu cells', ['colors.panel', 'launcher.cellAlpha', 'launcher.cellRadius', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel']],
+  cellFocus: ['Focused cell', ['colors.focus', 'list.focusFill', 'list.mark', 'list.markWidth', 'colors.focusText', 'launcher.cellRadius']],
+  cellIcon: ['Menu icons', ['colors.icon', 'colors.iconFocus', 'launcher.iconSize', 'icons.stroke']],
+  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'colors.text', 'colors.panel', 'launcher.cellAlpha']],
+};
+
+function specsFor(path) {
+  const out = [];
+  for (const [, items] of GROUPS) for (const spec of items) if (spec[0] === path) out.push(spec);
+  return out;
+}
+
+let quickBindings = [];
+let quickRegion = null;
+let lastRegions = [];
+let hoverRegion = null;
+
+let lastMouse = null;
+
+function regionAtXY(x, y) {
+  for (let i = lastRegions.length - 1; i >= 0; i--) {
+    const r = lastRegions[i];
+    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return { ...r, index: i };
+  }
+  return null;
+}
+
+function regionAt(ev) {
+  const c = $('preview');
+  lastMouse = [(ev.offsetX * SCREEN.w) / c.clientWidth, (ev.offsetY * SCREEN.h) / c.clientHeight];
+  return regionAtXY(...lastMouse);
+}
+
+function drawHover() {
+  const ctx = $('hover').getContext('2d');
+  ctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
+  for (const [r, colour] of [[quickRegion, '#1f5fbf'], [hoverRegion, '#ff3b8d']]) {
+    if (!r) continue;
+    const same = lastRegions[r.index];
+    const cur = same && same.id === r.id ? same : r;
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 2;
+    ctx.setLineDash(r === hoverRegion ? [5, 3] : []);
+    ctx.strokeRect(cur.x + 1, cur.y + 1, Math.max(2, cur.w - 2), Math.max(2, cur.h - 2));
+    if (r === hoverRegion) {
+      const text = EDITORS[r.id][0];
+      ctx.font = '600 12px -apple-system, sans-serif';
+      const w = ctx.measureText(text).width + 10;
+      const lx = Math.min(SCREEN.w - w, Math.max(0, cur.x));
+      const ly = cur.y >= 18 ? cur.y - 18 : Math.min(SCREEN.h - 18, cur.y + cur.h);
+      ctx.fillStyle = colour;
+      ctx.fillRect(lx, ly, w, 18);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(text, lx + 5, ly + 13);
+    }
+    ctx.restore();
+  }
+}
+
+function openQuick(region, ev) {
+  const [title, paths, note] = EDITORS[region.id];
+  const body = $('quick-body');
+  body.replaceChildren();
+  quickBindings = [];
+  for (const path of paths) {
+    for (const spec of specsFor(path)) {
+      const b = makeRow(spec, 'q-');
+      body.append(b.row);
+      quickBindings.push(b);
+    }
+  }
+  for (const extra of quickExtras(region)) {
+    body.append(extra.row);
+    quickBindings.push(extra);
+  }
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = note;
+    body.append(p);
+  }
+  $('quick-title').textContent = title;
+  quickRegion = region;
+  const q = $('quick');
+  q.hidden = false;
+  // Next to the click, kept inside the stage.
+  const box = $('preview').getBoundingClientRect();
+  const px = ev.clientX - box.left;
+  const py = ev.clientY - box.top;
+  const w = q.offsetWidth;
+  const h = q.offsetHeight;
+  const left = px + 16 + w <= window.innerWidth - box.left - 8 ? px + 16 : Math.max(-box.left + 8, px - 16 - w);
+  q.style.left = `${Math.round(left)}px`;
+  q.style.top = `${Math.round(Math.max(0, Math.min(py - 20, Math.max(0, window.innerHeight - box.top - h - 8))))}px`;
+  syncControls();
+  drawHover();
+}
+
+function closeQuick() {
+  if ($('quick').hidden) return;
+  $('quick').hidden = true;
+  $('quick-body').replaceChildren();
+  quickBindings = [];
+  quickRegion = null;
+  drawHover();
+}
+
+// Controls that only make sense in the quick editor (filled in by later parts).
+function quickExtras() {
+  return [];
+}
+
+function wireQuick() {
+  const c = $('preview');
+  c.addEventListener('mousemove', (ev) => {
+    const r = regionAt(ev);
+    if ((r && r.index) !== (hoverRegion && hoverRegion.index)) {
+      hoverRegion = r;
+      drawHover();
+    }
+  });
+  c.addEventListener('mouseleave', () => {
+    hoverRegion = null;
+    lastMouse = null;
+    drawHover();
+  });
+  c.addEventListener('click', (ev) => {
+    c.focus();
+    const r = regionAt(ev);
+    if (r) openQuick(r, ev);
+    else closeQuick();
+  });
+  $('quick-close').addEventListener('click', () => {
+    closeQuick();
+    c.focus();
+  });
+  document.addEventListener('mousedown', (ev) => {
+    if ($('quick').hidden) return;
+    if (ev.target === c || $('quick').contains(ev.target)) return;
+    closeQuick();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('quick').hidden) {
+      ev.preventDefault();
+      closeQuick();
+      c.focus();
+    }
+  });
 }
 
 // Crop an uploaded picture to 640x480 (cover) and keep it as a PNG data URL.
@@ -307,13 +481,18 @@ async function render() {
   await loadWallpaper();
   if (mine !== renderToken) return;
   const ctx = $('preview').getContext('2d');
+  const regions = [];
   drawScreen(ctx, theme, screen, {
+    regions,
     family: font.family,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
     showTitle: preview.showTitle,
     focus: focus[screen],
   });
+  lastRegions = regions;
+  if (hoverRegion && lastMouse) hoverRegion = regionAtXY(...lastMouse);
+  drawHover();
   renderFiles();
 }
 
@@ -536,6 +715,7 @@ function loadTheme(obj) {
 
 function setScreen(s) {
   screen = s;
+  closeQuick();
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.screen === s));
   render().catch(fail);
 }
@@ -561,7 +741,6 @@ function wire() {
       }
     }
   });
-  $('preview').addEventListener('click', () => $('preview').focus());
 
   $('name').addEventListener('input', () => {
     theme = normalize({ ...theme, name: $('name').value || 'Untitled' });
@@ -610,6 +789,7 @@ function wire() {
 
 buildControls();
 wire();
+wireQuick();
 changed();
 loadVariants()
   .then(() => {

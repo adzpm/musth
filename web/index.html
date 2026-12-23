@@ -33,8 +33,15 @@
       </nav>
       <div class="screens">
         <figure>
-          <canvas id="preview" width="640" height="480" tabindex="0" aria-label="Preview, arrow keys move the focus"></canvas>
-          <figcaption>Preview at 640×480. Arrow keys move the focus.</figcaption>
+          <div class="previewbox">
+            <canvas id="preview" width="640" height="480" tabindex="0" aria-label="Preview, arrow keys move the focus, click a part to edit it"></canvas>
+            <canvas id="hover" width="640" height="480" aria-hidden="true"></canvas>
+            <div id="quick" class="quick" role="dialog" aria-label="Quick edit" hidden>
+              <div class="quick-head"><strong id="quick-title"></strong><button type="button" id="quick-close" aria-label="Close">×</button></div>
+              <div id="quick-body"></div>
+            </div>
+          </div>
+          <figcaption>Preview at 640×480. Click any part to edit it; arrow keys move the focus; Esc closes the editor.</figcaption>
         </figure>
         <figure id="shot-wrap" hidden>
           <img id="shot" width="640" height="480" alt="Console screen">

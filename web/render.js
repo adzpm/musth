@@ -7,6 +7,13 @@ import { layout, mix as mixHex, SCREEN } from './scheme.js';
 
 export const SCREENS = ['main', 'content', 'settings'];
 
+// Clickable areas of the last drawn screen, for the quick editor. Each entry
+// is { id, x, y, w, h, ...details }; later entries sit on top.
+let regions = null;
+function hit(id, x, y, w, h, extra = {}) {
+  if (regions) regions.push({ id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), ...extra });
+}
+
 const MAIN_ITEMS = [
   ['explore', 'Explore Content', 'Content'],
   ['collection', 'Collection', 'Collection'],
@@ -226,12 +233,16 @@ function drawHeader(ctx, t, L, env, screen) {
   const { w: W } = SCREEN;
   const hh = L.header.h;
   fillBox(ctx, 0, 0, W, hh, 0, t.colors.header, t.header.barAlpha);
+  hit('header', 0, 0, W, hh);
   const size = t.font.header;
   const c = t.colors;
   if (t.header.clock !== 'hidden') {
     const align = t.header.clock;
     const x = align === 'left' ? 12 : align === 'right' ? W - 12 : W / 2;
-    label(ctx, env, env.clock || '10:24 AM', size, x, 0, hh, c.text, align);
+    const clock = env.clock || '10:24 AM';
+    label(ctx, env, clock, size, x, 0, hh, c.text, align);
+    const cw = textWidth(ctx, env, clock, size);
+    hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
   if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, c.text, 'center');
   if (t.header.battery) {
@@ -243,6 +254,7 @@ function drawHeader(ctx, t, L, env, screen) {
     const tw = textWidth(ctx, env, pct, size);
     const x = right ? W - 12 - px : 12;
     drawIcon(ctx, ICONS.header.capacity_80, x, Math.floor((hh - px) / 2), px, c.text, t.icons.stroke);
+    hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     const tx = right ? x - 8 - tw : x + px + 8;
     label(ctx, env, pct, size, tx, 0, hh, c.text, 'left');
   }
@@ -253,6 +265,7 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const fh = L.footer.h;
   const top = H - fh;
   fillBox(ctx, 0, top, W, fh, 0, t.colors.footer, t.footer.barAlpha);
+  hit('footer', 0, top, W, fh);
   if (t.footer.hints === 'hidden') return;
   const size = t.font.footer;
   // Footer glyphs come out at 3/4 of the list item height, not the footer's.
@@ -266,6 +279,7 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   for (const it of items) {
     x += spacing;
     drawIcon(ctx, ICONS.footer[it.g], x, top + Math.floor((fh - px) / 2), px, t.colors.accent, t.icons.stroke);
+    hit('hint', x, top + 2, px + spacing + it.w, fh - 4, { group: 'footer', name: it.g });
     x += px + spacing;
     label(ctx, env, it.text, size, x, top, fh, t.colors.text, 'left');
     x += it.w + spacing;
@@ -306,10 +320,12 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
     const focused = index === focus;
     fillBox(ctx, x, y, width, itemH, r, c.panel, t.list.panelAlpha);
     if (focused) fillBox(ctx, x, y, width, itemH, r, c.focus, t.list.focusFill);
+    hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
     borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, focused ? c.accent : 'transparent');
     if (t.list.glyphs) {
       const gs = L.list.glyphSize;
       drawIcon(ctx, ICONS[group][glyph], x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon, t.icons.stroke);
+      hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
     label(ctx, env, text, t.font.list, x + dx + L.list.textX, y + dy, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
   });
@@ -328,6 +344,7 @@ function drawCounter(ctx, t, L, env, focus, n) {
   const y = L.header.h;
   const surface = mixHex(t.colors.background, t.colors.text, 0.1);
   fillBox(ctx, x, y, w, h, Math.min(t.list.radius, 10), surface, 255);
+  hit('counter', x, y, w, h);
   label(ctx, env, text, size, x + pad, y, h, t.colors.text, 'left');
 }
 
@@ -349,6 +366,7 @@ function drawBoxArt(ctx, t, L) {
   const r = Math.min(t.list.radius, 12);
   // A neutral stand-in for box art: soft bands, no real artwork.
   ctx.save();
+  hit('boxart', x, y, w, h);
   roundRect(ctx, x, y, w, h, r);
   ctx.clip();
   const g = ctx.createLinearGradient(x, y, x, y + h);
@@ -397,10 +415,13 @@ function drawGrid(ctx, t, L, env, focus) {
     fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.panel, t.launcher.cellAlpha);
     if (s.focused) {
       fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.focus, t.list.focusFill);
+      hit('cellFocus', x, y, g.cell, g.cell);
       if (t.list.mark !== 'none') borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, c.accent);
     }
     const iy = g.labelsBelow ? y + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    if (!s.focused) hit('cell', x, y, g.cell, g.cell);
     drawIcon(ctx, ICONS.muxlaunch[glyph], x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? c.iconFocus : c.icon, t.icons.stroke);
+    hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
       const top = y + g.cell - g.textPadBottom - box.height;
@@ -414,6 +435,7 @@ function drawGrid(ctx, t, L, env, focus) {
     const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
     const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
     fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, c.panel, t.launcher.cellAlpha);
+    hit('nameLabel', lx, ly, lab.w, lab.h);
     if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, lx + lab.padLeft, ly - 2, lab.h, c.text, 'left', lab.w - lab.padLeft - 8);
     else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, lab.h, c.text, 'center', lab.w - 16);
   }
@@ -424,8 +446,10 @@ export function drawScreen(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);
   const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
+  regions = env.regions || null;
   ctx.save();
   drawBackground(ctx, t, env);
+  hit('background', 0, 0, SCREEN.w, SCREEN.h);
   if (screen === 'main') {
     if (L.grid) drawGrid(ctx, t, L, env, focus);
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
@@ -439,4 +463,5 @@ export function drawScreen(ctx, theme, screen, env) {
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen, focus);
   ctx.restore();
+  regions = null;
 }
