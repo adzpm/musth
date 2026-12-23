@@ -98,6 +98,35 @@ to its internal icon set) with the theme's colours.
 - Moving backgrounds play only when the console's Customisation has Video
   Wallpaper on; otherwise the first frame shows.
 
+## Per-part colours
+
+Every colour a part draws that 2606.0 lets a theme set on its own can be
+changed in that part's quick editor. Until then it follows the palette
+(shown as "= Accent" and so on); a changed colour shows "Link to …" to
+follow the palette again, and "Link all back" in the left panel resets
+them all. Saved JSON, variants and exports keep them under `overrides`.
+
+| Part | Own colours | Not separate in the format |
+| --- | --- | --- |
+| Background | colour, gradient end (palette) | per-screen colours |
+| Header bar | bar colour and opacity, title text | border, gradient |
+| Clock | text | its own background |
+| Battery | normal, charging, low; Wi-Fi/Bluetooth on and off | the percentage text (uses the battery colour); Wi-Fi and Bluetooth are set together here |
+| Footer bar | bar colour and opacity | `FOOTER_TEXT` exists but 2606.0 does not use it |
+| Button hints | icon and text for all, and per button | the Start hint shares Menu's colours |
+| List items | text, fill and opacity, unavailable text, mark and its opacity | fill gradient end (always the screen background); the mark width and side are shared with the focused item |
+| Focused item | fill and opacity, text, mark | its own mark width or side |
+| List icons | normal, focused | per icon |
+| Counter | text, fill and opacity | (border exists, not exposed) |
+| Box art area | tint and strength | the picture itself |
+| Menu cells | fill, fill bottom, label text, frame and its opacity | frame width (shared with the focused cell) |
+| Focused cell | fill, fill bottom, opacity, frame, label text | its own frame width |
+| Menu icons | normal, focused | per icon |
+| Name label | text, fill, fill bottom, opacity | (border and shadow exist, not exposed) |
+
+Text shadows (`*_SHADOW_*`) exist in the format but need offsets this
+builder keeps at zero, so they are not offered.
+
 ## Animations
 
 What a 2606.0 theme controls: the moving background (an MP4 video, and so

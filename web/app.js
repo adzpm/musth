@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES } from './scheme.js';
+import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col } from './scheme.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
@@ -33,6 +33,8 @@ const GROUPS = [
     ['colors.footer', 'color', 'Footer bar'],
     ['colors.icon', 'color', 'Icons'],
     ['colors.iconFocus', 'color', 'Focused icon'],
+    ['overrides', 'resetOverrides', 'Per-part colours', null, null,
+      'Click a part in the preview to give it its own colour; the palette above then no longer moves it.'],
   ]],
   ['Wallpaper', [
     ['wallpaper.mode', 'seg', 'Kind', [['flat', 'Flat'], ['gradient', 'Gradient'], ['image', 'Image']]],
@@ -231,6 +233,18 @@ function makeRow(spec, prefix = 'c-') {
     sync = () => {
       clear.disabled = !read();
     };
+  } else if (kind === 'resetOverrides') {
+    const info = document.createElement('span');
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.textContent = 'Link all back';
+    reset.addEventListener('click', () => write({}));
+    box.append(info, reset);
+    sync = () => {
+      const n = Object.keys(read() || {}).length;
+      info.textContent = n ? `${n} set on their own` : 'all follow the palette';
+      reset.disabled = !n;
+    };
   } else if (kind === 'resetIcons') {
     const info = document.createElement('span');
     const reset = document.createElement('button');
@@ -302,19 +316,19 @@ function syncControls() {
 const EDITORS = {
   background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope']],
   header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height']],
-  clock: ['Clock', ['header.clock', 'colors.text', 'font.header', 'font.id']],
-  battery: ['Battery', ['header.battery', 'colors.text', 'colors.accent'], 'Shown in the text colour; the accent colour while charging.'],
+  clock: ['Clock', ['header.clock', 'font.header', 'font.id']],
+  battery: ['Battery', ['header.battery'], 'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them.'],
   footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height']],
-  hint: ['Button hints', ['footer.hints', 'colors.accent', 'colors.text', 'font.footer']],
-  item: ['List items', ['colors.text', 'font.list', 'colors.panel', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'font.id']],
-  focusItem: ['Focused item', ['colors.focus', 'colors.focusText', 'list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames']],
-  icon: ['List icons', ['colors.icon', 'colors.iconFocus', 'list.glyphs', 'icons.stroke']],
-  counter: ['Counter', ['colors.text', 'font.list', 'list.counterHide'], 'The badge uses the list font and a tint of the background.'],
+  hint: ['Button hints', ['footer.hints', 'font.footer']],
+  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'font.id']],
+  focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames']],
+  icon: ['List icons', ['list.glyphs', 'icons.stroke']],
+  counter: ['Counter', ['font.list', 'list.counterHide'], 'The badge uses the list font.'],
   boxart: ['Box art area', ['boxart.listWidth'], 'The picture itself comes from the console\'s catalogue; the theme only sets where the list ends.'],
-  cell: ['Menu cells', ['colors.panel', 'launcher.cellAlpha', 'launcher.cellRadius', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel']],
-  cellFocus: ['Focused cell', ['colors.focus', 'list.focusFill', 'list.mark', 'list.markWidth', 'colors.focusText', 'launcher.cellRadius']],
-  cellIcon: ['Menu icons', ['colors.icon', 'colors.iconFocus', 'launcher.iconSize', 'icons.stroke']],
-  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'colors.text', 'colors.panel', 'launcher.cellAlpha']],
+  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel']],
+  cellFocus: ['Focused cell', ['list.mark', 'list.markWidth', 'launcher.cellRadius']],
+  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke']],
+  nameLabel: ['Name label', ['launcher.labels', 'font.panel']],
 };
 
 function specsFor(path) {
@@ -376,6 +390,10 @@ function openQuick(region, ev) {
   const body = $('quick-body');
   body.replaceChildren();
   quickBindings = [];
+  for (const b of slotRows(region)) {
+    body.append(b.row);
+    quickBindings.push(b);
+  }
   for (const path of paths) {
     for (const spec of specsFor(path)) {
       const b = makeRow(spec, 'q-');
@@ -420,6 +438,81 @@ function closeQuick() {
 }
 
 // Controls that only make sense in the quick editor.
+// Colour rows for the part's own slots (see SLOTS in scheme.js). A linked
+// slot follows the palette; picking a colour unlinks it for this part only.
+function slotRows(region) {
+  const ids = Object.keys(SLOTS).filter((id) => {
+    const s = SLOTS[id];
+    if (s.part !== region.id) return false;
+    return !s.button || s.button === region.name;
+  });
+  return ids.map(slotRow);
+}
+
+function slotRow(id) {
+  const slot = SLOTS[id];
+  const row = document.createElement('div');
+  row.className = 'row slot';
+  const lab = document.createElement('label');
+  lab.textContent = slot.label;
+  const box = document.createElement('div');
+  box.className = 'pair';
+  const set = (v) => {
+    const next = JSON.parse(JSON.stringify(theme));
+    if (v === undefined) delete next.overrides[id];
+    else next.overrides[id] = v;
+    theme = normalize(next);
+    changed();
+  };
+  let input;
+  let hexIn = null;
+  let out = null;
+  if (slot.alpha) {
+    input = document.createElement('input');
+    input.type = 'range';
+    Object.assign(input, { min: 0, max: 255, step: 5 });
+    out = document.createElement('output');
+    input.addEventListener('input', () => set(Number(input.value)));
+    box.append(input, out);
+  } else {
+    input = document.createElement('input');
+    input.type = 'color';
+    hexIn = document.createElement('input');
+    hexIn.type = 'text';
+    hexIn.className = 'hex';
+    hexIn.maxLength = 7;
+    hexIn.spellcheck = false;
+    hexIn.setAttribute('aria-label', slot.label + ' hex');
+    input.addEventListener('input', () => set(input.value));
+    hexIn.addEventListener('change', () => set(hexIn.value));
+    box.append(input, hexIn);
+  }
+  input.id = 'q-slot-' + id.replace(/\./g, '-');
+  lab.htmlFor = input.id;
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'link';
+  link.addEventListener('click', () => set(undefined));
+  box.append(link);
+  row.append(lab, box);
+  const sync = () => {
+    const v = col(theme, id);
+    const linked = theme.overrides[id] === undefined;
+    if (slot.alpha) {
+      input.value = v;
+      out.textContent = v;
+    } else {
+      input.value = v;
+      if (document.activeElement !== hexIn) hexIn.value = v;
+    }
+    link.disabled = linked;
+    link.textContent = linked ? `= ${slot.link}` : `Link to ${slot.link}`;
+    link.title = linked ? `Follows ${slot.link}; change it to set this part on its own.` : `Follow ${slot.link} again.`;
+    row.classList.toggle('unlinked', !linked);
+  };
+  return { row, sync, when: null };
+}
+
 function quickExtras(region) {
   const out = [];
   if (region.group) {

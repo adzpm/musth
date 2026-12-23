@@ -329,3 +329,104 @@ test('animation keys a theme controls', () => {
   assert.equal(ini({ list: { counterHide: 2 } }).counter.COUNTER_TEXT_FADE_TIME, '33'); // 60 ms units
   assert.equal(normalize({ list: { counterHide: 1.3 } }).list.counterHide, 1.5);
 });
+
+import { SLOTS, col } from '../web/scheme.js';
+
+// Where each per-part colour lands in the scheme.
+const SLOT_KEYS = {
+  'header.title': ['default', 'header', 'HEADER_TEXT'],
+  'clock.text': ['default', 'date', 'DATETIME_TEXT'],
+  'battery.normal': ['default', 'battery', 'BATTERY_NORMAL'],
+  'battery.charging': ['default', 'battery', 'BATTERY_ACTIVE'],
+  'battery.low': ['default', 'battery', 'BATTERY_LOW'],
+  'status.active': ['default', 'network', 'NETWORK_ACTIVE'],
+  'status.normal': ['default', 'bluetooth', 'BLUETOOTH_NORMAL'],
+  'hint.glyph': ['default', 'navigation', 'NAV_LR_GLYPH'],
+  'hint.text': ['default', 'navigation', 'NAV_UD_TEXT'],
+  'item.text': ['default', 'list', 'LIST_DEFAULT_TEXT'],
+  'item.fill': ['default', 'list', 'LIST_DEFAULT_BACKGROUND'],
+  'item.disabled': ['default', 'list', 'LIST_DISABLED_TEXT'],
+  'item.mark': ['default', 'list', 'LIST_DEFAULT_INDICATOR'],
+  'item.markAlpha': ['default', 'list', 'LIST_DEFAULT_INDICATOR_ALPHA'],
+  'focusItem.fill': ['default', 'list', 'LIST_FOCUS_BACKGROUND'],
+  'focusItem.text': ['default', 'list', 'LIST_FOCUS_TEXT'],
+  'focusItem.mark': ['default', 'list', 'LIST_FOCUS_INDICATOR'],
+  'listIcon.normal': ['default', 'list', 'LIST_DEFAULT_GLYPH_RECOLOUR'],
+  'listIcon.focus': ['default', 'list', 'LIST_FOCUS_GLYPH_RECOLOUR'],
+  'counter.text': ['default', 'counter', 'COUNTER_TEXT'],
+  'counter.fill': ['default', 'counter', 'COUNTER_BACKGROUND'],
+  'counter.fillAlpha': ['default', 'counter', 'COUNTER_BACKGROUND_ALPHA'],
+  'boxart.tint': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR'],
+  'boxart.tintAlpha': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR_ALPHA'],
+  'cell.fill': ['muxlaunch', 'grid', 'CELL_DEFAULT_BACKGROUND'],
+  'cell.fillEnd': ['muxlaunch', 'grid', 'CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR'],
+  'cell.text': ['muxlaunch', 'grid', 'CELL_DEFAULT_TEXT'],
+  'cell.mark': ['muxlaunch', 'grid', 'CELL_DEFAULT_BORDER'],
+  'cell.markAlpha': ['muxlaunch', 'grid', 'CELL_DEFAULT_BORDER_ALPHA'],
+  'cellFocus.fill': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND'],
+  'cellFocus.fillEnd': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND_GRADIENT_COLOR'],
+  'cellFocus.fillAlpha': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND_ALPHA'],
+  'cellFocus.mark': ['muxlaunch', 'grid', 'CELL_FOCUS_BORDER'],
+  'cellFocus.text': ['muxlaunch', 'grid', 'CELL_FOCUS_TEXT'],
+  'menuIcon.normal': ['muxlaunch', 'grid', 'CELL_DEFAULT_IMAGE_RECOLOUR'],
+  'menuIcon.focus': ['muxlaunch', 'grid', 'CELL_FOCUS_IMAGE_RECOLOUR'],
+  'label.text': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_TEXT'],
+  'label.fill': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND'],
+  'label.fillEnd': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR'],
+  'label.fillAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_ALPHA'],
+};
+for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
+  SLOT_KEYS[`hint.${b}.glyph`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_GLYPH`];
+  SLOT_KEYS[`hint.${b}.text`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_TEXT`];
+}
+
+test('every per-part colour reaches its own scheme key, and only that part', async () => {
+  assert.deepEqual(Object.keys(SLOT_KEYS).sort(), Object.keys(SLOTS).sort());
+  const base = { launcher: { layout: 'grid', labels: 'current' } };
+  const before = schemeFiles(base);
+  for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
+    const value = SLOTS[id].alpha ? 77 : '#123abc';
+    const files = schemeFiles({ ...base, overrides: { [id]: value } });
+    const ini = parseIni(files[`640x480/scheme/${file}.ini`]);
+    assert.equal(ini[sec][key], SLOTS[id].alpha ? '77' : '123ABC', id);
+    // Nothing else outside that part changes (gradient direction follows a fill end).
+    const changed = [];
+    for (const f of Object.keys(files)) {
+      const a = parseIni(before[f]);
+      const b = parseIni(files[f]);
+      for (const s of Object.keys(b)) for (const k of Object.keys(b[s])) if (a[s][k] !== b[s][k]) changed.push(k);
+    }
+    const allowed = new Set([key]);
+    if (id.endsWith('.fill') || id.endsWith('.fillEnd')) for (const k of changed) if (k.endsWith('GRADIENT_DIRECTION') || k.endsWith('GRADIENT_COLOR')) allowed.add(k);
+    if (id === 'hint.glyph' || id === 'hint.text') for (const k of changed) if (/^NAV_[A-Z]+_(GLYPH|TEXT)$/.test(k)) allowed.add(k);
+    if (id === 'status.active' || id === 'status.normal') for (const k of changed) if (/^(NETWORK|BLUETOOTH)_/.test(k)) allowed.add(k);
+    assert.deepEqual(changed.filter((k) => !allowed.has(k)), [], id);
+  }
+});
+
+test('overrides stay put when the palette changes, linked colours follow it', () => {
+  const t = normalize({ colors: { accent: '#ff0000' }, overrides: { 'cellFocus.mark': '#00ff00' } });
+  assert.equal(col(t, 'cellFocus.mark'), '#00ff00');
+  assert.equal(col(t, 'focusItem.mark'), '#ff0000');
+  assert.equal(col(t, 'hint.a.glyph'), '#ff0000');
+  const t2 = normalize({ overrides: { 'hint.glyph': '#0000ff', 'hint.b.glyph': '#00ffff' } });
+  assert.equal(col(t2, 'hint.a.glyph'), '#0000ff');
+  assert.equal(col(t2, 'hint.b.glyph'), '#00ffff');
+  // A different bottom colour turns the fill into a vertical gradient.
+  const g = parseIni(schemeFiles({ launcher: { layout: 'grid' }, overrides: { 'cell.fillEnd': '#123456' } })['640x480/scheme/muxlaunch.ini']);
+  assert.equal(g.grid.CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION, '1');
+});
+
+test('old saved themes without overrides load, and bad overrides are dropped', async () => {
+  const old = JSON.parse(await readFile(join(root, 'variants', '1-paper.json'), 'utf8'));
+  delete old.overrides;
+  assert.deepEqual(normalize(old).overrides, {});
+  const t = normalize({ overrides: { 'cellFocus.mark': 'red', 'nope': '#ffffff', 'counter.fillAlpha': 999, 'item.text': '#ABC' } });
+  assert.deepEqual(t.overrides, { 'counter.fillAlpha': 255, 'item.text': '#aabbcc' });
+});
+
+test('exported archive carries the overrides in musth.json and the scheme', async () => {
+  const files = unzip(await exportTheme({ launcher: { layout: 'grid' }, overrides: { 'cellFocus.mark': '#3fa7d6' } }));
+  assert.equal(JSON.parse(files.get('musth.json').toString()).overrides['cellFocus.mark'], '#3fa7d6');
+  assert.equal(parseIni(files.get('640x480/scheme/muxlaunch.ini').toString()).grid.CELL_FOCUS_BORDER, '3FA7D6');
+});

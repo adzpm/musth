@@ -22,5 +22,6 @@
   "header": { "height": 40, "barAlpha": 0, "clock": "right", "battery": false },
   "footer": { "height": 40, "barAlpha": 0, "hints": "hidden" },
   "icons": { "stroke": 1.1 },
-  "boxart": { "listWidth": 360 }
+  "boxart": { "listWidth": 360 },
+  "overrides": {}
 }

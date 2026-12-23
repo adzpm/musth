@@ -3,7 +3,7 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { ICONS } from './icons.js';
-import { layout, mix as mixHex, SCREEN, motionOn } from './scheme.js';
+import { layout, SCREEN, motionOn, col } from './scheme.js';
 import { paintMotion } from './motion.js';
 
 export const SCREENS = ['main', 'content', 'settings'];
@@ -109,11 +109,17 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, rr);
 }
 
-function fillBox(ctx, x, y, w, h, r, color, a) {
+// `color2` makes it a top-to-bottom gradient (LV_GRAD_DIR_VER).
+function fillBox(ctx, x, y, w, h, r, color, a, color2 = color) {
   if (a <= 0) return;
   ctx.save();
   ctx.globalAlpha = alpha(a);
-  ctx.fillStyle = color;
+  if (color2 !== color) {
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, color);
+    g.addColorStop(1, color2);
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = color;
   roundRect(ctx, x, y, w, h, r);
   ctx.fill();
   ctx.restore();
@@ -171,12 +177,12 @@ export function drawIcon(ctx, parts, x, y, size, color, stroke) {
 // (glyph_explicit_px in common/ui/glyph.c).
 let iconEnv = null;
 let tintCanvas = null;
-function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot) {
+// `plain` is the colour of a built-in icon when tinting is off.
+function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour) {
   const key = group === 'header' ? 'header/battery' : `${group}/${name}`;
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
-    const plain = group === 'footer' ? t.colors.accent : t.colors.icon;
     drawIcon(ctx, ICONS[group][name], x, y, slot, tint ? colour : plain, t.icons.stroke);
     return;
   }
@@ -320,11 +326,11 @@ function drawHeader(ctx, t, L, env, screen) {
     const align = t.header.clock;
     const x = align === 'left' ? 12 : align === 'right' ? W - 12 : W / 2;
     const clock = env.clock || '10:24 AM';
-    label(ctx, env, clock, size, x, 0, hh, c.text, align);
+    label(ctx, env, clock, size, x, 0, hh, col(t, 'clock.text'), align);
     const cw = textWidth(ctx, env, clock, size);
     hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
-  if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, c.text, 'center');
+  if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, col(t, 'header.title'), 'center');
   if (t.header.battery) {
     // Status glyphs are drawn at the header height; the percentage sits left
     // of the battery (right of it when the clock is on the right).
@@ -333,10 +339,10 @@ function drawHeader(ctx, t, L, env, screen) {
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
     const x = right ? W - 12 - px : 12;
-    drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, c.text, Math.floor((hh * 3) / 4));
+    drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
     hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     const tx = right ? x - 8 - tw : x + px + 8;
-    label(ctx, env, pct, size, tx, 0, hh, c.text, 'left');
+    label(ctx, env, pct, size, tx, 0, hh, col(t, 'battery.normal'), 'left');
   }
 }
 
@@ -358,10 +364,11 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
   for (const it of items) {
     x += spacing;
-    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, t.colors.accent, Math.floor((fh * 3) / 4));
+    const gc = col(t, `hint.${it.g}.glyph`);
+    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, gc, Math.floor((fh * 3) / 4), gc);
     hit('hint', x, top + 2, px + spacing + it.w, fh - 4, { group: 'footer', name: it.g });
     x += px + spacing;
-    label(ctx, env, it.text, size, x, top, fh, t.colors.text, 'left');
+    label(ctx, env, it.text, size, x, top, fh, col(t, `hint.${it.g}.text`), 'left');
     x += it.w + spacing;
   }
 }
@@ -398,18 +405,24 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
     const y = L.content.y + index * pitch - scroll;
     if (y + itemH < L.content.y || y > L.content.y + view) return;
     const focused = index === focus;
-    fillBox(ctx, x, y, width, itemH, r, c.panel, t.list.panelAlpha);
-    if (focused) fillBox(ctx, x, y, width, itemH, r, c.focus, t.list.focusFill);
+    fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
+    if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
     hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
-    borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, focused ? c.accent : 'transparent');
+    if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
+    else if (col(t, 'item.markAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'item.markAlpha') / 255;
+      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'));
+      ctx.restore();
+    }
     if (t.list.glyphs) {
       const gs = L.list.glyphSize;
-      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon);
+      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
       hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
     const tx = x + dx + L.list.textX;
     const avail = width - L.list.textX - 8;
-    const colour = focused ? c.focusText : c.text;
+    const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
     const tw = textWidth(ctx, env, text, t.font.list);
     if (tw > avail && t.list.longNames === 'wrap') {
       wrapLabel(ctx, env, text, t.font.list, tx, y + dy, itemH, colour, avail);
@@ -445,10 +458,9 @@ function drawCounter(ctx, t, L, env, focus, n) {
   const h = box.height + pad * 2;
   const x = SCREEN.w - 16 - w;
   const y = L.header.h;
-  const surface = mixHex(t.colors.background, t.colors.text, 0.1);
-  fillBox(ctx, x, y, w, h, Math.min(t.list.radius, 10), surface, 255);
+  fillBox(ctx, x, y, w, h, Math.min(t.list.radius, 10), col(t, 'counter.fill'), col(t, 'counter.fillAlpha'));
   hit('counter', x, y, w, h);
-  label(ctx, env, text, size, x + pad, y, h, t.colors.text, 'left');
+  label(ctx, env, text, size, x + pad, y, h, col(t, 'counter.text'), 'left');
 }
 
 function drawBoxArt(ctx, t, L) {
@@ -490,6 +502,13 @@ function drawBoxArt(ctx, t, L) {
   ctx.lineTo(x + w, y + h);
   ctx.lineTo(x, y + h);
   ctx.fill();
+  // IMAGE_LIST_RECOLOUR: LVGL mixes the tint into every pixel of the art.
+  const tint = col(t, 'boxart.tintAlpha');
+  if (tint > 0) {
+    ctx.globalAlpha = tint / 255;
+    ctx.fillStyle = col(t, 'boxart.tint');
+    ctx.fillRect(x, y, w, h);
+  }
   ctx.restore();
 }
 
@@ -515,20 +534,26 @@ function drawGrid(ctx, t, L, env, focus) {
     const [glyph, , abbr] = MAIN_ITEMS[s.index];
     const x = g.x + s.col * g.colW + Math.floor((g.colW - g.cell) / 2);
     const y = g.y + s.row * g.rowH + Math.floor((g.rowH - g.cell) / 2);
-    fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.panel, t.launcher.cellAlpha);
+    fillBox(ctx, x, y, g.cell, g.cell, g.radius, col(t, 'cell.fill'), t.launcher.cellAlpha, col(t, 'cell.fillEnd'));
     if (s.focused) {
-      fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.focus, t.list.focusFill);
+      fillBox(ctx, x, y, g.cell, g.cell, g.radius, col(t, 'cellFocus.fill'), col(t, 'cellFocus.fillAlpha'), col(t, 'cellFocus.fillEnd'));
       hit('cellFocus', x, y, g.cell, g.cell);
-      if (t.list.mark !== 'none') borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, c.accent);
+      if (t.list.mark !== 'none') borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, col(t, 'cellFocus.mark'));
     }
     const iy = g.labelsBelow ? y + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    if (!s.focused && t.list.mark !== 'none' && col(t, 'cell.markAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
+      borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, col(t, 'cell.mark'));
+      ctx.restore();
+    }
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
-    drawGlyph(ctx, t, 'muxlaunch', glyph, x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? c.iconFocus : c.icon);
+    drawGlyph(ctx, t, 'muxlaunch', glyph, x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
     hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
       const top = y + g.cell - g.textPadBottom - box.height;
-      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? c.focusText : c.text, 'center', g.cell - 8);
+      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 8);
     }
   }
   if (g.label) {
@@ -537,10 +562,10 @@ function drawGrid(ctx, t, L, env, focus) {
     // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
     const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
     const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
-    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, c.panel, t.launcher.cellAlpha);
+    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
     hit('nameLabel', lx, ly, lab.w, lab.h);
-    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, lx + lab.padLeft, ly - 2, lab.h, c.text, 'left', lab.w - lab.padLeft - 8);
-    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, lab.h, c.text, 'center', lab.w - 16);
+    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, lx + lab.padLeft, ly - 2, lab.h, col(t, 'label.text'), 'left', lab.w - lab.padLeft - 8);
+    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, lab.h, col(t, 'label.text'), 'center', lab.w - 16);
   }
 }
 

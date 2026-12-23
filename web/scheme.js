@@ -38,6 +38,8 @@ export const DEFAULT_THEME = {
   footer: { height: 44, barAlpha: 0, hints: 'left' },
   icons: { stroke: 1.75, tint: true, custom: {} },
   boxart: { listWidth: 380 },
+  // Per-part colours that no longer follow the palette: { slot id: value }.
+  overrides: {},
 };
 
 const ENUMS = {
@@ -81,6 +83,84 @@ export function mix(a, b, t) {
   return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
+// ---------------------------------------------------------------- colour slots
+
+// Every colour the 2606.0 format lets a theme set separately for the parts
+// of the preview. A slot follows its palette colour (or another slot) until
+// it is overridden in t.overrides; `link` names what it follows, for the UI.
+const HINT_BUTTONS = ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu'];
+const HINT_NAMES = { lr: 'Left/right', ud: 'Up/down', a: 'A', b: 'B', c: 'C', x: 'X', y: 'Y', z: 'Z', menu: 'Menu' };
+
+export const SLOTS = {
+  'header.title': { part: 'header', label: 'Title text', link: 'Text', from: (t) => t.colors.text },
+  'clock.text': { part: 'clock', label: 'Clock text', link: 'Text', from: (t) => t.colors.text },
+  'battery.normal': { part: 'battery', label: 'Battery', link: 'Text', from: (t) => t.colors.text },
+  'battery.charging': { part: 'battery', label: 'Battery, charging', link: 'Accent', from: (t) => t.colors.accent },
+  'battery.low': { part: 'battery', label: 'Battery, low', link: 'Accent, reddened', from: (t) => mix(t.colors.accent, '#d0342c', 0.75) },
+  'status.active': { part: 'battery', label: 'Wi-Fi/Bluetooth on', link: 'Text', from: (t) => t.colors.text },
+  'status.normal': { part: 'battery', label: 'Wi-Fi/Bluetooth off', link: 'Muted text', from: (t) => t.colors.muted },
+  'hint.glyph': { part: 'hint', label: 'Button icons', link: 'Accent', from: (t) => t.colors.accent },
+  'hint.text': { part: 'hint', label: 'Button text', link: 'Text', from: (t) => t.colors.text },
+  'item.text': { part: 'item', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'item.fill': { part: 'item', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
+  'item.disabled': { part: 'item', label: 'Unavailable text', link: 'Muted text', from: (t) => t.colors.muted },
+  'item.mark': { part: 'item', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
+  'item.markAlpha': { part: 'item', label: 'Mark opacity', link: 'hidden', alpha: true, from: () => 0 },
+  'focusItem.fill': { part: 'focusItem', label: 'Fill', link: 'Focused item', from: (t) => t.colors.focus },
+  'focusItem.text': { part: 'focusItem', label: 'Text', link: 'Focused text', from: (t) => t.colors.focusText },
+  'focusItem.mark': { part: 'focusItem', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
+  'listIcon.normal': { part: 'icon', label: 'Icon', link: 'Icons', from: (t) => t.colors.icon },
+  'listIcon.focus': { part: 'icon', label: 'Focused icon', link: 'Focused icon', from: (t) => t.colors.iconFocus },
+  'counter.text': { part: 'counter', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'counter.fill': { part: 'counter', label: 'Fill', link: 'Background, tinted', from: (t) => mix(t.colors.background, t.colors.text, 0.1) },
+  'counter.fillAlpha': { part: 'counter', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'boxart.tint': { part: 'boxart', label: 'Tint', link: 'Text', from: (t) => t.colors.text },
+  'boxart.tintAlpha': { part: 'boxart', label: 'Tint strength', link: 'none', alpha: true, from: () => 0 },
+  'cell.fill': { part: 'cell', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
+  'cell.fillEnd': { part: 'cell', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'cell.fill') },
+  'cell.text': { part: 'cell', label: 'Label under icon', link: 'Text', from: (t) => t.colors.text },
+  'cell.mark': { part: 'cell', label: 'Frame', link: 'Accent', from: (t) => t.colors.accent },
+  'cell.markAlpha': { part: 'cell', label: 'Frame opacity', link: 'hidden', alpha: true, from: () => 0 },
+  'cellFocus.fill': { part: 'cellFocus', label: 'Fill', link: 'Focused item', from: (t) => t.colors.focus },
+  'cellFocus.fillEnd': { part: 'cellFocus', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'cellFocus.fill') },
+  'cellFocus.fillAlpha': { part: 'cellFocus', label: 'Fill opacity', link: 'Focus fill', alpha: true, from: (t) => t.list.focusFill },
+  'cellFocus.mark': { part: 'cellFocus', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
+  'cellFocus.text': { part: 'cellFocus', label: 'Label under icon', link: 'Focused text', from: (t) => t.colors.focusText },
+  'menuIcon.normal': { part: 'cellIcon', label: 'Icon', link: 'Icons', from: (t) => t.colors.icon },
+  'menuIcon.focus': { part: 'cellIcon', label: 'Focused icon', link: 'Focused icon', from: (t) => t.colors.iconFocus },
+  'label.text': { part: 'nameLabel', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'label.fill': { part: 'nameLabel', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
+  'label.fillEnd': { part: 'nameLabel', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'label.fill') },
+  'label.fillAlpha': { part: 'nameLabel', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.launcher.cellAlpha },
+};
+for (const b of HINT_BUTTONS) {
+  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, link: 'Button icons', from: (t) => col(t, 'hint.glyph') };
+  SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, link: 'Button text', from: (t) => col(t, 'hint.text') };
+}
+
+// The colour (or opacity) a slot has in theme t.
+export function col(t, id) {
+  const o = t.overrides && t.overrides[id];
+  return o !== undefined ? o : SLOTS[id].from(t);
+}
+
+function cleanOverrides(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [id, value] of Object.entries(v)) {
+    const slot = SLOTS[id];
+    if (!slot) continue;
+    if (slot.alpha) {
+      const n = Number(value);
+      if (Number.isFinite(n)) out[id] = Math.min(255, Math.max(0, Math.round(n)));
+    } else {
+      const h = hex(value, '');
+      if (h) out[id] = h;
+    }
+  }
+  return out;
+}
+
 // INI colour: six hex digits, upper case, no '#'.
 const ini = (h) => hex(h).slice(1).toUpperCase();
 
@@ -95,6 +175,7 @@ export function normalize(input) {
   const src = input && typeof input === 'object' ? input : {};
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.trim().slice(0, 48);
   if (typeof src.author === 'string') out.author = src.author.trim().slice(0, 64);
+  out.overrides = cleanOverrides(src.overrides);
   for (const group of Object.keys(out)) {
     const def = out[group];
     if (!def || typeof def !== 'object') continue;
@@ -326,6 +407,11 @@ function palette(t) {
   };
 }
 
+// A fill with a different bottom colour becomes a top-to-bottom gradient.
+export function gradientDir(t, part) {
+  return col(t, `${part}.fill`) !== col(t, `${part}.fillEnd`) ? 1 : 0;
+}
+
 function navPairs(t) {
   const c = t.colors;
   const hidden = t.footer.hints === 'hidden';
@@ -335,10 +421,10 @@ function navPairs(t) {
   ];
   for (const b of ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU']) {
     pairs.push(
-      [`NAV_${b}_GLYPH`, ini(c.accent)],
+      [`NAV_${b}_GLYPH`, ini(col(t, `hint.${b.toLowerCase()}.glyph`))],
       [`NAV_${b}_GLYPH_ALPHA`, hidden ? 0 : 255],
       [`NAV_${b}_GLYPH_RECOLOUR_ALPHA`, t.icons.tint ? 255 : 0],
-      [`NAV_${b}_TEXT`, ini(c.text)],
+      [`NAV_${b}_TEXT`, ini(col(t, `hint.${b.toLowerCase()}.text`))],
       [`NAV_${b}_TEXT_ALPHA`, hidden ? 0 : 255],
     );
   }
@@ -393,23 +479,23 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['PADDING_RIGHT', 12],
   ]));
   s.push(section('battery', [
-    ['BATTERY_NORMAL', ini(c.text)],
-    ['BATTERY_ACTIVE', ini(c.accent)],
-    ['BATTERY_LOW', ini(mix(c.accent, '#d0342c', 0.75))],
+    ['BATTERY_NORMAL', ini(col(t, 'battery.normal'))],
+    ['BATTERY_ACTIVE', ini(col(t, 'battery.charging'))],
+    ['BATTERY_LOW', ini(col(t, 'battery.low'))],
     ['BATTERY_NORMAL_ALPHA', batteryAlpha],
     ['BATTERY_ACTIVE_ALPHA', batteryAlpha],
     ['BATTERY_LOW_ALPHA', batteryAlpha],
   ]));
   s.push(section('network', [
-    ['NETWORK_NORMAL', ini(c.muted)], ['NETWORK_ACTIVE', ini(c.text)],
+    ['NETWORK_NORMAL', ini(col(t, 'status.normal'))], ['NETWORK_ACTIVE', ini(col(t, 'status.active'))],
     ['NETWORK_NORMAL_ALPHA', batteryAlpha], ['NETWORK_ACTIVE_ALPHA', batteryAlpha],
   ]));
   s.push(section('bluetooth', [
-    ['BLUETOOTH_NORMAL', ini(c.muted)], ['BLUETOOTH_ACTIVE', ini(c.text)],
+    ['BLUETOOTH_NORMAL', ini(col(t, 'status.normal'))], ['BLUETOOTH_ACTIVE', ini(col(t, 'status.active'))],
     ['BLUETOOTH_NORMAL_ALPHA', batteryAlpha], ['BLUETOOTH_ACTIVE_ALPHA', batteryAlpha],
   ]));
   s.push(section('date', [
-    ['DATETIME_TEXT', ini(c.text)],
+    ['DATETIME_TEXT', ini(col(t, 'clock.text'))],
     ['DATETIME_ALPHA', clockHidden ? 0 : 255],
     ['DATETIME_ALIGN', TEXT_ALIGN[t.header.clock]],
     ['PADDING_LEFT', 12],
@@ -426,7 +512,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['HEADER_HEIGHT', t.header.height],
     ['HEADER_BACKGROUND', ini(c.header)],
     ['HEADER_BACKGROUND_ALPHA', t.header.barAlpha],
-    ['HEADER_TEXT', ini(c.text)],
+    ['HEADER_TEXT', ini(col(t, 'header.title'))],
     ['HEADER_TEXT_ALPHA', 255],
     ['HEADER_TEXT_ALIGN', 2],
     ['PADDING_LEFT', 12],
@@ -459,45 +545,45 @@ export function defaultIni(t, motion = motionOn(t)) {
   ]));
   s.push(section('list', [
     ['LIST_DEFAULT_RADIUS', L.list.radius],
-    ['LIST_DEFAULT_BACKGROUND', ini(c.panel)],
+    ['LIST_DEFAULT_BACKGROUND', ini(col(t, 'item.fill'))],
     ['LIST_DEFAULT_BACKGROUND_ALPHA', t.list.panelAlpha],
     ['LIST_DEFAULT_GRADIENT_START', 255], ['LIST_DEFAULT_GRADIENT_STOP', 255], ['LIST_DEFAULT_GRADIENT_DIRECTION', 0],
     ['LIST_DEFAULT_BORDER_WIDTH', markW],
     ['LIST_DEFAULT_BORDER_SIDE', SIDE[mark]],
-    ['LIST_DEFAULT_INDICATOR', ini(c.accent)],
-    ['LIST_DEFAULT_INDICATOR_ALPHA', 0],
-    ['LIST_DEFAULT_TEXT', ini(c.text)],
+    ['LIST_DEFAULT_INDICATOR', ini(col(t, 'item.mark'))],
+    ['LIST_DEFAULT_INDICATOR_ALPHA', col(t, 'item.markAlpha')],
+    ['LIST_DEFAULT_TEXT', ini(col(t, 'item.text'))],
     ['LIST_DEFAULT_TEXT_ALPHA', 255],
     ['LIST_DEFAULT_GLYPH_PAD_LEFT', t.list.padLeft],
     ['LIST_DEFAULT_GLYPH_PAD_RIGHT', L.list.glyphGap],
     ['LIST_DEFAULT_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
-    ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(c.icon)],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(col(t, 'listIcon.normal'))],
     ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     // Dotted labels get the console's name scrolling when focused; wrapped
     // ones never scroll (theme.c set_label_long_mode).
     ['LIST_DEFAULT_LABEL_LONG_MODE', t.list.longNames === 'wrap' ? 0 : 1],
     ['LIST_DEFAULT_SHADOW_COLOUR', '000000'], ['LIST_DEFAULT_SHADOW_ALPHA', 0],
     ['LIST_DEFAULT_SHADOW_X_OFFSET', 0], ['LIST_DEFAULT_SHADOW_Y_OFFSET', 0],
-    ['LIST_DISABLED_TEXT', ini(c.muted)],
+    ['LIST_DISABLED_TEXT', ini(col(t, 'item.disabled'))],
     ['LIST_DISABLED_TEXT_ALPHA', 255],
-    ['LIST_FOCUS_BACKGROUND', ini(c.focus)],
+    ['LIST_FOCUS_BACKGROUND', ini(col(t, 'focusItem.fill'))],
     ['LIST_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
     ['LIST_FOCUS_GRADIENT_START', 255], ['LIST_FOCUS_GRADIENT_STOP', 255], ['LIST_FOCUS_GRADIENT_DIRECTION', 0],
     ['LIST_FOCUS_BORDER_WIDTH', markW],
     ['LIST_FOCUS_BORDER_SIDE', SIDE[mark]],
-    ['LIST_FOCUS_INDICATOR', ini(c.accent)],
+    ['LIST_FOCUS_INDICATOR', ini(col(t, 'focusItem.mark'))],
     ['LIST_FOCUS_INDICATOR_ALPHA', mark === 'none' ? 0 : 255],
-    ['LIST_FOCUS_TEXT', ini(c.focusText)],
+    ['LIST_FOCUS_TEXT', ini(col(t, 'focusItem.text'))],
     ['LIST_FOCUS_TEXT_ALPHA', 255],
     ['LIST_FOCUS_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
-    ['LIST_FOCUS_GLYPH_RECOLOUR', ini(c.iconFocus)],
+    ['LIST_FOCUS_GLYPH_RECOLOUR', ini(col(t, 'listIcon.focus'))],
     ['LIST_FOCUS_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     ['LIST_FOCUS_SHADOW_COLOUR', '000000'], ['LIST_FOCUS_SHADOW_ALPHA', 0],
     ['LIST_FOCUS_SHADOW_X_OFFSET', 0], ['LIST_FOCUS_SHADOW_Y_OFFSET', 0],
   ]));
   s.push(section('image_list', [
     ['IMAGE_LIST_ALPHA', 255], ['IMAGE_LIST_RADIUS', Math.min(t.list.radius, 12)],
-    ['IMAGE_LIST_RECOLOUR', ini(c.text)], ['IMAGE_LIST_RECOLOUR_ALPHA', 0],
+    ['IMAGE_LIST_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_LIST_RECOLOUR_ALPHA', col(t, 'boxart.tintAlpha')],
     ['IMAGE_LIST_PAD_TOP', 0], ['IMAGE_LIST_PAD_BOTTOM', 0], ['IMAGE_LIST_PAD_LEFT', 0], ['IMAGE_LIST_PAD_RIGHT', 0],
     ['IMAGE_PREVIEW_ALPHA', 255], ['IMAGE_PREVIEW_RADIUS', Math.min(t.list.radius, 12)],
     ['IMAGE_PREVIEW_RECOLOUR', ini(c.text)], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
@@ -555,8 +641,8 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['COUNTER_PADDING_TOP', t.header.height],
     ['COUNTER_BORDER_COLOUR', ini(c.line)], ['COUNTER_BORDER_ALPHA', 0], ['COUNTER_BORDER_WIDTH', 0],
     ['COUNTER_RADIUS', Math.min(t.list.radius, 10)],
-    ['COUNTER_BACKGROUND', ini(c.surface)], ['COUNTER_BACKGROUND_ALPHA', 255],
-    ['COUNTER_TEXT', ini(c.text)], ['COUNTER_TEXT_ALPHA', 255],
+    ['COUNTER_BACKGROUND', ini(col(t, 'counter.fill'))], ['COUNTER_BACKGROUND_ALPHA', col(t, 'counter.fillAlpha')],
+    ['COUNTER_TEXT', ini(col(t, 'counter.text'))], ['COUNTER_TEXT_ALPHA', 255],
     // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
     ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)], ['COUNTER_TEXT_SEPARATOR', ' / '],
   ]));
@@ -613,22 +699,22 @@ export function launchIni(t, motion = motionOn(t)) {
     ['CELL_SHADOW', '000000'], ['CELL_SHADOW_WIDTH', 0], ['CELL_SHADOW_X_OFFSET', 0], ['CELL_SHADOW_Y_OFFSET', 0],
     ['CELL_IMAGE_PADDING_TOP', g.imagePadTop],
     ['CELL_TEXT_PADDING_BOTTOM', g.textPadBottom], ['CELL_TEXT_PADDING_SIDE', 4], ['CELL_TEXT_LINE_SPACING', 0],
-    ['CELL_DEFAULT_BACKGROUND', ini(c.panel)], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.launcher.cellAlpha],
-    ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(c.panel)],
+    ['CELL_DEFAULT_BACKGROUND', ini(col(t, 'cell.fill'))], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.launcher.cellAlpha],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'cell.fillEnd'))],
     ['CELL_DEFAULT_BACKGROUND_GRADIENT_START', 0], ['CELL_DEFAULT_BACKGROUND_GRADIENT_STOP', 255],
-    ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', 0],
-    ['CELL_DEFAULT_BORDER', ini(c.accent)], ['CELL_DEFAULT_BORDER_ALPHA', 0],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'cell')],
+    ['CELL_DEFAULT_BORDER', ini(col(t, 'cell.mark'))], ['CELL_DEFAULT_BORDER_ALPHA', col(t, 'cell.markAlpha')],
     ['CELL_DEFAULT_IMAGE_ALPHA', 255],
-    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(c.icon)], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
-    ['CELL_DEFAULT_TEXT', ini(c.text)], ['CELL_DEFAULT_TEXT_ALPHA', below ? 255 : 0],
-    ['CELL_FOCUS_BACKGROUND', ini(c.focus)], ['CELL_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
-    ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(c.focus)],
+    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(col(t, 'menuIcon.normal'))], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    ['CELL_DEFAULT_TEXT', ini(col(t, 'cell.text'))], ['CELL_DEFAULT_TEXT_ALPHA', below ? 255 : 0],
+    ['CELL_FOCUS_BACKGROUND', ini(col(t, 'cellFocus.fill'))], ['CELL_FOCUS_BACKGROUND_ALPHA', col(t, 'cellFocus.fillAlpha')],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'cellFocus.fillEnd'))],
     ['CELL_FOCUS_BACKGROUND_GRADIENT_START', 0], ['CELL_FOCUS_BACKGROUND_GRADIENT_STOP', 255],
-    ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', 0],
-    ['CELL_FOCUS_BORDER', ini(c.accent)], ['CELL_FOCUS_BORDER_ALPHA', border ? 255 : 0],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'cellFocus')],
+    ['CELL_FOCUS_BORDER', ini(col(t, 'cellFocus.mark'))], ['CELL_FOCUS_BORDER_ALPHA', border ? 255 : 0],
     ['CELL_FOCUS_IMAGE_ALPHA', 255],
-    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(c.iconFocus)], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
-    ['CELL_FOCUS_TEXT', ini(c.focusText)], ['CELL_FOCUS_TEXT_ALPHA', below ? 255 : 0],
+    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(col(t, 'menuIcon.focus'))], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    ['CELL_FOCUS_TEXT', ini(col(t, 'cellFocus.text'))], ['CELL_FOCUS_TEXT_ALPHA', below ? 255 : 0],
   ];
   const lab = g.label;
   pairs.push(
@@ -640,15 +726,15 @@ export function launchIni(t, motion = motionOn(t)) {
     ['CURRENT_ITEM_LABEL_RADIUS', lab ? lab.radius : 0],
     ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
     ['CURRENT_ITEM_LABEL_BORDER', ini(c.accent)], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
-    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(c.panel)],
-    ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', lab ? t.launcher.cellAlpha : 0],
-    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(c.panel)],
+    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'label.fill'))],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', lab ? col(t, 'label.fillAlpha') : 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'label.fillEnd'))],
     ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_START', 0], ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_STOP', 255],
-    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'label')],
     ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
     ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
     ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
-    ['CURRENT_ITEM_LABEL_TEXT', ini(c.text)], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
+    ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'label.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
     ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', lab ? lab.textAlign : 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
     ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', 0],
     ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
@@ -767,8 +853,11 @@ export function themeEntries(input, assets = {}) {
   // under the same name; .svg is looked up before .png, so only one is shipped.
   const stroke = t.icons.stroke;
   const custom = t.icons.custom;
-  const builtInColour = (group) =>
-    t.icons.tint || group === 'header' ? '#ffffff' : group === 'footer' ? t.colors.accent : t.colors.icon;
+  const builtInColour = (group, name, dir) => {
+    if (t.icons.tint || group === 'header') return '#ffffff';
+    if (group === 'footer') return col(t, `hint.${name === 'start' ? 'menu' : name}.glyph`);
+    return dir.includes('/grid/') ? col(t, 'menuIcon.normal') : col(t, 'listIcon.normal');
+  };
   const iconFile = (dir, group, name, parts) => {
     const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
     const hidden = group === 'header' && !t.header.battery;
@@ -777,7 +866,7 @@ export function themeEntries(input, assets = {}) {
     } else {
       // Glyph alpha keys only stop the recolouring, so a hidden battery or
       // network icon has to be an empty picture.
-      add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke, builtInColour(group)));
+      add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke, builtInColour(group, name, dir)));
     }
   };
   for (const [group, icons] of Object.entries(ICONS)) {
