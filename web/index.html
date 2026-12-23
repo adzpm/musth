@@ -30,7 +30,17 @@
         <button type="button" role="tab" data-screen="main" aria-selected="true">Main menu <kbd>1</kbd></button>
         <button type="button" role="tab" data-screen="content">Content list <kbd>2</kbd></button>
         <button type="button" role="tab" data-screen="settings">Settings <kbd>3</kbd></button>
+        <button type="button" role="tab" data-screen="icons">Icons <kbd>4</kbd></button>
       </nav>
+      <section id="icons-view" class="icons-view" hidden aria-label="All icons">
+        <div class="icons-bar">
+          <input id="icon-filter" type="search" placeholder="Filter icons, e.g. wifi or muxconfig" aria-label="Filter icons">
+          <span id="icon-count" class="hint"></span>
+          <input id="icon-file" type="file" accept=".svg,.png,image/svg+xml,image/png" hidden>
+        </div>
+        <p class="hint">Click an icon to replace it with an SVG or PNG. “musth” icons are drawn by this builder; “system” ones are what the console uses from its own set unless you supply a file.</p>
+        <div id="icon-groups"></div>
+      </section>
       <div class="screens">
         <figure>
           <div class="previewbox">

@@ -80,8 +80,7 @@ export const ICONS = {
 export function replaceableIcons() {
   const out = [];
   for (const [group, icons] of Object.entries(ICONS)) {
-    if (group === 'header') continue;
-    for (const name of Object.keys(icons)) out.push(`${group}/${name}`);
+    for (const name of Object.keys(icons)) if (!name.startsWith('capacity_')) out.push(`${group}/${name}`);
   }
   out.push('header/battery');
   return out;

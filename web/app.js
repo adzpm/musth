@@ -3,7 +3,9 @@ import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
 import { makeZip } from './zip.js';
-import { drawScreen, fontMetrics, itemCount } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount } from './render.js';
+import { ICONS } from './icons.js';
+import { GLYPHS } from './glyphs.js';
 import { layout } from './scheme.js';
 
 const TOKEN = document.querySelector('meta[name="musth-token"]').content;
@@ -693,13 +695,7 @@ function iconReplaceRow(key) {
   const back = document.createElement('button');
   back.type = 'button';
   back.textContent = 'Built-in';
-  const setIcon = (url) => {
-    const next = JSON.parse(JSON.stringify(theme));
-    if (url) next.icons.custom[key] = url;
-    else delete next.icons.custom[key];
-    theme = normalize(next);
-    changed();
-  };
+  const setIcon = (url) => setCustomIcon(key, url);
   f.addEventListener('change', async () => {
     const file = f.files[0];
     f.value = '';
@@ -900,6 +896,200 @@ function wallpaperCanvas() {
   return c;
 }
 
+// ---------------------------------------------------------------- icons tab
+
+const SCREEN_NAMES = {
+  muxlaunch: 'Main menu', muxconfig: 'Configuration', muxplore: 'Content list', muxhistory: 'History',
+  muxcollect: 'Collections', muxapp: 'Applications', footer: 'Button hints', header: 'Header status',
+  bar: 'Volume and brightness bar', muxtweakgen: 'General settings', muxtweakadv: 'Advanced settings',
+  muxcustom: 'Customisation', muxtheme: 'Theme picker', muxconnect: 'Connectivity', muxnetwork: 'Wi-Fi network',
+  muxpower: 'Power', muxstorage: 'Storage', muxbackup: 'Backup', muxinfo: 'Information', muxsysinfo: 'System details',
+  muxretro: 'In-game menu (RetroArch options)', muxmedia: 'Media player', muxaccess: 'Profiles / accessibility',
+  muxvisual: 'Interface options', muxactivity: 'Activity', muxsearch: 'Search', muxtask: 'Task toolkit',
+  muxarchive: 'Archive manager', muxpicker: 'Package picker', muxtester: 'Input tester', section: 'Section markers',
+};
+const SHOWN_IN_PREVIEW = new Set(['muxlaunch', 'muxplore', 'footer', 'header', 'muxconfig']);
+
+function allIcons() {
+  const out = new Map(); // group -> Set(names)
+  const add = (g, n) => {
+    if (!out.has(g)) out.set(g, new Set());
+    out.get(g).add(n);
+  };
+  for (const [g, names] of Object.entries(GLYPHS)) for (const [n] of names) add(g, n);
+  for (const [g, icons] of Object.entries(ICONS)) for (const n of Object.keys(icons)) add(g, n);
+  return out;
+}
+
+const iconTiles = []; // { key, group, name, tile, canvas, state, back, text }
+let iconSignature = '';
+
+function iconKeyFor(group, name) {
+  return group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
+}
+
+function buildIconsView() {
+  if (iconTiles.length) return;
+  const root = $('icon-groups');
+  const groups = allIcons();
+  const order = [...groups.keys()].sort((a, b) => Number(SHOWN_IN_PREVIEW.has(b)) - Number(SHOWN_IN_PREVIEW.has(a)) || a.localeCompare(b));
+  for (const group of order) {
+    const sec = document.createElement('section');
+    sec.className = 'icon-group';
+    const h = document.createElement('h3');
+    h.textContent = `${SCREEN_NAMES[group] || group} · ${group}`;
+    const grid = document.createElement('div');
+    grid.className = 'icon-grid';
+    sec.append(h, grid);
+    for (const name of [...groups.get(group)].sort()) {
+      const tile = document.createElement('div');
+      tile.className = 'icon-tile';
+      tile.tabIndex = 0;
+      tile.setAttribute('role', 'button');
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 96;
+      const label = document.createElement('span');
+      label.className = 'name';
+      label.textContent = name;
+      const state = document.createElement('span');
+      state.className = 'state';
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.textContent = 'Built-in';
+      back.hidden = true;
+      tile.append(canvas, label, state, back);
+      grid.append(tile);
+      const key = iconKeyFor(group, name);
+      const entry = { key, group, name, tile, canvas, state, back, section: sec, text: `${group} ${name} ${SCREEN_NAMES[group] || ''}`.toLowerCase() };
+      iconTiles.push(entry);
+      tile.addEventListener('click', (ev) => {
+        if (ev.target === back) return;
+        pickIconFor(key);
+      });
+      tile.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          pickIconFor(key);
+        }
+      });
+      back.addEventListener('click', () => setCustomIcon(key, null));
+    }
+    root.append(sec);
+  }
+  $('icon-filter').addEventListener('input', filterIcons);
+  $('icon-file').addEventListener('change', async () => {
+    const file = $('icon-file').files[0];
+    $('icon-file').value = '';
+    if (!file || !pendingIconKey) return;
+    try {
+      const { url, removed } = await readIconFile(file);
+      setCustomIcon(pendingIconKey, url);
+      say(removed.length ? `Icon ${pendingIconKey} replaced. The console does not draw ${removed.join(', ')}, so those parts were left out.` : `Icon ${pendingIconKey} replaced.`);
+    } catch (e) {
+      fail(e);
+    }
+  });
+  filterIcons();
+}
+
+let pendingIconKey = null;
+function pickIconFor(key) {
+  pendingIconKey = key;
+  $('icon-file').click();
+}
+
+function setCustomIcon(key, url) {
+  const next = JSON.parse(JSON.stringify(theme));
+  if (url) next.icons.custom[key] = url;
+  else delete next.icons.custom[key];
+  theme = normalize(next);
+  changed();
+}
+
+function filterIcons() {
+  const q = $('icon-filter').value.trim().toLowerCase();
+  let shown = 0;
+  const visibleSections = new Set();
+  for (const e of iconTiles) {
+    const on = !q || e.text.includes(q);
+    e.tile.hidden = !on;
+    if (on) {
+      shown++;
+      visibleSections.add(e.section);
+    }
+  }
+  for (const e of iconTiles) e.section.hidden = !visibleSections.has(e.section);
+  $('icon-count').textContent = `${shown} of ${iconTiles.length} icons`;
+}
+
+function tileColour(group, name) {
+  if (group === 'footer') return SLOTS[`hint.${name}.glyph`] ? col(theme, `hint.${name}.glyph`) : col(theme, 'hint.glyph');
+  if (group === 'header') return col(theme, 'battery.normal');
+  return col(theme, 'listIcon.normal');
+}
+
+// Redraw the tiles only when something they show changed.
+async function renderIcons() {
+  if ($('icons-view').hidden) return;
+  buildIconsView();
+  const custom = await customIconMap();
+  const sig = JSON.stringify([theme.colors, theme.overrides, theme.icons.tint, theme.icons.stroke, Object.keys(theme.icons.custom).map((k) => k + theme.icons.custom[k].length)]);
+  if (sig === iconSignature) return;
+  iconSignature = sig;
+  for (const e of iconTiles) {
+    const ctx = e.canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, 96, 96);
+    ctx.fillStyle = theme.colors.background;
+    ctx.fillRect(0, 0, 96, 96);
+    ctx.scale(2, 2);
+    const colour = tileColour(e.group, e.name);
+    const tint = theme.icons.tint || e.group === 'header';
+    const user = custom.get(e.key);
+    const builtIn = ICONS[e.group] && ICONS[e.group][e.name];
+    if (user) {
+      const iw = user.img.naturalWidth || 1;
+      const ih = user.img.naturalHeight || 1;
+      const s = Math.min(36 / iw, 36 / ih);
+      const w = iw * s;
+      const h = ih * s;
+      if (tint) {
+        const off = document.createElement('canvas');
+        off.width = Math.ceil(w * 2);
+        off.height = Math.ceil(h * 2);
+        const o = off.getContext('2d');
+        o.drawImage(user.img, 0, 0, off.width, off.height);
+        o.globalCompositeOperation = 'source-in';
+        o.fillStyle = colour;
+        o.fillRect(0, 0, off.width, off.height);
+        ctx.drawImage(off, 24 - w / 2, 24 - h / 2, w, h);
+      } else ctx.drawImage(user.img, 24 - w / 2, 24 - h / 2, w, h);
+      e.state.textContent = 'replaced';
+    } else if (builtIn) {
+      drawIcon(ctx, builtIn, 6, 6, 36, tint ? colour : e.group === 'footer' ? col(theme, 'hint.glyph') : col(theme, 'listIcon.normal'), theme.icons.stroke);
+      e.state.textContent = 'musth';
+    } else {
+      // The console's own icon would show here; it is not copied into musth.
+      ctx.strokeStyle = colour;
+      ctx.globalAlpha = 0.5;
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(8.5, 8.5, 31, 31);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = colour;
+      ctx.font = '9px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('system', 24, 27);
+      e.state.textContent = 'system';
+    }
+    e.tile.classList.toggle('replaced', Boolean(user));
+    e.back.hidden = !user;
+    e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? 'drawn by musth' : 'the console\'s system icon'}${e.key === 'header/battery' ? ' (all battery levels)' : ''}`;
+  }
+}
+
 // ---------------------------------------------------------------- render
 
 let renderToken = 0;
@@ -946,6 +1136,7 @@ function renderFiles() {
 
 function changed() {
   syncControls();
+  renderIcons().catch(fail);
   render().catch(fail);
 }
 
@@ -1310,6 +1501,15 @@ function loadTheme(obj) {
 // ---------------------------------------------------------------- wiring
 
 function setScreen(s) {
+  const icons = s === 'icons';
+  $('icons-view').hidden = !icons;
+  document.querySelector('.screens').hidden = icons;
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.screen === s));
+  if (icons) {
+    closeQuick();
+    renderIcons().catch(fail);
+    return;
+  }
   screen = s;
   lastMove = performance.now();
   closeQuick();
@@ -1329,9 +1529,9 @@ function moveFocus(delta) {
 function wire() {
   for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setScreen(b.dataset.screen));
   document.addEventListener('keydown', (e) => {
-    const typing = e.target.closest('input[type="text"], input[type="number"], select, textarea');
+    const typing = e.target.closest('input[type="text"], input[type="number"], input[type="search"], select, textarea');
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === '1' || e.key === '2' || e.key === '3') setScreen(['main', 'content', 'settings'][Number(e.key) - 1]);
+    if (['1', '2', '3', '4'].includes(e.key)) setScreen(['main', 'content', 'settings', 'icons'][Number(e.key) - 1]);
     else if (e.target === $('preview')) {
       const grid = screen === 'main' && theme.launcher.layout !== 'list';
       const step = { ArrowUp: grid && theme.launcher.layout === 'grid' ? -4 : -1, ArrowDown: grid && theme.launcher.layout === 'grid' ? 4 : 1, ArrowLeft: -1, ArrowRight: 1 }[e.key];

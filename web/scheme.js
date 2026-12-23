@@ -7,6 +7,7 @@
 
 import { ICONS, iconSvg, replaceableIcons } from './icons.js';
 import { fontById } from './fonts.js';
+import { GLYPHS } from './glyphs.js';
 
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
@@ -246,10 +247,17 @@ export function normalize(input) {
 export const MAX_ICON_BYTES = 256 * 1024;
 const ICON_URL = /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/;
 
+// Every icon a theme can supply: the ones musth draws and every name the
+// 2606.0 frontend looks up (web/glyphs.js). Battery levels are one entry.
+export const ICON_KEYS = new Set([
+  ...replaceableIcons(),
+  ...Object.entries(GLYPHS).flatMap(([group, names]) => names.map(([n]) => `${group}/${n}`)).filter((k) => !k.startsWith('header/capacity_')),
+]);
+
 function cleanCustomIcons(v) {
   const out = {};
   if (!v || typeof v !== 'object') return out;
-  const allowed = new Set(replaceableIcons());
+  const allowed = ICON_KEYS;
   for (const [key, url] of Object.entries(v)) {
     if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4) out[key] = url;
   }
@@ -980,6 +988,13 @@ export function themeEntries(input, assets = {}) {
   }
   if (L.grid) {
     for (const [name, parts] of Object.entries(ICONS.muxlaunch)) iconFile(`${RES}/image/grid/muxlaunch`, 'muxlaunch', name, parts);
+  }
+  // Icons musth does not draw: the console uses its system icon unless the
+  // user supplied one, which is shipped under the name the frontend looks up.
+  for (const [key, url] of Object.entries(custom)) {
+    const [group, name] = key.split('/');
+    if (key === 'header/battery' || (ICONS[group] && ICONS[group][name])) continue;
+    add(`glyph/${group}/${name}.${iconKind(url)}`, dataBytes(url));
   }
 
   if (!assets.font) throw new Error('font bytes missing');

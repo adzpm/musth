@@ -499,3 +499,42 @@ test('exported archive carries the geometry in musth.json', async () => {
   assert.equal(saved.geo.counterRadius, 12);
   assert.equal(saved.geo.listTop, 8);
 });
+
+import { GLYPHS } from '../web/glyphs.js';
+import { ICON_KEYS } from '../web/scheme.js';
+import { execFileSync } from 'node:child_process';
+
+test('an icon for a screen the preview does not show ships under the looked-up name', async () => {
+  assert.ok(GLYPHS.muxtweakgen.some(([n]) => n === 'brightness'));
+  const files = unzip(await exportTheme({ icons: { custom: { 'muxtweakgen/brightness': PNG_1PX, 'muxretro/option': SVG_URL } } }));
+  assert.equal(files.get('glyph/muxtweakgen/brightness.png').readUInt32BE(0), 0x89504e47);
+  assert.match(files.get('glyph/muxretro/option.svg').toString(), /<rect width="24"/);
+  // Names the frontend never looks up are dropped.
+  assert.deepEqual(Object.keys(normalize({ icons: { custom: { 'muxtweakgen/nope': PNG_1PX } } }).icons.custom), []);
+});
+
+test('glyph list: musth-drawn icons and every source-found name are included', () => {
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const name of Object.keys(icons)) {
+      if (group === 'header' && name.startsWith('capacity_')) continue;
+      assert.ok(ICON_KEYS.has(`${group}/${name}`), `${group}/${name}`);
+    }
+  }
+  let source = 0;
+  for (const [group, names] of Object.entries(GLYPHS)) {
+    for (const [name, found] of names) {
+      assert.match(found, /^s?y?$/);
+      if (found.includes('s')) source++;
+      if (!(group === 'header' && name.startsWith('capacity_'))) assert.ok(ICON_KEYS.has(`${group}/${name}`));
+    }
+  }
+  assert.ok(source > 400, `${source} names from the source scan`);
+});
+
+// With MUSTH_FRONTEND (a 2606.0_Andromeda frontend checkout) and
+// MUSTH_SYSTEM_GLYPHS (the system icon file list) set, web/glyphs.js must be
+// exactly what tools/glyph_names.py generates.
+test('web/glyphs.js is what tools/glyph_names.py generates', { skip: !process.env.MUSTH_FRONTEND }, async () => {
+  const out = execFileSync('python3', [join(root, 'tools', 'glyph_names.py'), process.env.MUSTH_FRONTEND, process.env.MUSTH_SYSTEM_GLYPHS], { encoding: 'utf8' });
+  assert.equal(out, await readFile(join(root, 'web', 'glyphs.js'), 'utf8'));
+});
