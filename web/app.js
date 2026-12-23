@@ -66,6 +66,9 @@ const GROUPS = [
     ['list.panelAlpha', 'range', 'Item fill', [0, 255, 5]],
     ['list.margin', 'range', 'Side margin', [0, 80, 2]],
     ['list.glyphs', 'check', 'Icons in lists'],
+    ['list.longNames', 'seg', 'Long names', [['scroll', 'Scroll'], ['wrap', 'Wrap']], null,
+      'Scroll: a focused name that does not fit scrolls; how fast and whether at all are console settings (Interface Options). Wrap: it breaks onto a second line and never moves.'],
+    ['list.counterHide', 'range', 'Counter hides after, s', [0, 5, 0.5], null, '0 keeps the "3 / 12" counter shown; otherwise it disappears this long after each move.'],
     ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
   ]],
   ['Main menu', [
@@ -304,9 +307,9 @@ const EDITORS = {
   footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height']],
   hint: ['Button hints', ['footer.hints', 'colors.accent', 'colors.text', 'font.footer']],
   item: ['List items', ['colors.text', 'font.list', 'colors.panel', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'font.id']],
-  focusItem: ['Focused item', ['colors.focus', 'colors.focusText', 'list.focusFill', 'list.mark', 'list.markWidth', 'list.radius']],
+  focusItem: ['Focused item', ['colors.focus', 'colors.focusText', 'list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames']],
   icon: ['List icons', ['colors.icon', 'colors.iconFocus', 'list.glyphs', 'icons.stroke']],
-  counter: ['Counter', ['colors.text', 'font.list'], 'The badge uses the list font and a tint of the background.'],
+  counter: ['Counter', ['colors.text', 'font.list', 'list.counterHide'], 'The badge uses the list font and a tint of the background.'],
   boxart: ['Box art area', ['boxart.listWidth'], 'The picture itself comes from the console\'s catalogue; the theme only sets where the list ends.'],
   cell: ['Menu cells', ['colors.panel', 'launcher.cellAlpha', 'launcher.cellRadius', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel']],
   cellFocus: ['Focused cell', ['colors.focus', 'list.focusFill', 'list.mark', 'list.markWidth', 'colors.focusText', 'launcher.cellRadius']],
@@ -654,6 +657,7 @@ function wallpaperCanvas() {
 // ---------------------------------------------------------------- render
 
 let renderToken = 0;
+let lastAnimating = false;
 async function render() {
   const mine = ++renderToken;
   const font = await loadFont(theme.font.id);
@@ -662,17 +666,21 @@ async function render() {
   if (mine !== renderToken) return;
   const ctx = $('preview').getContext('2d');
   const regions = [];
-  drawScreen(ctx, theme, screen, {
+  const env = {
     regions,
     customIcons,
     motionPhase: motionPhase(),
+    now: performance.now() - lastMove,
+    counterVisible: theme.list.counterHide === 0 || performance.now() - lastMove < theme.list.counterHide * 1000,
     motionVideo: motionVideo(),
     family: font.family,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
     showTitle: preview.showTitle,
     focus: focus[screen],
-  });
+  };
+  drawScreen(ctx, theme, screen, env);
+  lastAnimating = Boolean(env.animating);
   lastRegions = regions;
   if (hoverRegion && lastMouse) hoverRegion = regionAtXY(...lastMouse);
   drawHover();
@@ -842,7 +850,11 @@ function motionPhase() {
 function motionLoop() {
   const m = theme.wallpaper.motion;
   const visible = motionOn(theme) && (m.scope === 'all' || screen === 'main');
-  if (visible && preview.playMotion && !document.hidden) render().catch(fail);
+  // Long names scroll and the counter hides on the content screen too.
+  const lists = screen !== 'main' || theme.launcher.layout === 'list';
+  const ticking = (visible && preview.playMotion) || (lists && lastAnimating) ||
+    (screen === 'content' && theme.list.counterHide > 0 && performance.now() - lastMove < theme.list.counterHide * 1000 + 200);
+  if (ticking && !document.hidden) render().catch(fail);
   setTimeout(motionLoop, 50);
 }
 
@@ -1053,12 +1065,16 @@ function loadTheme(obj) {
 
 function setScreen(s) {
   screen = s;
+  lastMove = performance.now();
   closeQuick();
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.screen === s));
   render().catch(fail);
 }
 
+let lastMove = performance.now();
+
 function moveFocus(delta) {
+  lastMove = performance.now();
   const n = itemCount(screen);
   focus[screen] = (((focus[screen] + delta) % n) + n) % n;
   render().catch(fail);

@@ -320,3 +320,12 @@ test('motion settings are kept in range', () => {
   const m = normalize({ wallpaper: { motion: { kind: 'spin', scope: 'x', seconds: 999, video: 'javascript:1' } } }).wallpaper.motion;
   assert.deepEqual(m, { kind: 'none', scope: 'main', seconds: 30, saver: false, video: '' });
 });
+
+test('animation keys a theme controls', () => {
+  const ini = (t) => parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+  assert.equal(ini({}).list.LIST_DEFAULT_LABEL_LONG_MODE, '1'); // dotted, so the console scrolls it
+  assert.equal(ini({ list: { longNames: 'wrap' } }).list.LIST_DEFAULT_LABEL_LONG_MODE, '0');
+  assert.equal(ini({}).counter.COUNTER_TEXT_FADE_TIME, '0');
+  assert.equal(ini({ list: { counterHide: 2 } }).counter.COUNTER_TEXT_FADE_TIME, '33'); // 60 ms units
+  assert.equal(normalize({ list: { counterHide: 1.3 } }).list.counterHide, 1.5);
+});

@@ -43,7 +43,7 @@ const CONTENT_ITEMS = [
   ['rom', 'Amber Harbour'],
   ['rom', 'Brick Garden'],
   ['rom', 'Cloud Atlas Run'],
-  ['rom', 'Delta Orchard'],
+  ['rom', 'Delta Orchard and the Long Road to the Lighthouse'],
   ['rom', 'Echo Valley'],
   ['rom', 'Fern and Frost'],
   ['rom', 'Granite Pass'],
@@ -247,6 +247,33 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   ctx.restore();
 }
 
+// LV_LABEL_LONG_WRAP: the name breaks onto further lines, centred in the row
+// and cut off by it.
+function wrapLabel(ctx, env, text, size, x, top, h, color, maxW) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? line + ' ' + word : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  const box = lineBox(env.metrics, size);
+  const total = lines.length * box.height;
+  const y0 = top + Math.floor((h - total) / 2);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, top, maxW + 8, h);
+  ctx.clip();
+  lines.forEach((ln, i) => label(ctx, env, ln, size, x, y0 + i * box.height, box.height, color, 'left'));
+  ctx.restore();
+}
+
 function textWidth(ctx, env, text, size) {
   ctx.save();
   ctx.font = `${size}px "${env.family}"`;
@@ -380,7 +407,30 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
       drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon);
       hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
-    label(ctx, env, text, t.font.list, x + dx + L.list.textX, y + dy, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
+    const tx = x + dx + L.list.textX;
+    const avail = width - L.list.textX - 8;
+    const colour = focused ? c.focusText : c.text;
+    const tw = textWidth(ctx, env, text, t.font.list);
+    if (tw > avail && t.list.longNames === 'wrap') {
+      wrapLabel(ctx, env, text, t.font.list, tx, y + dy, itemH, colour, avail);
+    } else if (tw > avail && focused && env.now !== undefined) {
+      // The console's default name scrolling: bounce at 60 px/s with a 2 s
+      // pause at each end (Interface Options can change or stop it).
+      env.animating = true;
+      const d = tw - avail + 4;
+      const move = (d / 60) * 1000;
+      const cycle = 2 * (2000 + move);
+      const ph = env.now % cycle;
+      const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(tx, y, avail, itemH);
+      ctx.clip();
+      label(ctx, env, text, t.font.list, tx - off, y + dy, itemH, colour, 'left');
+      ctx.restore();
+    } else {
+      label(ctx, env, text, t.font.list, tx, y + dy, itemH, colour, 'left', avail);
+    }
   });
   ctx.restore();
 }
@@ -512,7 +562,7 @@ export function drawScreen(ctx, theme, screen, env) {
   } else {
     drawBoxArt(ctx, t, L);
     drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
-    drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
+    if (env.counterVisible !== false) drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
   }
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen, focus);

@@ -32,7 +32,7 @@ export const DEFAULT_THEME = {
   },
   wallpaper: { mode: 'flat', color2: '#000000', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
   font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
-  list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0 },
+  list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
   header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
   footer: { height: 44, barAlpha: 0, hints: 'left' },
@@ -44,6 +44,7 @@ const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
   'wallpaper.direction': ['vertical', 'horizontal'],
   'list.mark': ['none', 'left', 'bottom', 'frame'],
+  'list.longNames': ['scroll', 'wrap'],
   'launcher.layout': ['list', 'grid', 'row', 'rail'],
   'launcher.labels': ['current', 'below', 'none'],
   'header.clock': ['left', 'center', 'right', 'hidden'],
@@ -53,7 +54,7 @@ const ENUMS = {
 const RANGES = {
   'font.list': [12, 40], 'font.header': [12, 36], 'font.footer': [12, 32], 'font.panel': [12, 36],
   'list.items': [4, 12], 'list.padLeft': [4, 60], 'list.radius': [0, 40], 'list.focusFill': [0, 255],
-  'list.markWidth': [1, 10], 'list.panelAlpha': [0, 255], 'list.margin': [0, 80],
+  'list.markWidth': [1, 10], 'list.panelAlpha': [0, 255], 'list.margin': [0, 80], 'list.counterHide': [0, 5],
   'launcher.columns': [3, 5], 'launcher.cellRadius': [0, 80], 'launcher.iconSize': [24, 140], 'launcher.cellAlpha': [0, 255],
   'header.height': [24, 72], 'header.barAlpha': [0, 255],
   'footer.height': [24, 72], 'footer.barAlpha': [0, 255],
@@ -108,7 +109,7 @@ export function normalize(input) {
         const n = Number(v);
         if (Number.isFinite(n)) {
           const [lo, hi] = RANGES[path];
-          def[key] = Math.min(hi, Math.max(lo, path === 'icons.stroke' ? Math.round(n * 100) / 100 : Math.round(n)));
+          def[key] = Math.min(hi, Math.max(lo, path === 'icons.stroke' ? Math.round(n * 100) / 100 : path === 'list.counterHide' ? Math.round(n * 2) / 2 : Math.round(n)));
         }
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
       else if (key === 'id') def[key] = fontById(String(v)).id;
@@ -472,7 +473,9 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['LIST_DEFAULT_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
     ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(c.icon)],
     ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
-    ['LIST_DEFAULT_LABEL_LONG_MODE', 1],
+    // Dotted labels get the console's name scrolling when focused; wrapped
+    // ones never scroll (theme.c set_label_long_mode).
+    ['LIST_DEFAULT_LABEL_LONG_MODE', t.list.longNames === 'wrap' ? 0 : 1],
     ['LIST_DEFAULT_SHADOW_COLOUR', '000000'], ['LIST_DEFAULT_SHADOW_ALPHA', 0],
     ['LIST_DEFAULT_SHADOW_X_OFFSET', 0], ['LIST_DEFAULT_SHADOW_Y_OFFSET', 0],
     ['LIST_DISABLED_TEXT', ini(c.muted)],
@@ -554,7 +557,8 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['COUNTER_RADIUS', Math.min(t.list.radius, 10)],
     ['COUNTER_BACKGROUND', ini(c.surface)], ['COUNTER_BACKGROUND_ALPHA', 255],
     ['COUNTER_TEXT', ini(c.text)], ['COUNTER_TEXT_ALPHA', 255],
-    ['COUNTER_TEXT_FADE_TIME', 0], ['COUNTER_TEXT_SEPARATOR', ' / '],
+    // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
+    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)], ['COUNTER_TEXT_SEPARATOR', ' / '],
   ]));
   s.push(section('misc', [
     ['CONTENT_ITEM_COUNT', L.content.count],
