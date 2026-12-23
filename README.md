@@ -29,9 +29,23 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   box art), main menu layout (list, 4×2 grid, a centred row of 3 or 5, or a
   rail of icons down the left with the focused name large beside it),
   header and footer (heights, bars, clock position, battery, button hints),
-  icon line width.
+  icon line width and tinting, moving background, long names (scroll or
+  wrap) and counter auto-hide.
+- **Click to edit**: hovering the preview outlines the part under the mouse;
+  a click opens a small editor next to it with only that part's controls
+  (kept in sync with the left panel). Esc or a click elsewhere closes it.
+- **Your own icons**: click any icon in the preview and choose an SVG or
+  PNG; `Built-in` goes back. SVGs are cut down to what the console draws
+  (no text, filters, masks, patterns, style blocks or external links) and
+  are only ever shown as images. With tinting on, the console recolours an
+  icon to a single colour, and so does the preview.
+- **Moving background**: Drift or Tide, two built-in loops painted in the
+  theme's colours, or your own H.264 MP4 or a set of numbered pictures. The
+  page encodes the video itself (the browser's VideoEncoder; recent Chrome)
+  and the preview plays it. It costs about 150 KB for a 10 s built-in loop
+  plus a 300–350 KB first-frame picture.
 - **Preview**: 640×480 canvas, keys `1` `2` `3` switch screens, arrow keys move
-  the focus. The preview uses the same layout numbers the exporter writes.
+  the focus; long names scroll as the console's default does. The preview uses the same layout numbers the exporter writes.
 - **Export**: `Export .muxthm` downloads the archive. On the console, put it in
   an `ARCHIVE` folder on the SD card and install it with Archive Manager; it
   then shows up in Theme Picker.
@@ -59,7 +73,10 @@ font/panel/grid/default.ttf  the original again, for the main menu grid labels
 640x480/preview.png          Theme Picker preview
 640x480/image/wall/default.png       only with an image wallpaper
 640x480/image/grid/muxlaunch/*.svg   only with a grid or row main menu
-glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons
+glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons (.png for your own PNGs)
+640x480/image/wall/muxlaunch.mp4, .png   moving background on the main menu, and its first frame
+640x480/image/background.mp4, wall/default.png   ... or on every screen
+640x480/image/screensaver.mp4        when the moving background is also the screensaver
 ```
 
 Screens other than those three use the system's own glyphs (muOS falls back
@@ -78,6 +95,23 @@ to its internal icon set) with the theme's colours.
   20 px renders at the chosen list size.
 - No sounds, boot logo, charging or shutdown images, alternates, or per-screen
   wallpapers.
+- Moving backgrounds play only when the console's Customisation has Video
+  Wallpaper on; otherwise the first frame shows.
+
+## Animations
+
+What a 2606.0 theme controls: the moving background (an MP4 video, and so
+its speed), the main menu row as a carousel, whether long names scroll or
+wrap, and whether the item counter hides after a moment.
+
+Console settings a theme cannot change: selection animation and its style,
+screen and dialogue transitions, box art transitions, the fade to black, the
+speed and style of name scrolling, reduced motion, Video Wallpaper on or
+off, the screensaver type and speed.
+
+In the format but not used by 2606.0: the `[animation]` keys
+(`ANIMATION_DELAY`, `_REPEAT`, `_FOREGROUND`, `_POSITION`, `_ALPHA`) and
+`ANIMATED_BACKGROUND` / `RANDOM_BACKGROUND` are read and then ignored.
 
 ## Fonts and icons
 
