@@ -218,3 +218,48 @@ test('every glyph name used by the 2606.0 screens in the preview exists', () => 
     assert.ok(ICONS.header[`capacity_charging_${i}`]);
   }
 });
+
+// A 1x1 PNG and a small SVG, as the page stores user icons.
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const SVG_URL = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>').toString('base64');
+
+test('user icons replace the built-in file in the place the frontend looks', async () => {
+  const theme = {
+    launcher: { layout: 'grid' },
+    icons: { custom: { 'muxlaunch/history': SVG_URL, 'footer/a': PNG_1PX, 'header/battery': PNG_1PX, 'muxconfig/power': PNG_1PX, 'nope/x': PNG_1PX } },
+  };
+  const files = unzip(await exportTheme(theme));
+  // SVG replaces SVG, in the glyph folder and as the grid image.
+  assert.match(files.get('glyph/muxlaunch/history.svg').toString(), /<rect width="24"/);
+  assert.match(files.get('640x480/image/grid/muxlaunch/history.svg').toString(), /<rect width="24"/);
+  // A PNG replaces the SVG: the .svg must be gone, since it is looked up first.
+  assert.ok(files.has('glyph/footer/a.png') && !files.has('glyph/footer/a.svg'));
+  assert.ok(files.has('glyph/muxconfig/power.png') && !files.has('glyph/muxconfig/power.svg'));
+  assert.equal(files.get('glyph/footer/a.png').readUInt32BE(0), 0x89504e47);
+  // One battery picture for every charge level.
+  for (const n of ['capacity_0', 'capacity_50', 'capacity_100', 'capacity_charging_30']) {
+    assert.ok(files.has(`glyph/header/${n}.png`) && !files.has(`glyph/header/${n}.svg`), n);
+  }
+  // Unknown names are dropped by normalize.
+  assert.ok(![...files.keys()].some((n) => n.includes('nope')));
+  assert.deepEqual(Object.keys(normalize(theme).icons.custom).sort(), ['footer/a', 'header/battery', 'muxconfig/power', 'muxlaunch/history']);
+});
+
+test('icon tinting maps to the recolour keys', async () => {
+  for (const tint of [true, false]) {
+    const t = { launcher: { layout: 'grid' }, icons: { tint }, colors: { icon: '#123456' } };
+    const files = unzip(await exportTheme(t));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    const want = tint ? '255' : '0';
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(def.navigation.NAV_A_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA, want);
+    // Without tinting the built-in icons are drawn in their final colour.
+    const svg = files.get('glyph/muxlaunch/explore.svg').toString();
+    assert.ok(svg.includes(tint ? 'stroke="#ffffff"' : 'stroke="#123456"'));
+    // The battery is always recoloured (its alpha also hides the percentage).
+    assert.equal(def.battery.BATTERY_NORMAL_ALPHA, '255');
+  }
+});

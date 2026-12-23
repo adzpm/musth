@@ -5,7 +5,7 @@
 // what it draws uses the same numbers the console gets. It runs in the
 // browser and under Node (tests and tools/export.mjs).
 
-import { ICONS, iconSvg } from './icons.js';
+import { ICONS, iconSvg, replaceableIcons } from './icons.js';
 import { fontById } from './fonts.js';
 
 export const SCREEN = { w: 640, h: 480 };
@@ -36,7 +36,7 @@ export const DEFAULT_THEME = {
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
   header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
   footer: { height: 44, barAlpha: 0, hints: 'left' },
-  icons: { stroke: 1.75 },
+  icons: { stroke: 1.75, tint: true, custom: {} },
   boxart: { listWidth: 380 },
 };
 
@@ -113,9 +113,35 @@ export function normalize(input) {
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
       else if (key === 'id') def[key] = fontById(String(v)).id;
       else if (key === 'image') def[key] = typeof v === 'string' ? v : '';
+      else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  return out;
+}
+
+// User icons: { "group/name": "data:image/svg+xml;base64,..." or PNG }.
+export const MAX_ICON_BYTES = 256 * 1024;
+const ICON_URL = /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/;
+
+function cleanCustomIcons(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  const allowed = new Set(replaceableIcons());
+  for (const [key, url] of Object.entries(v)) {
+    if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4) out[key] = url;
+  }
+  return out;
+}
+
+export function iconKind(url) {
+  return url.startsWith('data:image/png') ? 'png' : 'svg';
+}
+
+function dataBytes(url) {
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
 
@@ -285,7 +311,7 @@ function navPairs(t) {
     pairs.push(
       [`NAV_${b}_GLYPH`, ini(c.accent)],
       [`NAV_${b}_GLYPH_ALPHA`, hidden ? 0 : 255],
-      [`NAV_${b}_GLYPH_RECOLOUR_ALPHA`, 255],
+      [`NAV_${b}_GLYPH_RECOLOUR_ALPHA`, t.icons.tint ? 255 : 0],
       [`NAV_${b}_TEXT`, ini(c.text)],
       [`NAV_${b}_TEXT_ALPHA`, hidden ? 0 : 255],
     );
@@ -419,7 +445,7 @@ export function defaultIni(t) {
     ['LIST_DEFAULT_GLYPH_PAD_RIGHT', L.list.glyphGap],
     ['LIST_DEFAULT_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
     ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(c.icon)],
-    ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', 255],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     ['LIST_DEFAULT_LABEL_LONG_MODE', 1],
     ['LIST_DEFAULT_SHADOW_COLOUR', '000000'], ['LIST_DEFAULT_SHADOW_ALPHA', 0],
     ['LIST_DEFAULT_SHADOW_X_OFFSET', 0], ['LIST_DEFAULT_SHADOW_Y_OFFSET', 0],
@@ -436,7 +462,7 @@ export function defaultIni(t) {
     ['LIST_FOCUS_TEXT_ALPHA', 255],
     ['LIST_FOCUS_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
     ['LIST_FOCUS_GLYPH_RECOLOUR', ini(c.iconFocus)],
-    ['LIST_FOCUS_GLYPH_RECOLOUR_ALPHA', 255],
+    ['LIST_FOCUS_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     ['LIST_FOCUS_SHADOW_COLOUR', '000000'], ['LIST_FOCUS_SHADOW_ALPHA', 0],
     ['LIST_FOCUS_SHADOW_X_OFFSET', 0], ['LIST_FOCUS_SHADOW_Y_OFFSET', 0],
   ]));
@@ -560,7 +586,7 @@ export function launchIni(t) {
     ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', 0],
     ['CELL_DEFAULT_BORDER', ini(c.accent)], ['CELL_DEFAULT_BORDER_ALPHA', 0],
     ['CELL_DEFAULT_IMAGE_ALPHA', 255],
-    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(c.icon)], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', 255],
+    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(c.icon)], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     ['CELL_DEFAULT_TEXT', ini(c.text)], ['CELL_DEFAULT_TEXT_ALPHA', below ? 255 : 0],
     ['CELL_FOCUS_BACKGROUND', ini(c.focus)], ['CELL_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
     ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(c.focus)],
@@ -568,7 +594,7 @@ export function launchIni(t) {
     ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', 0],
     ['CELL_FOCUS_BORDER', ini(c.accent)], ['CELL_FOCUS_BORDER_ALPHA', border ? 255 : 0],
     ['CELL_FOCUS_IMAGE_ALPHA', 255],
-    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(c.iconFocus)], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', 255],
+    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(c.iconFocus)], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
     ['CELL_FOCUS_TEXT', ini(c.focusText)], ['CELL_FOCUS_TEXT_ALPHA', below ? 255 : 0],
   ];
   const lab = g.label;
@@ -689,19 +715,29 @@ export function themeEntries(input, assets = {}) {
   if (assets.preview) add(`${RES}/preview.png`, assets.preview);
   if (t.wallpaper.mode === 'image' && assets.wallpaper) add(`${RES}/image/wall/default.png`, assets.wallpaper);
 
+  // Icons: built-in line icons as white SVG the frontend recolours, or, with
+  // tinting off, drawn in their final colour. A user icon replaces the file
+  // under the same name; .svg is looked up before .png, so only one is shipped.
   const stroke = t.icons.stroke;
-  for (const [group, icons] of Object.entries(ICONS)) {
-    for (const [name, parts] of Object.entries(icons)) {
+  const custom = t.icons.custom;
+  const builtInColour = (group) =>
+    t.icons.tint || group === 'header' ? '#ffffff' : group === 'footer' ? t.colors.accent : t.colors.icon;
+  const iconFile = (dir, group, name, parts) => {
+    const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
+    const hidden = group === 'header' && !t.header.battery;
+    if (custom[key] && !hidden) {
+      add(`${dir}/${name}.${iconKind(custom[key])}`, dataBytes(custom[key]));
+    } else {
       // Glyph alpha keys only stop the recolouring, so a hidden battery or
       // network icon has to be an empty picture.
-      const hidden = group === 'header' && !t.header.battery;
-      add(`glyph/${group}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke));
+      add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke, builtInColour(group)));
     }
+  };
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const [name, parts] of Object.entries(icons)) iconFile(`glyph/${group}`, group, name, parts);
   }
   if (L.grid) {
-    for (const [name, parts] of Object.entries(ICONS.muxlaunch)) {
-      add(`${RES}/image/grid/muxlaunch/${name}.svg`, iconSvg(parts, stroke));
-    }
+    for (const [name, parts] of Object.entries(ICONS.muxlaunch)) iconFile(`${RES}/image/grid/muxlaunch`, 'muxlaunch', name, parts);
   }
 
   if (!assets.font) throw new Error('font bytes missing');

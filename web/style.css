@@ -131,3 +131,4 @@ figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .quick-head { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 4px; }
 .quick-head button { border: 0; font-size: 18px; line-height: 1; padding: 2px 6px; }
 .quick .row { grid-template-columns: 104px 1fr; }
+.quick input[type="file"] { max-width: 150px; font-size: 12px; }

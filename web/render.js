@@ -164,6 +164,47 @@ export function drawIcon(ctx, parts, x, y, size, color, stroke) {
   ctx.restore();
 }
 
+// The icon the console will show for group/name: a user image if one was
+// set, else the built-in line icon. `slot` is the box the console uses for
+// SVG; a PNG in the footer or header is scaled to `pngSlot` instead
+// (glyph_explicit_px in common/ui/glyph.c).
+let iconEnv = null;
+let tintCanvas = null;
+function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot) {
+  const key = group === 'header' ? 'header/battery' : `${group}/${name}`;
+  const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
+  const tint = t.icons.tint || group === 'header';
+  if (!user) {
+    const plain = group === 'footer' ? t.colors.accent : t.colors.icon;
+    drawIcon(ctx, ICONS[group][name], x, y, slot, tint ? colour : plain, t.icons.stroke);
+    return;
+  }
+  const size = user.kind === 'png' ? pngSlot : slot;
+  const cx = x + slot / 2;
+  const cy = y + slot / 2;
+  const iw = user.img.naturalWidth || user.img.width || 1;
+  const ih = user.img.naturalHeight || user.img.height || 1;
+  const s = Math.min(size / iw, size / ih);
+  const w = Math.max(1, Math.round(iw * s));
+  const h = Math.max(1, Math.round(ih * s));
+  if (!tint) {
+    ctx.drawImage(user.img, Math.round(cx - w / 2), Math.round(cy - h / 2), w, h);
+    return;
+  }
+  // LVGL recolouring at full strength keeps only the picture's alpha.
+  if (!tintCanvas) tintCanvas = document.createElement('canvas');
+  tintCanvas.width = w;
+  tintCanvas.height = h;
+  const tc = tintCanvas.getContext('2d');
+  tc.clearRect(0, 0, w, h);
+  tc.drawImage(user.img, 0, 0, w, h);
+  tc.globalCompositeOperation = 'source-in';
+  tc.fillStyle = colour;
+  tc.fillRect(0, 0, w, h);
+  tc.globalCompositeOperation = 'source-over';
+  ctx.drawImage(tintCanvas, Math.round(cx - w / 2), Math.round(cy - h / 2));
+}
+
 function fitText(ctx, text, maxW) {
   if (ctx.measureText(text).width <= maxW) return text;
   let s = text;
@@ -253,7 +294,7 @@ function drawHeader(ctx, t, L, env, screen) {
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
     const x = right ? W - 12 - px : 12;
-    drawIcon(ctx, ICONS.header.capacity_80, x, Math.floor((hh - px) / 2), px, c.text, t.icons.stroke);
+    drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, c.text, Math.floor((hh * 3) / 4));
     hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     const tx = right ? x - 8 - tw : x + px + 8;
     label(ctx, env, pct, size, tx, 0, hh, c.text, 'left');
@@ -278,7 +319,7 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
   for (const it of items) {
     x += spacing;
-    drawIcon(ctx, ICONS.footer[it.g], x, top + Math.floor((fh - px) / 2), px, t.colors.accent, t.icons.stroke);
+    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, t.colors.accent, Math.floor((fh * 3) / 4));
     hit('hint', x, top + 2, px + spacing + it.w, fh - 4, { group: 'footer', name: it.g });
     x += px + spacing;
     label(ctx, env, it.text, size, x, top, fh, t.colors.text, 'left');
@@ -324,7 +365,7 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
     borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, focused ? c.accent : 'transparent');
     if (t.list.glyphs) {
       const gs = L.list.glyphSize;
-      drawIcon(ctx, ICONS[group][glyph], x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon, t.icons.stroke);
+      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon);
       hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
     label(ctx, env, text, t.font.list, x + dx + L.list.textX, y + dy, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
@@ -420,7 +461,7 @@ function drawGrid(ctx, t, L, env, focus) {
     }
     const iy = g.labelsBelow ? y + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
-    drawIcon(ctx, ICONS.muxlaunch[glyph], x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? c.iconFocus : c.icon, t.icons.stroke);
+    drawGlyph(ctx, t, 'muxlaunch', glyph, x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? c.iconFocus : c.icon);
     hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
@@ -447,6 +488,7 @@ export function drawScreen(ctx, theme, screen, env) {
   const L = layout(t);
   const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
   regions = env.regions || null;
+  iconEnv = env;
   ctx.save();
   drawBackground(ctx, t, env);
   hit('background', 0, 0, SCREEN.w, SCREEN.h);

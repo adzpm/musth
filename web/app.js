@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN } from './scheme.js';
+import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES } from './scheme.js';
 import { FONTS, fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { drawScreen, fontMetrics, itemCount } from './render.js';
@@ -78,6 +78,9 @@ const GROUPS = [
   ]],
   ['Icons', [
     ['icons.stroke', 'range', 'Line width', [1, 3, 0.05]],
+    ['icons.tint', 'check', 'Tint with theme colours', null, null,
+      'Off: your own icons keep their colours, built-in ones use the Icons colour, and focus no longer changes an icon\'s colour. Battery icons are always tinted.'],
+    ['icons.custom', 'resetIcons', 'Your icons', null, null, 'Click an icon in the preview to replace it with an SVG or PNG.'],
   ]],
   ['Preview only', [
     ['preview.showTitle', 'check', 'Screen title', null, null,
@@ -190,6 +193,18 @@ function makeRow(spec, prefix = 'c-') {
     box.append(c);
     sync = () => {
       c.checked = Boolean(read());
+    };
+  } else if (kind === 'resetIcons') {
+    const info = document.createElement('span');
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.textContent = 'Use all built-in';
+    reset.addEventListener('click', () => write({}));
+    box.append(info, reset);
+    sync = () => {
+      const n = Object.keys(read() || {}).length;
+      info.textContent = n ? `${n} replaced` : 'none';
+      reset.disabled = !n;
     };
   } else if (kind === 'file') {
     const f = document.createElement('input');
@@ -367,10 +382,140 @@ function closeQuick() {
   drawHover();
 }
 
-// Controls that only make sense in the quick editor (filled in by later parts).
-function quickExtras() {
-  return [];
+// Controls that only make sense in the quick editor.
+function quickExtras(region) {
+  const out = [];
+  if (region.group) {
+    const key = region.group === 'header' ? 'header/battery' : `${region.group}/${region.name}`;
+    out.push(iconReplaceRow(key));
+    for (const spec of specsFor('icons.tint')) out.push(makeRow(spec, 'q-'));
+  }
+  return out;
 }
+
+const ICON_LABEL = { 'header/battery': 'Battery icon (all levels)' };
+
+function iconReplaceRow(key) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const lab = document.createElement('label');
+  lab.textContent = ICON_LABEL[key] || `Icon “${key.split('/')[1]}”`;
+  const box = document.createElement('div');
+  box.className = 'pair';
+  const f = document.createElement('input');
+  f.type = 'file';
+  f.id = 'q-icon-file';
+  lab.htmlFor = f.id;
+  f.accept = '.svg,.png,image/svg+xml,image/png';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.textContent = 'Built-in';
+  const setIcon = (url) => {
+    const next = JSON.parse(JSON.stringify(theme));
+    if (url) next.icons.custom[key] = url;
+    else delete next.icons.custom[key];
+    theme = normalize(next);
+    changed();
+  };
+  f.addEventListener('change', async () => {
+    const file = f.files[0];
+    f.value = '';
+    if (!file) return;
+    try {
+      const { url, removed } = await readIconFile(file);
+      setIcon(url);
+      say(removed.length
+        ? `Icon replaced. The console does not draw ${removed.join(', ')}, so those parts were left out.`
+        : 'Icon replaced.');
+    } catch (e) {
+      fail(e);
+    }
+  });
+  back.addEventListener('click', () => setIcon(null));
+  box.append(f, back);
+  row.append(lab, box);
+  return { row, sync: () => { back.disabled = !theme.icons.custom[key]; }, when: null };
+}
+
+// ---------------------------------------------------------------- user icons
+
+// SVG elements the console's renderer (plutosvg) draws. Everything else is
+// dropped, which is also what the console would do; scripts, event handlers
+// and external references go too. The SVG is parsed as an inert XML
+// document and only ever shown through an <img>.
+const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
+
+function sanitizeSvg(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (doc.getElementsByTagName('parsererror').length || root.localName !== 'svg') throw new Error('That file is not a valid SVG.');
+  const removed = new Set();
+  const clean = (el) => {
+    for (const a of [...el.attributes]) {
+      const name = a.name.toLowerCase();
+      const href = name === 'href' || name === 'xlink:href';
+      if (name.startsWith('on') || name === 'style' && /url\(/i.test(a.value) || (href && !a.value.startsWith('#'))) el.removeAttribute(a.name);
+    }
+  };
+  const walk = (el) => {
+    for (const child of [...el.children]) {
+      if (!SVG_ALLOWED.has(child.localName)) {
+        removed.add(child.localName);
+        child.remove();
+        continue;
+      }
+      clean(child);
+      walk(child);
+    }
+  };
+  clean(root);
+  walk(root);
+  if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) {
+    throw new Error('The SVG needs a viewBox or a width and height.');
+  }
+  const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(root));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return { url: 'data:image/svg+xml;base64,' + btoa(bin), removed: [...removed] };
+}
+
+async function readIconFile(file) {
+  if (file.size > 2 * 1024 * 1024) throw new Error('Icon files are limited to 2 MB.');
+  const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+  let result;
+  if (isSvg) {
+    result = sanitizeSvg(await file.text());
+  } else {
+    // PNGs are scaled down to at most 256 px; icons are drawn at most 140 px.
+    const bmp = await createImageBitmap(file);
+    const s = Math.min(1, 256 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * s));
+    c.height = Math.max(1, Math.round(bmp.height * s));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    result = { url: c.toDataURL('image/png'), removed: [] };
+  }
+  if (result.url.length > MAX_ICON_BYTES * 1.33) throw new Error('That icon is too large; keep it under 256 KB.');
+  return result;
+}
+
+const iconCache = new Map(); // data URL -> { img, kind }
+async function customIconMap() {
+  const out = new Map();
+  for (const [key, url] of Object.entries(theme.icons.custom)) {
+    let entry = iconCache.get(url);
+    if (!entry) {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      entry = { img, kind: iconKind(url) };
+      iconCache.set(url, entry);
+    }
+    out.set(key, entry);
+  }
+  return out;
+}
+
 
 function wireQuick() {
   const c = $('preview');
@@ -479,11 +624,13 @@ async function render() {
   const mine = ++renderToken;
   const font = await loadFont(theme.font.id);
   await loadWallpaper();
+  const customIcons = await customIconMap();
   if (mine !== renderToken) return;
   const ctx = $('preview').getContext('2d');
   const regions = [];
   drawScreen(ctx, theme, screen, {
     regions,
+    customIcons,
     family: font.family,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
@@ -538,6 +685,7 @@ async function buildArchive() {
   shot.width = SCREEN.w;
   shot.height = SCREEN.h;
   drawScreen(shot.getContext('2d'), t, 'main', {
+    customIcons: await customIconMap(),
     family: font.family, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
   });
   const wp = t.wallpaper.mode === 'image' ? wallpaperCanvas() : null;

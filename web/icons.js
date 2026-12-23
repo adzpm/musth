@@ -75,13 +75,25 @@ export const ICONS = {
   header: header(),
 };
 
+// Icons a user can replace, as "group/name". The battery is one entry for
+// every charge level.
+export function replaceableIcons() {
+  const out = [];
+  for (const [group, icons] of Object.entries(ICONS)) {
+    if (group === 'header') continue;
+    for (const name of Object.keys(icons)) out.push(`${group}/${name}`);
+  }
+  out.push('header/battery');
+  return out;
+}
+
 // SVG text for one icon, white strokes on transparent; the frontend
 // recolours glyphs with the theme colours.
-export function iconSvg(parts, stroke) {
+export function iconSvg(parts, stroke, colour = '#ffffff') {
   const els = parts
     .map((part) => {
-      const fill = part.fill ? '#ffffff' : 'none';
-      const st = part.stroke === false ? 'none' : '#ffffff';
+      const fill = part.fill ? colour : 'none';
+      const st = part.stroke === false ? 'none' : colour;
       return `<path d="${part.d}" fill="${fill}" stroke="${st}"/>`;
     })
     .join('');
