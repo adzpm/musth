@@ -1,4 +1,6 @@
-import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES } from './scheme.js';
+import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES } from './scheme.js';
+import { makeMp4, mp4VideoCodec } from './mp4.js';
+import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { drawScreen, fontMetrics, itemCount } from './render.js';
@@ -11,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 let theme = normalize(DEFAULT_THEME);
 let screen = 'main';
 const focus = { main: 0, content: 1, settings: 0 };
-const preview = { showTitle: false };
+const preview = { showTitle: false, playMotion: true };
 let wallpaperImg = null; // decoded theme.wallpaper.image
 const fontCache = new Map(); // id -> { family, bytes, metrics, license }
 
@@ -38,6 +40,14 @@ const GROUPS = [
     ['wallpaper.direction', 'seg', 'Direction', [['vertical', 'Down'], ['horizontal', 'Across']], (t) => t.wallpaper.mode === 'gradient'],
     ['wallpaper.image', 'file', 'Image', null, (t) => t.wallpaper.mode === 'image'],
     ['wallpaper.darken', 'range', 'Darken', [0, 200, 5], (t) => t.wallpaper.mode === 'image'],
+    ['wallpaper.motion.kind', 'seg', 'Moving', [['none', 'Off'], ['drift', 'Drift'], ['tide', 'Tide'], ['video', 'Own video']]],
+    ['wallpaper.motion.video', 'video', 'Video or frames', null, (t) => t.wallpaper.motion.kind === 'video',
+      'An H.264 MP4 (as the stock theme uses), or several pictures in order, which become one at 12 frames a second.'],
+    ['wallpaper.motion.seconds', 'range', 'Loop length, s', [3, 30, 1], (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind)],
+    ['wallpaper.motion.scope', 'seg', 'Plays on', [['main', 'Main menu'], ['all', 'Every screen']], (t) => t.wallpaper.motion.kind !== 'none'],
+    ['wallpaper.motion.saver', 'check', 'Also as screensaver', null, (t) => t.wallpaper.motion.kind !== 'none',
+      'Used when the console\'s screensaver is set to play the theme video. Moving backgrounds need Video Wallpaper on in the console\'s Customisation; with it off the first frame shows.'],
+    ['preview.playMotion', 'check', 'Play in preview', null, (t) => t.wallpaper.motion.kind !== 'none'],
   ]],
   ['Font', [
     ['font.id', 'select', 'Typeface', FONTS.map((f) => [f.id, f.name])],
@@ -194,6 +204,30 @@ function makeRow(spec, prefix = 'c-') {
     sync = () => {
       c.checked = Boolean(read());
     };
+  } else if (kind === 'video') {
+    const f = document.createElement('input');
+    f.type = 'file';
+    f.id = id;
+    f.multiple = true;
+    f.accept = 'video/mp4,.mp4,image/png,image/jpeg,image/webp';
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear';
+    f.addEventListener('change', async () => {
+      const files = [...f.files];
+      f.value = '';
+      if (!files.length) return;
+      try {
+        write(await readMotionFiles(files));
+      } catch (e) {
+        fail(e);
+      }
+    });
+    clear.addEventListener('click', () => write(''));
+    box.append(f, clear);
+    sync = () => {
+      clear.disabled = !read();
+    };
   } else if (kind === 'resetIcons') {
     const info = document.createElement('span');
     const reset = document.createElement('button');
@@ -263,7 +297,7 @@ function syncControls() {
 // What a click on each part of the preview edits. Paths point at the same
 // controls as the left panel, so both stay in sync.
 const EDITORS = {
-  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken']],
+  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope']],
   header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height']],
   clock: ['Clock', ['header.clock', 'colors.text', 'font.header', 'font.id']],
   battery: ['Battery', ['header.battery', 'colors.text', 'colors.accent'], 'Shown in the text colour; the accent colour while charging.'],
@@ -631,6 +665,8 @@ async function render() {
   drawScreen(ctx, theme, screen, {
     regions,
     customIcons,
+    motionPhase: motionPhase(),
+    motionVideo: motionVideo(),
     family: font.family,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
@@ -678,6 +714,158 @@ async function canvasPng(canvas) {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+// ---------------------------------------------------------------- moving background
+
+// Encodes canvas frames to H.264 with the browser's VideoEncoder and wraps
+// them in an MP4 the console's FFmpeg-based player reads.
+async function encodeFrames(count, fps, paint) {
+  if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot encode video (VideoEncoder is missing); use a recent Chrome.');
+  const base = { width: SCREEN.w, height: SCREEN.h, bitrate: 600_000, framerate: fps, avc: { format: 'avc' } };
+  let config = null;
+  for (const codec of ['avc1.4d401f', 'avc1.42001f', 'avc1.640028']) {
+    const c = { ...base, codec };
+    if ((await VideoEncoder.isConfigSupported(c)).supported) {
+      config = c;
+      break;
+    }
+  }
+  if (!config) throw new Error('This browser cannot encode H.264 video.');
+  const samples = [];
+  let avcC = null;
+  let error = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (meta && meta.decoderConfig && meta.decoderConfig.description) avcC = new Uint8Array(meta.decoderConfig.description);
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data, key: chunk.type === 'key' });
+    },
+    error: (e) => {
+      error = e;
+    },
+  });
+  enc.configure(config);
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < count; i++) {
+    paint(ctx, i);
+    const frame = new VideoFrame(c, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+    enc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    if (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
+  }
+  await enc.flush();
+  enc.close();
+  if (error) throw error;
+  if (!avcC) throw new Error('The video encoder gave no stream description.');
+  return makeMp4({ width: SCREEN.w, height: SCREEN.h, fps, avcC, samples });
+}
+
+function bytesToDataUrl(bytes, type) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(bin)}`;
+}
+
+function dataUrlBytes(url) {
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const PLAYABLE = new Set(['avc1', 'avc3', 'hvc1', 'hev1', 'mp4v']);
+
+// One MP4, or several pictures that become one (12 frames a second, each
+// covering the screen like the still wallpaper does).
+async function readMotionFiles(files) {
+  if (files.length === 1 && /\.mp4$/i.test(files[0].name)) {
+    if (files[0].size > MAX_VIDEO_BYTES) throw new Error('Keep the video under 12 MB; it goes into the theme archive.');
+    const bytes = new Uint8Array(await files[0].arrayBuffer());
+    const codec = mp4VideoCodec(bytes);
+    if (!codec) throw new Error('That file is not an MP4 with a video track.');
+    if (!PLAYABLE.has(codec)) throw new Error(`The console plays H.264 (avc1) MP4 video; this one is ${codec}.`);
+    say(`Video loaded (${codec}, ${Math.round(bytes.length / 1024)} KB).`);
+    return bytesToDataUrl(bytes, 'video/mp4');
+  }
+  const images = files.filter((f) => f.type.startsWith('image/')).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (images.length < 2) throw new Error('Choose one MP4, or two or more pictures (they play in file-name order).');
+  if (images.length > 360) throw new Error('At most 360 pictures (30 seconds).');
+  say(`Encoding ${images.length} pictures…`);
+  const bitmaps = await Promise.all(images.map((f) => createImageBitmap(f)));
+  const mp4 = await encodeFrames(bitmaps.length, 12, (ctx, i) => {
+    const b = bitmaps[i];
+    const s = Math.max(SCREEN.w / b.width, SCREEN.h / b.height);
+    ctx.drawImage(b, (SCREEN.w - b.width * s) / 2, (SCREEN.h - b.height * s) / 2, b.width * s, b.height * s);
+  });
+  say(`${images.length} pictures became a ${Math.round(mp4.length / 1024)} KB video.`);
+  return bytesToDataUrl(mp4, 'video/mp4');
+}
+
+// The user's video, kept playing (muted, looped) for the preview.
+let motionVideoEl = null;
+let motionVideoSrc = '';
+function motionVideo() {
+  const src = theme.wallpaper.motion.kind === 'video' ? theme.wallpaper.motion.video : '';
+  if (src !== motionVideoSrc) {
+    motionVideoSrc = src;
+    if (motionVideoEl) {
+      URL.revokeObjectURL(motionVideoEl.src);
+      motionVideoEl = null;
+    }
+    if (src) {
+      motionVideoEl = document.createElement('video');
+      motionVideoEl.muted = true;
+      motionVideoEl.loop = true;
+      motionVideoEl.playsInline = true;
+      motionVideoEl.src = URL.createObjectURL(new Blob([dataUrlBytes(src)], { type: 'video/mp4' }));
+      motionVideoEl.play().catch(() => {});
+    }
+  }
+  if (motionVideoEl) {
+    if (preview.playMotion && motionVideoEl.paused) motionVideoEl.play().catch(() => {});
+    if (!preview.playMotion && !motionVideoEl.paused) motionVideoEl.pause();
+  }
+  return motionVideoEl;
+}
+
+const motionClock = { start: performance.now() };
+function motionPhase() {
+  if (!preview.playMotion) return 0;
+  const secs = theme.wallpaper.motion.seconds;
+  return ((performance.now() - motionClock.start) / 1000 / secs) % 1;
+}
+
+// Redraw about 20 times a second while a moving background is on screen.
+function motionLoop() {
+  const m = theme.wallpaper.motion;
+  const visible = motionOn(theme) && (m.scope === 'all' || screen === 'main');
+  if (visible && preview.playMotion && !document.hidden) render().catch(fail);
+  setTimeout(motionLoop, 50);
+}
+
+// MP4 and its first frame (PNG) for the export.
+async function motionAssets(t) {
+  if (!motionOn(t)) return {};
+  const m = t.wallpaper.motion;
+  const poster = document.createElement('canvas');
+  poster.width = SCREEN.w;
+  poster.height = SCREEN.h;
+  const pctx = poster.getContext('2d');
+  if (m.kind === 'video') {
+    const v = motionVideo();
+    if (v && v.readyState >= 2) pctx.drawImage(v, 0, 0, SCREEN.w, SCREEN.h);
+    return { motionVideo: dataUrlBytes(m.video), motionPoster: await canvasPng(poster) };
+  }
+  const frames = m.seconds * MOTION_FPS;
+  say(`Encoding the moving background (${frames} frames)…`);
+  const video = await encodeFrames(frames, MOTION_FPS, (ctx, i) => paintMotion(ctx, t, m.kind, i / frames));
+  paintMotion(pctx, t, m.kind, 0);
+  return { motionVideo: video, motionPoster: await canvasPng(poster) };
+}
+
 async function buildArchive() {
   const t = normalize(theme);
   const font = await loadFont(t.font.id);
@@ -687,9 +875,11 @@ async function buildArchive() {
   drawScreen(shot.getContext('2d'), t, 'main', {
     customIcons: await customIconMap(),
     family: font.family, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
+    motionPhase: 0, motionVideo: motionVideo(),
   });
   const wp = t.wallpaper.mode === 'image' ? wallpaperCanvas() : null;
   const entries = themeEntries(t, {
+    ...(await motionAssets(t)),
     font: font.bytes,
     fontLicense: font.license,
     preview: await canvasPng(shot),
@@ -938,6 +1128,7 @@ function wire() {
 buildControls();
 wire();
 wireQuick();
+motionLoop();
 changed();
 loadVariants()
   .then(() => {

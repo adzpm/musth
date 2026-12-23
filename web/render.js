@@ -3,7 +3,8 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { ICONS } from './icons.js';
-import { layout, mix as mixHex, SCREEN } from './scheme.js';
+import { layout, mix as mixHex, SCREEN, motionOn } from './scheme.js';
+import { paintMotion } from './motion.js';
 
 export const SCREENS = ['main', 'content', 'settings'];
 
@@ -254,9 +255,20 @@ function textWidth(ctx, env, text, size) {
   return w;
 }
 
-function drawBackground(ctx, t, env) {
+function drawBackground(ctx, t, env, screen) {
   const { w: W, h: H } = SCREEN;
   const wp = t.wallpaper;
+  const m = wp.motion;
+  if (motionOn(t) && (m.scope === 'all' || screen === 'main') && !env.stillBackground) {
+    if (m.kind === 'video') {
+      ctx.fillStyle = t.colors.background;
+      ctx.fillRect(0, 0, W, H);
+      if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
+    } else {
+      paintMotion(ctx, t, m.kind, env.motionPhase || 0, W, H);
+    }
+    return;
+  }
   ctx.fillStyle = t.colors.background;
   ctx.fillRect(0, 0, W, H);
   if (wp.mode === 'gradient') {
@@ -490,7 +502,7 @@ export function drawScreen(ctx, theme, screen, env) {
   regions = env.regions || null;
   iconEnv = env;
   ctx.save();
-  drawBackground(ctx, t, env);
+  drawBackground(ctx, t, env, screen);
   hit('background', 0, 0, SCREEN.w, SCREEN.h);
   if (screen === 'main') {
     if (L.grid) drawGrid(ctx, t, L, env, focus);

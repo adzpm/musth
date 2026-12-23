@@ -263,3 +263,60 @@ test('icon tinting maps to the recolour keys', async () => {
     assert.equal(def.battery.BATTERY_NORMAL_ALPHA, '255');
   }
 });
+
+import { makeMp4, readBoxes, mp4VideoCodec } from '../web/mp4.js';
+
+test('moving background: files and keys where the frontend looks', async () => {
+  const video = makeMp4({ width: 640, height: 480, fps: 24, avcC: new Uint8Array([1, 77, 0, 31, 255, 225, 0, 0, 1, 0, 0]), samples: [{ data: new Uint8Array([0, 0, 0, 1, 101]), key: true }] });
+  const poster = Buffer.from(PNG_1PX.split(',')[1], 'base64');
+  for (const scope of ['main', 'all']) {
+    const t = normalize({ font: { list: 20 }, wallpaper: { mode: 'gradient', motion: { kind: 'drift', scope, saver: true } } });
+    const { themeEntries } = await import('../web/scheme.js');
+    const entries = themeEntries(t, { font: new Uint8Array([0, 1, 0, 0]), fontLicense: 'OFL', motionVideo: video, motionPoster: poster });
+    const files = new Map(entries.map((e) => [e.path, Buffer.from(e.data)]));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    if (scope === 'main') {
+      assert.ok(files.has('640x480/image/wall/muxlaunch.mp4') && files.has('640x480/image/wall/muxlaunch.png'));
+      assert.equal(launch.background.BACKGROUND_ALPHA, '0');
+      assert.equal(def.background.BACKGROUND_ALPHA, '255');
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '1');
+    } else {
+      assert.ok(files.has('640x480/image/background.mp4') && files.has('640x480/image/wall/default.png'));
+      assert.equal(def.background.BACKGROUND_ALPHA, '0');
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '0');
+      assert.equal(launch.background, undefined);
+    }
+    assert.ok(files.get('640x480/image/screensaver.mp4').equals(Buffer.from(video)));
+    assert.equal(mp4VideoCodec(files.get(scope === 'main' ? '640x480/image/wall/muxlaunch.mp4' : '640x480/image/background.mp4')), 'avc1');
+  }
+  // Without an encoded video (command-line export) nothing changes.
+  const files = unzip(await exportTheme({ wallpaper: { motion: { kind: 'tide' } } }));
+  assert.ok(![...files.keys()].some((n) => n.endsWith('.mp4')));
+  assert.equal(parseIni(files.get('640x480/scheme/default.ini').toString()).background.BACKGROUND_ALPHA, '255');
+});
+
+test('mp4 writer: boxes, sample table and chunk offset are consistent', () => {
+  const samples = [10, 20, 30].map((n, i) => ({ data: new Uint8Array(n).fill(i + 1), key: i === 0 }));
+  const mp4 = makeMp4({ width: 640, height: 480, fps: 24, avcC: new Uint8Array([1, 2, 3]), samples });
+  const top = readBoxes(mp4).map((b) => b.type);
+  assert.deepEqual(top, ['ftyp', 'moov', 'mdat']);
+  const buf = Buffer.from(mp4);
+  const find = (type) => buf.indexOf(Buffer.from(type)) - 4;
+  const stsz = find('stsz');
+  assert.equal(buf.readUInt32BE(stsz + 16), 3);
+  assert.deepEqual([0, 1, 2].map((i) => buf.readUInt32BE(stsz + 20 + i * 4)), [10, 20, 30]);
+  const stco = find('stco');
+  const offset = buf.readUInt32BE(stco + 16);
+  assert.equal(buf[offset], 1);
+  assert.equal(buf[offset + 10], 2);
+  const stss = find('stss');
+  assert.equal(buf.readUInt32BE(stss + 12), 1);
+  assert.equal(mp4VideoCodec(mp4), 'avc1');
+  assert.equal(mp4VideoCodec(new Uint8Array([0, 0, 0, 8, 102, 114, 101, 101])), null);
+});
+
+test('motion settings are kept in range', () => {
+  const m = normalize({ wallpaper: { motion: { kind: 'spin', scope: 'x', seconds: 999, video: 'javascript:1' } } }).wallpaper.motion;
+  assert.deepEqual(m, { kind: 'none', scope: 'main', seconds: 30, saver: false, video: '' });
+});

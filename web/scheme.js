@@ -30,7 +30,7 @@ export const DEFAULT_THEME = {
     icon: '#ecebe6',
     iconFocus: '#ffffff',
   },
-  wallpaper: { mode: 'flat', color2: '#000000', direction: 'vertical', image: '', darken: 0 },
+  wallpaper: { mode: 'flat', color2: '#000000', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
   font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
   list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
@@ -114,6 +114,7 @@ export function normalize(input) {
       else if (key === 'id') def[key] = fontById(String(v)).id;
       else if (key === 'image') def[key] = typeof v === 'string' ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
+      else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
@@ -132,6 +133,30 @@ function cleanCustomIcons(v) {
     if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4) out[key] = url;
   }
   return out;
+}
+
+// Moving background: a built-in loop painted in the theme colours ("drift",
+// "tide") or the user's own MP4 ("video", kept as a data URL).
+export const MOTION_KINDS = ['none', 'drift', 'tide', 'video'];
+export const MOTION_FPS = 24;
+export const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
+const VIDEO_URL = /^data:video\/mp4;base64,[A-Za-z0-9+/=]+$/;
+
+function cleanMotion(v, def) {
+  const out = { ...def };
+  if (!v || typeof v !== 'object') return out;
+  if (MOTION_KINDS.includes(v.kind)) out.kind = v.kind;
+  if (v.scope === 'main' || v.scope === 'all') out.scope = v.scope;
+  const n = Number(v.seconds);
+  if (Number.isFinite(n)) out.seconds = Math.min(30, Math.max(3, Math.round(n)));
+  out.saver = Boolean(v.saver);
+  out.video = typeof v.video === 'string' && VIDEO_URL.test(v.video) && v.video.length <= MAX_VIDEO_BYTES * 1.4 ? v.video : '';
+  return out;
+}
+
+export function motionOn(t) {
+  const m = t.wallpaper.motion;
+  return m.kind !== 'none' && (m.kind !== 'video' || Boolean(m.video));
 }
 
 export function iconKind(url) {
@@ -319,7 +344,7 @@ function navPairs(t) {
   return pairs;
 }
 
-export function defaultIni(t) {
+export function defaultIni(t, motion = motionOn(t)) {
   const c = palette(t);
   const L = layout(t);
   const wp = t.wallpaper;
@@ -332,11 +357,12 @@ export function defaultIni(t) {
   const s = [];
   s.push(section('background', [
     ['BACKGROUND', ini(c.background)],
-    ['BACKGROUND_ALPHA', 255],
+    // A video plays underneath the screen, which must be see-through there.
+    ['BACKGROUND_ALPHA', motion && t.wallpaper.motion.scope === 'all' ? 0 : 255],
     ['BACKGROUND_GRADIENT_COLOR', ini(gradient ? wp.color2 : c.background)],
     ['BACKGROUND_GRADIENT_START', 0],
     ['BACKGROUND_GRADIENT_STOP', 255],
-    ['BACKGROUND_GRADIENT_DIRECTION', gradient ? (wp.direction === 'horizontal' ? 2 : 1) : 0],
+    ['BACKGROUND_GRADIENT_DIRECTION', gradient && !(motion && t.wallpaper.motion.scope === 'all') ? (wp.direction === 'horizontal' ? 2 : 1) : 0],
     ['BACKGROUND_GRADIENT_DITHER', gradient ? 1 : 0],
     ['BACKGROUND_GRADIENT_BLUR', 0],
   ]));
@@ -559,10 +585,13 @@ export function defaultIni(t) {
   return s.join('\n\n') + '\n';
 }
 
-export function launchIni(t) {
+export function launchIni(t, motion = motionOn(t)) {
+  const bg = motion && t.wallpaper.motion.scope === 'main'
+    ? section('background', [['BACKGROUND_ALPHA', 0], ['BACKGROUND_GRADIENT_DIRECTION', 0]]) + '\n\n'
+    : '';
   const L = layout(t);
   const g = L.grid;
-  if (!g) return section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
+  if (!g) return bg + section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
   const c = palette(t);
   const mark = t.list.mark;
   const border = mark === 'none' ? 0 : t.list.markWidth;
@@ -620,7 +649,7 @@ export function launchIni(t) {
     ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', 0],
     ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
   );
-  return section('grid', pairs) + '\n';
+  return bg + section('grid', pairs) + '\n';
 }
 
 export function exploreIni(t) {
@@ -632,12 +661,12 @@ export function exploreIni(t) {
 }
 
 // Every text file of the scheme, keyed by its path inside the archive.
-export function schemeFiles(input) {
+export function schemeFiles(input, motion) {
   const t = normalize(input);
   const base = `${RES}/scheme`;
   const files = {
-    [`${base}/default.ini`]: defaultIni(t),
-    [`${base}/muxlaunch.ini`]: launchIni(t),
+    [`${base}/default.ini`]: defaultIni(t, motion ?? motionOn(t)),
+    [`${base}/muxlaunch.ini`]: launchIni(t, motion ?? motionOn(t)),
   };
   for (const m of ['muxplore', 'muxhistory', 'muxcollect']) files[`${base}/${m}.ini`] = exploreIni(t);
   return files;
@@ -710,10 +739,24 @@ export function themeEntries(input, assets = {}) {
       'Icons: drawn for musth.\n',
   );
 
-  for (const [path, text] of Object.entries(schemeFiles(t))) add(path, text);
+  // The moving background needs the encoded video; without it (command-line
+  // export) the theme keeps its still background.
+  const motion = motionOn(t) && Boolean(assets.motionVideo);
+  for (const [path, text] of Object.entries(schemeFiles(t, motion))) add(path, text);
 
   if (assets.preview) add(`${RES}/preview.png`, assets.preview);
-  if (t.wallpaper.mode === 'image' && assets.wallpaper) add(`${RES}/image/wall/default.png`, assets.wallpaper);
+  if (motion) {
+    // As the stock theme does: an H.264 MP4 under image/wall/<screen>.mp4, or
+    // image/background.mp4 for every screen. The first frame as PNG is what
+    // shows when the console's Video Wallpaper setting is off.
+    const all = t.wallpaper.motion.scope === 'all';
+    add(all ? `${RES}/image/background.mp4` : `${RES}/image/wall/muxlaunch.mp4`, assets.motionVideo);
+    if (assets.motionPoster) add(all ? `${RES}/image/wall/default.png` : `${RES}/image/wall/muxlaunch.png`, assets.motionPoster);
+    if (t.wallpaper.motion.saver) add(`${RES}/image/screensaver.mp4`, assets.motionVideo);
+  }
+  if (t.wallpaper.mode === 'image' && assets.wallpaper && !(motion && t.wallpaper.motion.scope === 'all')) {
+    add(`${RES}/image/wall/default.png`, assets.wallpaper);
+  }
 
   // Icons: built-in line icons as white SVG the frontend recolours, or, with
   // tinting off, drawn in their final colour. A user icon replaces the file
@@ -755,6 +798,7 @@ export function themeEntries(input, assets = {}) {
 
   const saved = clone(t);
   if (saved.wallpaper.image) saved.wallpaper.image = '';
+  if (saved.wallpaper.motion.video) saved.wallpaper.motion.video = '';
   add('musth.json', JSON.stringify(saved, null, 2) + '\n');
   return entries;
 }

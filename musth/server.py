@@ -161,7 +161,7 @@ def make_handler(token, console, state, port_holder):
             extra = {}
             if full.endswith(".html"):
                 extra["Content-Security-Policy"] = (
-                    "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; "
+                    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
                     "font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"
                 )
             self._send(HTTPStatus.OK, data, ctype, extra)
