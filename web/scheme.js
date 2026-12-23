@@ -1,0 +1,642 @@
+// Theme model -> muOS 2606.0 theme files.
+//
+// This module is the single place that turns the editor's theme model into
+// layout numbers and scheme INI files. The page preview reads `layout()` so
+// what it draws uses the same numbers the console gets. It runs in the
+// browser and under Node (tests and tools/export.mjs).
+
+import { ICONS, iconSvg } from './icons.js';
+import { fontById } from './fonts.js';
+
+export const SCREEN = { w: 640, h: 480 };
+export const RES = '640x480';
+export const THEME_VERSION = '2606.0';
+
+export const DEFAULT_THEME = {
+  format: 'musth',
+  version: 1,
+  name: 'Untitled',
+  author: '',
+  colors: {
+    background: '#1d1c1a',
+    text: '#ecebe6',
+    muted: '#8c8982',
+    accent: '#d9a521',
+    focus: '#2f2d29',
+    focusText: '#ffffff',
+    panel: '#000000',
+    header: '#1d1c1a',
+    footer: '#1d1c1a',
+    icon: '#ecebe6',
+    iconFocus: '#ffffff',
+  },
+  wallpaper: { mode: 'flat', color2: '#000000', direction: 'vertical', image: '', darken: 0 },
+  font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
+  list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0 },
+  launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
+  header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
+  footer: { height: 44, barAlpha: 0, hints: 'left' },
+  icons: { stroke: 1.75 },
+  boxart: { listWidth: 380 },
+};
+
+const ENUMS = {
+  'wallpaper.mode': ['flat', 'gradient', 'image'],
+  'wallpaper.direction': ['vertical', 'horizontal'],
+  'list.mark': ['none', 'left', 'bottom', 'frame'],
+  'launcher.layout': ['list', 'grid', 'row'],
+  'launcher.labels': ['current', 'below', 'none'],
+  'header.clock': ['left', 'center', 'right', 'hidden'],
+  'footer.hints': ['left', 'center', 'right', 'hidden'],
+};
+
+const RANGES = {
+  'font.list': [12, 40], 'font.header': [12, 36], 'font.footer': [12, 32], 'font.panel': [12, 36],
+  'list.items': [4, 12], 'list.padLeft': [4, 60], 'list.radius': [0, 40], 'list.focusFill': [0, 255],
+  'list.markWidth': [1, 10], 'list.panelAlpha': [0, 255], 'list.margin': [0, 80],
+  'launcher.columns': [3, 5], 'launcher.cellRadius': [0, 80], 'launcher.iconSize': [24, 140], 'launcher.cellAlpha': [0, 255],
+  'header.height': [24, 72], 'header.barAlpha': [0, 255],
+  'footer.height': [24, 72], 'footer.barAlpha': [0, 255],
+  'icons.stroke': [1, 3], 'boxart.listWidth': [240, 480], 'wallpaper.darken': [0, 200],
+};
+
+// ---------------------------------------------------------------- helpers
+
+export function hex(value, fallback = '#000000') {
+  if (typeof value !== 'string') return fallback;
+  let v = value.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(v)) v = v.split('').map((c) => c + c).join('');
+  return /^[0-9a-fA-F]{6}$/.test(v) ? '#' + v.toLowerCase() : fallback;
+}
+
+function rgb(h) {
+  const v = parseInt(hex(h).slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+export function mix(a, b, t) {
+  const x = rgb(a), y = rgb(b);
+  const c = x.map((v, i) => Math.round(v + (y[i] - v) * t));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+// INI colour: six hex digits, upper case, no '#'.
+const ini = (h) => hex(h).slice(1).toUpperCase();
+
+function clone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+// Merge `input` onto the defaults and force every value into range, so the
+// exporter never writes a key the frontend would misread.
+export function normalize(input) {
+  const out = clone(DEFAULT_THEME);
+  const src = input && typeof input === 'object' ? input : {};
+  if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.trim().slice(0, 48);
+  if (typeof src.author === 'string') out.author = src.author.trim().slice(0, 64);
+  for (const group of Object.keys(out)) {
+    const def = out[group];
+    if (!def || typeof def !== 'object') continue;
+    const given = src[group] && typeof src[group] === 'object' ? src[group] : {};
+    for (const key of Object.keys(def)) {
+      const path = `${group}.${key}`;
+      const v = given[key];
+      if (v === undefined) continue;
+      if (group === 'colors' || key === 'color2') def[key] = hex(v, def[key]);
+      else if (ENUMS[path]) def[key] = ENUMS[path].includes(v) ? v : def[key];
+      else if (RANGES[path]) {
+        const n = Number(v);
+        if (Number.isFinite(n)) {
+          const [lo, hi] = RANGES[path];
+          def[key] = Math.min(hi, Math.max(lo, path === 'icons.stroke' ? Math.round(n * 100) / 100 : Math.round(n)));
+        }
+      } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
+      else if (key === 'id') def[key] = fontById(String(v)).id;
+      else if (key === 'image') def[key] = typeof v === 'string' ? v : '';
+    }
+  }
+  if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  return out;
+}
+
+export function slug(name) {
+  const s = String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return s || 'theme';
+}
+
+// ---------------------------------------------------------------- layout
+
+// Numbers below follow the 2606.0 frontend (common/display/theme.c load_theme,
+// common/ui/common.c init_ui_common_screen and create_grid_panel).
+export function layout(t) {
+  const { w: W, h: H } = SCREEN;
+  const hh = t.header.height;
+  const fh = t.footer.height;
+  const contentHeight = H - hh - fh - 4;
+  const count = t.list.items;
+  const panel = Math.floor(contentHeight / count);
+  const itemH = panel - 2;
+  const glyphSize = t.list.glyphs ? Math.floor((itemH * 3) / 4) : 0;
+  const glyphGap = 10;
+  const textX = t.list.glyphs ? t.list.padLeft + glyphSize + glyphGap : t.list.padLeft;
+  const margin = t.list.margin;
+
+  const L = {
+    W, H,
+    header: { h: hh, iconPx: Math.floor((hh * 3) / 4) },
+    footer: { h: fh, iconPx: Math.floor((fh * 3) / 4) },
+    content: { y: hh + 2, height: contentHeight, count, panel, itemH, rowGap: 2 },
+    list: {
+      x: margin,
+      width: W - 2 * margin,
+      glyphX: t.list.padLeft,
+      glyphSize,
+      glyphGap,
+      textX,
+      radius: Math.min(t.list.radius, Math.floor(itemH / 2)),
+    },
+    plore: { width: t.boxart.listWidth - margin },
+    grid: null,
+  };
+
+  const lay = t.launcher.layout;
+  if (lay !== 'list') {
+    const side = 16;
+    const cols = lay === 'grid' ? 4 : t.launcher.columns;
+    const rows = lay === 'grid' ? 2 : 1;
+    const labelOn = t.launcher.labels === 'current';
+    const labelH = labelOn ? t.font.panel + 22 : 0;
+    const top = hh + 2 + 6;
+    const bottom = H - fh - 2 - (labelOn ? labelH + 10 : 0) - 6;
+    const availH = bottom - top;
+    const colW = Math.floor((W - 2 * side) / cols);
+    const gap = 12;
+    let rowH;
+    let cell;
+    if (rows === 2) {
+      rowH = Math.floor(availH / 2);
+      cell = Math.min(colW, rowH) - gap;
+    } else {
+      cell = Math.min(colW - gap, availH - gap);
+      rowH = cell + gap;
+    }
+    const totalW = cols * colW;
+    const totalH = rows * rowH;
+    const x = Math.floor((W - totalW) / 2);
+    const y = top + Math.floor((availH - totalH) / 2);
+    const iconPx = Math.min(t.launcher.iconSize, Math.floor(cell * 0.9));
+    const below = t.launcher.labels === 'below';
+    const textLine = Math.round(t.font.panel * 1.25);
+    const imagePadTop = below ? Math.max(4, Math.floor((cell - iconPx - textLine - 10) / 2)) : 0;
+    L.grid = {
+      cols, rows, colW, rowH, x, y, cell, gap, iconPx,
+      carousel: rows === 1,
+      radius: Math.min(t.launcher.cellRadius, Math.floor(cell / 2)),
+      labelsBelow: below,
+      imagePadTop,
+      textPadBottom: 8,
+      label: labelOn
+        ? { w: totalW - (colW - cell), h: labelH, offsetY: -(fh + 6), radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)) }
+        : null,
+    };
+  }
+  return L;
+}
+
+// ---------------------------------------------------------------- scheme
+
+const SIDE = { none: 0, bottom: 1, left: 4, frame: 15 };
+const TEXT_ALIGN = { left: 1, center: 2, right: 3, hidden: 1 };
+const NAV_ALIGN = { left: 0, center: 1, right: 2, hidden: 0 };
+
+function section(name, pairs) {
+  const lines = [`[${name}]`];
+  for (const [k, v] of pairs) lines.push(`${k} = ${v}`);
+  return lines.join('\n');
+}
+
+function palette(t) {
+  const c = t.colors;
+  return {
+    ...c,
+    surface: mix(c.background, c.text, 0.1),
+    line: mix(c.background, c.text, 0.28),
+  };
+}
+
+function navPairs(t) {
+  const c = t.colors;
+  const hidden = t.footer.hints === 'hidden';
+  const pairs = [
+    ['ALIGNMENT', NAV_ALIGN[t.footer.hints]],
+    ['SPACING', 6],
+  ];
+  for (const b of ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU']) {
+    pairs.push(
+      [`NAV_${b}_GLYPH`, ini(c.accent)],
+      [`NAV_${b}_GLYPH_ALPHA`, hidden ? 0 : 255],
+      [`NAV_${b}_GLYPH_RECOLOUR_ALPHA`, 255],
+      [`NAV_${b}_TEXT`, ini(c.text)],
+      [`NAV_${b}_TEXT_ALPHA`, hidden ? 0 : 255],
+    );
+  }
+  return pairs;
+}
+
+export function defaultIni(t) {
+  const c = palette(t);
+  const L = layout(t);
+  const wp = t.wallpaper;
+  const gradient = wp.mode === 'gradient';
+  const mark = t.list.mark;
+  const markW = mark === 'none' ? 0 : t.list.markWidth;
+  const clockHidden = t.header.clock === 'hidden';
+  const batteryAlpha = t.header.battery ? 255 : 0;
+
+  const s = [];
+  s.push(section('background', [
+    ['BACKGROUND', ini(c.background)],
+    ['BACKGROUND_ALPHA', 255],
+    ['BACKGROUND_GRADIENT_COLOR', ini(gradient ? wp.color2 : c.background)],
+    ['BACKGROUND_GRADIENT_START', 0],
+    ['BACKGROUND_GRADIENT_STOP', 255],
+    ['BACKGROUND_GRADIENT_DIRECTION', gradient ? (wp.direction === 'horizontal' ? 2 : 1) : 0],
+    ['BACKGROUND_GRADIENT_DITHER', gradient ? 1 : 0],
+    ['BACKGROUND_GRADIENT_BLUR', 0],
+  ]));
+  s.push(section('animation', [
+    ['ANIMATION_DELAY', 100], ['ANIMATION_REPEAT', 0], ['ANIMATION_FOREGROUND', 0],
+    ['ANIMATION_POSITION', 4], ['ANIMATION_ALPHA', 255],
+  ]));
+  s.push(section('font', [
+    ['FONT_LIST_SIZE', t.font.list],
+    ['FONT_HEADER_SIZE', t.font.header],
+    ['FONT_FOOTER_SIZE', t.font.footer],
+    ['FONT_PANEL_SIZE', t.font.panel],
+    ['FONT_HEADER_PAD_TOP', 0], ['FONT_HEADER_PAD_BOTTOM', 0],
+    ['FONT_HEADER_ICON_PAD_TOP', 0], ['FONT_HEADER_ICON_PAD_BOTTOM', 0],
+    ['FONT_FOOTER_PAD_TOP', 0], ['FONT_FOOTER_PAD_BOTTOM', 0],
+    ['FONT_FOOTER_ICON_PAD_TOP', 0], ['FONT_FOOTER_ICON_PAD_BOTTOM', 0],
+    ['FONT_MESSAGE_PAD_TOP', 8], ['FONT_MESSAGE_PAD_BOTTOM', 8],
+    ['FONT_MESSAGE_ICON_PAD_TOP', 0], ['FONT_MESSAGE_ICON_PAD_BOTTOM', 0],
+    ['FONT_LIST_PAD_TOP', 0], ['FONT_LIST_PAD_BOTTOM', 0],
+    ['FONT_LIST_PAD_LEFT', L.list.textX],
+    ['FONT_LIST_PAD_RIGHT', 8],
+    ['FONT_LIST_ICON_PAD_TOP', 0], ['FONT_LIST_ICON_PAD_BOTTOM', 0],
+  ]));
+  s.push(section('status', [
+    ['ALIGN', t.header.clock === 'right' ? 0 : 1],
+    ['PADDING_LEFT', 12],
+    ['PADDING_RIGHT', 12],
+  ]));
+  s.push(section('battery', [
+    ['BATTERY_NORMAL', ini(c.text)],
+    ['BATTERY_ACTIVE', ini(c.accent)],
+    ['BATTERY_LOW', ini(mix(c.accent, '#d0342c', 0.75))],
+    ['BATTERY_NORMAL_ALPHA', batteryAlpha],
+    ['BATTERY_ACTIVE_ALPHA', batteryAlpha],
+    ['BATTERY_LOW_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('network', [
+    ['NETWORK_NORMAL', ini(c.muted)], ['NETWORK_ACTIVE', ini(c.text)],
+    ['NETWORK_NORMAL_ALPHA', batteryAlpha], ['NETWORK_ACTIVE_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('bluetooth', [
+    ['BLUETOOTH_NORMAL', ini(c.muted)], ['BLUETOOTH_ACTIVE', ini(c.text)],
+    ['BLUETOOTH_NORMAL_ALPHA', batteryAlpha], ['BLUETOOTH_ACTIVE_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('date', [
+    ['DATETIME_TEXT', ini(c.text)],
+    ['DATETIME_ALPHA', clockHidden ? 0 : 255],
+    ['DATETIME_ALIGN', TEXT_ALIGN[t.header.clock]],
+    ['PADDING_LEFT', 12],
+    ['PADDING_RIGHT', 12],
+  ]));
+  s.push(section('footer', [
+    ['FOOTER_HEIGHT', t.footer.height],
+    ['FOOTER_BACKGROUND', ini(c.footer)],
+    ['FOOTER_BACKGROUND_ALPHA', t.footer.barAlpha],
+    ['FOOTER_TEXT', ini(c.text)],
+    ['FOOTER_TEXT_ALPHA', 255],
+  ]));
+  s.push(section('header', [
+    ['HEADER_HEIGHT', t.header.height],
+    ['HEADER_BACKGROUND', ini(c.header)],
+    ['HEADER_BACKGROUND_ALPHA', t.header.barAlpha],
+    ['HEADER_TEXT', ini(c.text)],
+    ['HEADER_TEXT_ALPHA', 255],
+    ['HEADER_TEXT_ALIGN', 2],
+    ['PADDING_LEFT', 12],
+    ['PADDING_RIGHT', 12],
+  ]));
+  s.push(section('help', [
+    ['HELP_BACKGROUND', ini(c.surface)], ['HELP_BACKGROUND_ALPHA', 255],
+    ['HELP_BORDER', ini(c.line)], ['HELP_BORDER_ALPHA', 255],
+    ['HELP_CONTENT', ini(c.text)], ['HELP_TITLE', ini(c.accent)],
+    ['HELP_RADIUS', Math.min(t.list.radius, 16)],
+  ]));
+  s.push(section('dialogue', [
+    ['DIALOGUE_BACKGROUND', ini(c.surface)], ['DIALOGUE_BACKGROUND_ALPHA', 255],
+    ['DIALOGUE_BORDER', ini(c.line)], ['DIALOGUE_BORDER_ALPHA', 255],
+    ['DIALOGUE_TITLE', ini(c.accent)], ['DIALOGUE_CONTENT', ini(c.text)],
+    ['DIALOGUE_OPTION', ini(c.text)], ['DIALOGUE_DIM_ALPHA', 160],
+    ['DIALOGUE_SELECTION', ini(c.focus)], ['DIALOGUE_SELECTION_ALPHA', 255],
+    ['DIALOGUE_RADIUS_MAIN', Math.min(t.list.radius, 16)], ['DIALOGUE_RADIUS_SELECTED', Math.min(t.list.radius, 12)],
+    ['DIALOGUE_SHADOW_COLOUR', '000000'], ['DIALOGUE_SHADOW_ALPHA', 0],
+    ['DIALOGUE_SHADOW_X_OFFSET', 0], ['DIALOGUE_SHADOW_Y_OFFSET', 0],
+    ['DIALOGUE_SHADOW_COLOUR_FOCUS', '000000'], ['DIALOGUE_SHADOW_ALPHA_FOCUS', 0],
+    ['DIALOGUE_SHADOW_X_OFFSET_FOCUS', 0], ['DIALOGUE_SHADOW_Y_OFFSET_FOCUS', 0],
+  ]));
+  s.push(section('navigation', navPairs(t)));
+  s.push(section('grid', [
+    // Grids are only switched on for the main menu, in muxlaunch.ini.
+    ['NAVIGATION_TYPE', 2],
+    ['BACKGROUND', ini(c.background)], ['BACKGROUND_ALPHA', 0],
+    ['COLUMN_COUNT', 0], ['ROW_COUNT', 0],
+  ]));
+  s.push(section('list', [
+    ['LIST_DEFAULT_RADIUS', L.list.radius],
+    ['LIST_DEFAULT_BACKGROUND', ini(c.panel)],
+    ['LIST_DEFAULT_BACKGROUND_ALPHA', t.list.panelAlpha],
+    ['LIST_DEFAULT_GRADIENT_START', 255], ['LIST_DEFAULT_GRADIENT_STOP', 255], ['LIST_DEFAULT_GRADIENT_DIRECTION', 0],
+    ['LIST_DEFAULT_BORDER_WIDTH', markW],
+    ['LIST_DEFAULT_BORDER_SIDE', SIDE[mark]],
+    ['LIST_DEFAULT_INDICATOR', ini(c.accent)],
+    ['LIST_DEFAULT_INDICATOR_ALPHA', 0],
+    ['LIST_DEFAULT_TEXT', ini(c.text)],
+    ['LIST_DEFAULT_TEXT_ALPHA', 255],
+    ['LIST_DEFAULT_GLYPH_PAD_LEFT', t.list.padLeft],
+    ['LIST_DEFAULT_GLYPH_PAD_RIGHT', L.list.glyphGap],
+    ['LIST_DEFAULT_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(c.icon)],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', 255],
+    ['LIST_DEFAULT_LABEL_LONG_MODE', 1],
+    ['LIST_DEFAULT_SHADOW_COLOUR', '000000'], ['LIST_DEFAULT_SHADOW_ALPHA', 0],
+    ['LIST_DEFAULT_SHADOW_X_OFFSET', 0], ['LIST_DEFAULT_SHADOW_Y_OFFSET', 0],
+    ['LIST_DISABLED_TEXT', ini(c.muted)],
+    ['LIST_DISABLED_TEXT_ALPHA', 255],
+    ['LIST_FOCUS_BACKGROUND', ini(c.focus)],
+    ['LIST_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
+    ['LIST_FOCUS_GRADIENT_START', 255], ['LIST_FOCUS_GRADIENT_STOP', 255], ['LIST_FOCUS_GRADIENT_DIRECTION', 0],
+    ['LIST_FOCUS_BORDER_WIDTH', markW],
+    ['LIST_FOCUS_BORDER_SIDE', SIDE[mark]],
+    ['LIST_FOCUS_INDICATOR', ini(c.accent)],
+    ['LIST_FOCUS_INDICATOR_ALPHA', mark === 'none' ? 0 : 255],
+    ['LIST_FOCUS_TEXT', ini(c.focusText)],
+    ['LIST_FOCUS_TEXT_ALPHA', 255],
+    ['LIST_FOCUS_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
+    ['LIST_FOCUS_GLYPH_RECOLOUR', ini(c.iconFocus)],
+    ['LIST_FOCUS_GLYPH_RECOLOUR_ALPHA', 255],
+    ['LIST_FOCUS_SHADOW_COLOUR', '000000'], ['LIST_FOCUS_SHADOW_ALPHA', 0],
+    ['LIST_FOCUS_SHADOW_X_OFFSET', 0], ['LIST_FOCUS_SHADOW_Y_OFFSET', 0],
+  ]));
+  s.push(section('image_list', [
+    ['IMAGE_LIST_ALPHA', 255], ['IMAGE_LIST_RADIUS', Math.min(t.list.radius, 12)],
+    ['IMAGE_LIST_RECOLOUR', ini(c.text)], ['IMAGE_LIST_RECOLOUR_ALPHA', 0],
+    ['IMAGE_LIST_PAD_TOP', 0], ['IMAGE_LIST_PAD_BOTTOM', 0], ['IMAGE_LIST_PAD_LEFT', 0], ['IMAGE_LIST_PAD_RIGHT', 0],
+    ['IMAGE_PREVIEW_ALPHA', 255], ['IMAGE_PREVIEW_RADIUS', Math.min(t.list.radius, 12)],
+    ['IMAGE_PREVIEW_RECOLOUR', ini(c.text)], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
+  ]));
+  s.push(section('charging', [
+    ['CHARGER_BACKGROUND', ini(c.background)], ['CHARGER_BACKGROUND_ALPHA', 255],
+    ['CHARGER_TEXT', ini(c.text)], ['CHARGER_TEXT_ALPHA', 255], ['CHARGER_Y_POS', 165],
+  ]));
+  s.push(section('verbose', [
+    ['VERBOSE_BOOT_BACKGROUND', ini(c.background)], ['VERBOSE_BOOT_BACKGROUND_ALPHA', 255],
+    ['VERBOSE_BOOT_TEXT', ini(c.text)], ['VERBOSE_BOOT_TEXT_ALPHA', 255], ['VERBOSE_BOOT_Y_POS', 165],
+  ]));
+  s.push(section('keyboard', [
+    ['OSK_BACKGROUND', ini(c.background)], ['OSK_BACKGROUND_ALPHA', 255],
+    ['OSK_BORDER', ini(c.line)], ['OSK_BORDER_ALPHA', 255], ['OSK_RADIUS', Math.min(t.list.radius, 12)],
+    ['OSK_TEXT', ini(c.text)], ['OSK_TEXT_ALPHA', 255],
+    ['OSK_TEXT_FOCUS', ini(c.focusText)], ['OSK_TEXT_FOCUS_ALPHA', 255],
+    ['OSK_ITEM_BACKGROUND', ini(c.surface)], ['OSK_ITEM_BACKGROUND_ALPHA', 255],
+    ['OSK_ITEM_BACKGROUND_FOCUS', ini(c.focus)], ['OSK_ITEM_BACKGROUND_FOCUS_ALPHA', 255],
+    ['OSK_ITEM_BORDER', ini(c.line)], ['OSK_ITEM_BORDER_ALPHA', 0],
+    ['OSK_ITEM_BORDER_FOCUS', ini(c.accent)], ['OSK_ITEM_BORDER_FOCUS_ALPHA', 255],
+    ['OSK_ITEM_RADIUS', Math.min(t.list.radius, 10)],
+    ['OSK_ITEM_SHADOW_COLOUR', '000000'], ['OSK_ITEM_SHADOW_ALPHA', 0],
+    ['OSK_ITEM_SHADOW_X_OFFSET', 0], ['OSK_ITEM_SHADOW_Y_OFFSET', 0],
+    ['OSK_ITEM_SHADOW_COLOUR_FOCUS', '000000'], ['OSK_ITEM_SHADOW_ALPHA_FOCUS', 0],
+    ['OSK_ITEM_SHADOW_X_OFFSET_FOCUS', 0], ['OSK_ITEM_SHADOW_Y_OFFSET_FOCUS', 0],
+  ]));
+  s.push(section('notification', [
+    ['MSG_BACKGROUND', ini(c.surface)], ['MSG_BACKGROUND_ALPHA', 255],
+    ['MSG_BORDER', ini(c.accent)], ['MSG_BORDER_ALPHA', 255],
+    ['MSG_RADIUS', Math.min(t.list.radius, 12)],
+    ['MSG_TEXT', ini(c.text)], ['MSG_TEXT_ALPHA', 255],
+    ['MSG_LEVEL_SUCCESS', '4D9E4D'], ['MSG_LEVEL_WARNING', 'D9A33A'], ['MSG_LEVEL_ERROR', 'C24B4B'],
+  ]));
+  s.push(section('bar', [
+    ['BAR_BACKGROUND', ini(c.surface)], ['BAR_BACKGROUND_ALPHA', 255],
+    ['BAR_BORDER', ini(c.line)], ['BAR_BORDER_ALPHA', 0],
+    ['BAR_RADIUS', Math.min(t.list.radius, 12)],
+    ['BAR_PROGRESS_BACKGROUND', ini(c.line)], ['BAR_PROGRESS_BACKGROUND_ALPHA', 255],
+    ['BAR_PROGRESS_ACTIVE_BACKGROUND', ini(c.accent)], ['BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA', 255],
+    ['BAR_PROGRESS_RADIUS', Math.min(t.list.radius, 8)],
+    ['BAR_ICON', ini(c.text)], ['BAR_ICON_ALPHA', 255],
+    ['BAR_HEIGHT', 42], ['BAR_PROGRESS_HEIGHT', 14],
+  ]));
+  s.push(section('roll', [
+    ['ROLL_TEXT', ini(c.muted)], ['ROLL_TEXT_ALPHA', 255],
+    ['ROLL_BACKGROUND', ini(c.surface)], ['ROLL_BACKGROUND_ALPHA', 255], ['ROLL_RADIUS', Math.min(t.list.radius, 12)],
+    ['ROLL_SELECT_TEXT', ini(c.focusText)], ['ROLL_SELECT_TEXT_ALPHA', 255],
+    ['ROLL_SELECT_BACKGROUND', ini(c.focus)], ['ROLL_SELECT_BACKGROUND_ALPHA', 255],
+    ['ROLL_SELECT_RADIUS', Math.min(t.list.radius, 12)],
+    ['ROLL_BORDER_COLOUR', ini(c.line)], ['ROLL_BORDER_ALPHA', 255], ['ROLL_BORDER_RADIUS', Math.min(t.list.radius, 12)],
+  ]));
+  s.push(section('counter', [
+    ['COUNTER_ALIGNMENT', 2], ['COUNTER_PADDING_AROUND', 4], ['COUNTER_PADDING_SIDE', 16],
+    ['COUNTER_PADDING_TOP', t.header.height],
+    ['COUNTER_BORDER_COLOUR', ini(c.line)], ['COUNTER_BORDER_ALPHA', 0], ['COUNTER_BORDER_WIDTH', 0],
+    ['COUNTER_RADIUS', Math.min(t.list.radius, 10)],
+    ['COUNTER_BACKGROUND', ini(c.surface)], ['COUNTER_BACKGROUND_ALPHA', 255],
+    ['COUNTER_TEXT', ini(c.text)], ['COUNTER_TEXT_ALPHA', 255],
+    ['COUNTER_TEXT_FADE_TIME', 0], ['COUNTER_TEXT_SEPARATOR', ' / '],
+  ]));
+  s.push(section('misc', [
+    ['CONTENT_ITEM_COUNT', L.content.count],
+    ['CONTENT_ITEM_HEIGHT', 0],
+    ['CONTENT_HEIGHT', L.content.height],
+    ['CONTENT_WIDTH', L.list.width],
+    ['CONTENT_SIZE_TO_CONTENT', 0],
+    ['CONTENT_ALIGNMENT', 0],
+    ['CONTENT_PADDING_LEFT', L.list.x],
+    ['CONTENT_PADDING_TOP', 0],
+    ['ANIMATED_BACKGROUND', 0],
+    ['RANDOM_BACKGROUND', 0],
+    ['IMAGE_OVERLAY', 0],
+    ['NAVIGATION_TYPE', 0],
+    ['ANTIALIASING', 1],
+  ]));
+  s.push(section('terminal', [
+    ['FOREGROUND', ini(c.text)], ['BACKGROUND', ini(c.background)], ['FONT_SIZE', 15],
+  ]));
+  s.push(section('glyph', [
+    ['LIST', 0], ['FOOTER', 0], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],
+  ]));
+  s.push(section('sdl', [
+    ['TEXTURE_BLEND_MODE', 1], ['DRAW_BLEND_MODE', 0],
+    ['RENDER_OFFSET_X', '0.0'], ['RENDER_OFFSET_Y', '0.0'],
+    ['SOLID_R', 0], ['SOLID_G', 0], ['SOLID_B', 0],
+  ]));
+  return s.join('\n\n') + '\n';
+}
+
+export function launchIni(t) {
+  const L = layout(t);
+  const g = L.grid;
+  if (!g) return section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
+  const c = palette(t);
+  const mark = t.list.mark;
+  const border = mark === 'none' ? 0 : t.list.markWidth;
+  const below = g.labelsBelow;
+  const pairs = [
+    ['NAVIGATION_TYPE', 2],
+    ['BACKGROUND', ini(c.background)], ['BACKGROUND_ALPHA', 0],
+    ['ALIGNMENT', 0], ['ALIGNMENT_X_OFFSET', 0], ['ALIGNMENT_Y_OFFSET', 0],
+    ['LOCATION_X', g.x], ['LOCATION_Y', g.y],
+    ['COLUMN_COUNT', g.cols], ['COLUMN_WIDTH', g.colW], ['COLUMN_PADDING', 0],
+    ['ROW_COUNT', g.rows], ['ROW_HEIGHT', g.rowH], ['ROW_PADDING', 0],
+    ['CELL_COLUMN_ALIGN', 1], ['CELL_ROW_ALIGN', 1],
+    ['CELL_WIDTH', g.cell], ['CELL_HEIGHT', g.cell],
+    ['CELL_RADIUS', g.radius], ['CELL_BORDER_WIDTH', border],
+    ['CELL_SHADOW', '000000'], ['CELL_SHADOW_WIDTH', 0], ['CELL_SHADOW_X_OFFSET', 0], ['CELL_SHADOW_Y_OFFSET', 0],
+    ['CELL_IMAGE_PADDING_TOP', g.imagePadTop],
+    ['CELL_TEXT_PADDING_BOTTOM', g.textPadBottom], ['CELL_TEXT_PADDING_SIDE', 4], ['CELL_TEXT_LINE_SPACING', 0],
+    ['CELL_DEFAULT_BACKGROUND', ini(c.panel)], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.launcher.cellAlpha],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(c.panel)],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_START', 0], ['CELL_DEFAULT_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', 0],
+    ['CELL_DEFAULT_BORDER', ini(c.accent)], ['CELL_DEFAULT_BORDER_ALPHA', 0],
+    ['CELL_DEFAULT_IMAGE_ALPHA', 255],
+    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(c.icon)], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', 255],
+    ['CELL_DEFAULT_TEXT', ini(c.text)], ['CELL_DEFAULT_TEXT_ALPHA', below ? 255 : 0],
+    ['CELL_FOCUS_BACKGROUND', ini(c.focus)], ['CELL_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(c.focus)],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_START', 0], ['CELL_FOCUS_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', 0],
+    ['CELL_FOCUS_BORDER', ini(c.accent)], ['CELL_FOCUS_BORDER_ALPHA', border ? 255 : 0],
+    ['CELL_FOCUS_IMAGE_ALPHA', 255],
+    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(c.iconFocus)], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', 255],
+    ['CELL_FOCUS_TEXT', ini(c.focusText)], ['CELL_FOCUS_TEXT_ALPHA', below ? 255 : 0],
+  ];
+  const lab = g.label;
+  pairs.push(
+    ['CURRENT_ITEM_LABEL_ALIGNMENT', 5],
+    ['CURRENT_ITEM_LABEL_WIDTH', lab ? lab.w : 0],
+    ['CURRENT_ITEM_LABEL_HEIGHT', lab ? lab.h : 0],
+    ['CURRENT_ITEM_LABEL_OFFSET_X', 0],
+    ['CURRENT_ITEM_LABEL_OFFSET_Y', lab ? lab.offsetY : -(t.footer.height + 6)],
+    ['CURRENT_ITEM_LABEL_RADIUS', lab ? lab.radius : 0],
+    ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
+    ['CURRENT_ITEM_LABEL_BORDER', ini(c.accent)], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(c.panel)],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', lab ? t.launcher.cellAlpha : 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(c.panel)],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_START', 0], ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_STOP', 255],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', 0],
+    ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+    ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
+    ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
+    ['CURRENT_ITEM_LABEL_TEXT', ini(c.text)], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
+    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
+  );
+  return section('grid', pairs) + '\n';
+}
+
+export function exploreIni(t) {
+  const L = layout(t);
+  return (
+    section('misc', [['CONTENT_WIDTH', L.plore.width]]) + '\n\n' +
+    section('image_list', [['IMAGE_LIST_PAD_LEFT', t.boxart.listWidth]]) + '\n'
+  );
+}
+
+// Every text file of the scheme, keyed by its path inside the archive.
+export function schemeFiles(input) {
+  const t = normalize(input);
+  const base = `${RES}/scheme`;
+  const files = {
+    [`${base}/default.ini`]: defaultIni(t),
+    [`${base}/muxlaunch.ini`]: launchIni(t),
+  };
+  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) files[`${base}/${m}.ini`] = exploreIni(t);
+  return files;
+}
+
+// Minimal INI parser, used by the tests and the page's "show files" view.
+export function parseIni(text) {
+  const out = {};
+  let cur = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+    const m = line.match(/^\[(.+)\]$/);
+    if (m) {
+      cur = out[m[1]] = out[m[1]] || {};
+      continue;
+    }
+    const i = line.indexOf('=');
+    if (i > 0 && cur) cur[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- archive
+
+const enc = new TextEncoder();
+
+// All files of the theme, as {path, data} with data a string or Uint8Array.
+// `assets`:
+//   font:        Uint8Array of the TTF            (required)
+//   fontLicense: string, the font's OFL.txt      (required)
+//   wallpaper:   Uint8Array PNG, 640x480          (only when wallpaper.mode is 'image')
+//   preview:     Uint8Array PNG, 640x480          (optional, Theme Picker preview)
+export function themeEntries(input, assets = {}) {
+  const t = normalize(input);
+  const L = layout(t);
+  const font = fontById(t.font.id);
+  const entries = [];
+  const add = (path, data) => entries.push({ path, data: typeof data === 'string' ? enc.encode(data) : data });
+
+  add('version.txt', THEME_VERSION + '\n');
+  add('name.txt', t.name + '\n');
+  add(
+    'credits.txt',
+    `${t.name}${t.author ? ' by ' + t.author : ''}\n` +
+      'Made with musth.\n' +
+      `Font: ${font.name}, SIL Open Font License 1.1 (font/OFL.txt).\n` +
+      'Icons: drawn for musth.\n',
+  );
+
+  for (const [path, text] of Object.entries(schemeFiles(t))) add(path, text);
+
+  if (assets.preview) add(`${RES}/preview.png`, assets.preview);
+  if (t.wallpaper.mode === 'image' && assets.wallpaper) add(`${RES}/image/wall/default.png`, assets.wallpaper);
+
+  const stroke = t.icons.stroke;
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const [name, parts] of Object.entries(icons)) add(`glyph/${group}/${name}.svg`, iconSvg(parts, stroke));
+  }
+  if (L.grid) {
+    for (const [name, parts] of Object.entries(ICONS.muxlaunch)) {
+      add(`${RES}/image/grid/muxlaunch/${name}.svg`, iconSvg(parts, stroke));
+    }
+  }
+
+  if (!assets.font) throw new Error('font bytes missing');
+  add('font/default.ttf', assets.font);
+  add('font/OFL.txt', assets.fontLicense || '');
+
+  const saved = clone(t);
+  if (saved.wallpaper.image) saved.wallpaper.image = '';
+  add('musth.json', JSON.stringify(saved, null, 2) + '\n');
+  return entries;
+}

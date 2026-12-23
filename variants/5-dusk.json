@@ -1,0 +1,26 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Dusk",
+  "colors": {
+    "background": "#272a52",
+    "text": "#fbf3ee",
+    "muted": "#c2b3c4",
+    "accent": "#ffcf9e",
+    "focus": "#ffffff",
+    "focusText": "#ffffff",
+    "panel": "#ffffff",
+    "header": "#272a52",
+    "footer": "#272a52",
+    "icon": "#f1e3e6",
+    "iconFocus": "#ffcf9e"
+  },
+  "wallpaper": { "mode": "gradient", "color2": "#b3727b", "direction": "vertical" },
+  "font": { "id": "lato", "list": 22, "header": 19, "footer": 18, "panel": 20 },
+  "list": { "items": 8, "padLeft": 16, "radius": 12, "focusFill": 70, "mark": "none", "markWidth": 2, "panelAlpha": 22, "glyphs": true, "margin": 28 },
+  "launcher": { "layout": "list" },
+  "header": { "height": 44, "barAlpha": 0, "clock": "center", "battery": true },
+  "footer": { "height": 44, "barAlpha": 0, "hints": "center" },
+  "icons": { "stroke": 1.6 },
+  "boxart": { "listWidth": 380 }
+}

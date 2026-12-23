@@ -1,0 +1,26 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Noir",
+  "colors": {
+    "background": "#000000",
+    "text": "#9a9a9a",
+    "muted": "#5c5c5c",
+    "accent": "#ffffff",
+    "focus": "#000000",
+    "focusText": "#ffffff",
+    "panel": "#000000",
+    "header": "#000000",
+    "footer": "#000000",
+    "icon": "#4d4d4d",
+    "iconFocus": "#ffffff"
+  },
+  "wallpaper": { "mode": "flat" },
+  "font": { "id": "space-mono", "list": 21, "header": 17, "footer": 16, "panel": 22 },
+  "list": { "items": 8, "padLeft": 28, "radius": 0, "focusFill": 0, "mark": "none", "markWidth": 2, "panelAlpha": 0, "glyphs": false, "margin": 0 },
+  "launcher": { "layout": "row", "columns": 3, "labels": "current", "cellRadius": 0, "iconSize": 132, "cellAlpha": 0 },
+  "header": { "height": 40, "barAlpha": 0, "clock": "right", "battery": false },
+  "footer": { "height": 40, "barAlpha": 0, "hints": "hidden" },
+  "icons": { "stroke": 1.1 },
+  "boxart": { "listWidth": 360 }
+}

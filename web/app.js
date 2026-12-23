@@ -1,0 +1,572 @@
+import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN } from './scheme.js';
+import { FONTS, fontById } from './fonts.js';
+import { makeZip } from './zip.js';
+import { drawScreen, fontMetrics, itemCount } from './render.js';
+
+const TOKEN = document.querySelector('meta[name="musth-token"]').content;
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- state
+
+let theme = normalize(DEFAULT_THEME);
+let screen = 'main';
+const focus = { main: 0, content: 1, settings: 0 };
+const preview = { showTitle: false };
+let wallpaperImg = null; // decoded theme.wallpaper.image
+const fontCache = new Map(); // id -> { family, bytes, metrics, license }
+
+// ---------------------------------------------------------------- controls
+
+// Each control edits one path of the theme model.
+const GROUPS = [
+  ['Colours', [
+    ['colors.background', 'color', 'Background'],
+    ['colors.text', 'color', 'Text'],
+    ['colors.muted', 'color', 'Muted text'],
+    ['colors.accent', 'color', 'Accent'],
+    ['colors.focus', 'color', 'Focused item'],
+    ['colors.focusText', 'color', 'Focused text'],
+    ['colors.panel', 'color', 'Item / cell fill'],
+    ['colors.header', 'color', 'Header bar'],
+    ['colors.footer', 'color', 'Footer bar'],
+    ['colors.icon', 'color', 'Icons'],
+    ['colors.iconFocus', 'color', 'Focused icon'],
+  ]],
+  ['Wallpaper', [
+    ['wallpaper.mode', 'seg', 'Kind', [['flat', 'Flat'], ['gradient', 'Gradient'], ['image', 'Image']]],
+    ['wallpaper.color2', 'color', 'Gradient to', null, (t) => t.wallpaper.mode === 'gradient'],
+    ['wallpaper.direction', 'seg', 'Direction', [['vertical', 'Down'], ['horizontal', 'Across']], (t) => t.wallpaper.mode === 'gradient'],
+    ['wallpaper.image', 'file', 'Image', null, (t) => t.wallpaper.mode === 'image'],
+    ['wallpaper.darken', 'range', 'Darken', [0, 200, 5], (t) => t.wallpaper.mode === 'image'],
+  ]],
+  ['Font', [
+    ['font.id', 'select', 'Typeface', FONTS.map((f) => [f.id, f.name])],
+    ['font.list', 'range', 'List size', [12, 40, 1]],
+    ['font.header', 'range', 'Header size', [12, 36, 1]],
+    ['font.footer', 'range', 'Footer size', [12, 32, 1]],
+    ['font.panel', 'range', 'Menu label size', [12, 36, 1]],
+  ]],
+  ['Lists', [
+    ['list.items', 'range', 'Items per screen', [4, 12, 1]],
+    ['list.padLeft', 'range', 'Left padding', [4, 60, 1]],
+    ['list.radius', 'range', 'Corner radius', [0, 40, 1]],
+    ['list.focusFill', 'range', 'Focus fill', [0, 255, 5]],
+    ['list.mark', 'seg', 'Focus mark', [['none', 'None'], ['left', 'Left'], ['bottom', 'Under'], ['frame', 'Frame']]],
+    ['list.markWidth', 'range', 'Mark width', [1, 10, 1], (t) => t.list.mark !== 'none'],
+    ['list.panelAlpha', 'range', 'Item fill', [0, 255, 5]],
+    ['list.margin', 'range', 'Side margin', [0, 80, 2]],
+    ['list.glyphs', 'check', 'Icons in lists'],
+    ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
+  ]],
+  ['Main menu', [
+    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row']]],
+    ['launcher.columns', 'seg', 'Icons in row', [['3', '3'], ['5', '5']], (t) => t.launcher.layout === 'row'],
+    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => t.launcher.layout !== 'list'],
+    ['launcher.iconSize', 'range', 'Icon size', [24, 140, 2], (t) => t.launcher.layout !== 'list'],
+    ['launcher.cellRadius', 'range', 'Cell radius', [0, 80, 1], (t) => t.launcher.layout !== 'list'],
+    ['launcher.cellAlpha', 'range', 'Cell fill', [0, 255, 5], (t) => t.launcher.layout !== 'list'],
+  ]],
+  ['Header and footer', [
+    ['header.height', 'range', 'Header height', [24, 72, 1]],
+    ['header.barAlpha', 'range', 'Header bar', [0, 255, 5]],
+    ['header.clock', 'seg', 'Clock', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['hidden', 'Off']]],
+    ['header.battery', 'check', 'Battery'],
+    ['footer.height', 'range', 'Footer height', [24, 72, 1]],
+    ['footer.barAlpha', 'range', 'Footer bar', [0, 255, 5]],
+    ['footer.hints', 'seg', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['hidden', 'Off']]],
+  ]],
+  ['Icons', [
+    ['icons.stroke', 'range', 'Line width', [1, 3, 0.05]],
+  ]],
+  ['Preview only', [
+    ['preview.showTitle', 'check', 'Screen title', null, null,
+      'muOS shows the screen title only when Interface Options asks for it; a theme cannot switch it on.'],
+  ]],
+];
+
+function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o ? o[k] : undefined), obj);
+}
+
+function setPath(obj, path, value) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  const target = keys.reduce((o, k) => (o[k] = o[k] || {}), obj);
+  target[last] = value;
+}
+
+const bindings = [];
+
+function buildControls() {
+  const root = $('controls');
+  for (const [title, items] of GROUPS) {
+    const g = document.createElement('section');
+    g.className = 'group';
+    const h = document.createElement('h2');
+    h.textContent = title;
+    g.append(h);
+    for (const [path, kind, text, opts, when, note] of items) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const id = 'c-' + path.replace(/\./g, '-');
+      const lab = document.createElement(kind === 'seg' ? 'span' : 'label');
+      lab.textContent = text;
+      if (kind !== 'seg') lab.htmlFor = id;
+      row.append(lab);
+      const box = document.createElement('div');
+      box.className = 'pair';
+      row.append(box);
+      const isPreview = path.startsWith('preview.');
+      const read = () => (isPreview ? getPath({ preview }, path) : getPath(theme, path));
+      const write = (v) => {
+        if (isPreview) preview[path.split('.')[1]] = v;
+        else {
+          const next = JSON.parse(JSON.stringify(theme));
+          setPath(next, path, v);
+          theme = normalize(next);
+        }
+        changed(path);
+      };
+      let sync;
+      if (kind === 'color') {
+        const picker = document.createElement('input');
+        picker.type = 'color';
+        picker.id = id;
+        const hexIn = document.createElement('input');
+        hexIn.type = 'text';
+        hexIn.className = 'hex';
+        hexIn.maxLength = 7;
+        hexIn.spellcheck = false;
+        hexIn.setAttribute('aria-label', text + ' hex');
+        picker.addEventListener('input', () => write(picker.value));
+        hexIn.addEventListener('change', () => write(hexIn.value));
+        box.append(picker, hexIn);
+        sync = () => {
+          picker.value = read();
+          if (document.activeElement !== hexIn) hexIn.value = read();
+        };
+      } else if (kind === 'range') {
+        const [min, max, step] = opts;
+        const r = document.createElement('input');
+        r.type = 'range';
+        r.id = id;
+        Object.assign(r, { min, max, step });
+        const out = document.createElement('output');
+        r.addEventListener('input', () => write(Number(r.value)));
+        box.append(r, out);
+        sync = () => {
+          r.value = read();
+          out.textContent = read();
+        };
+      } else if (kind === 'seg') {
+        const seg = document.createElement('div');
+        seg.className = 'seg';
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', text);
+        for (const [value, name] of opts) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = name;
+          b.dataset.value = value;
+          b.addEventListener('click', () => write(/^\d+$/.test(value) ? Number(value) : value));
+          seg.append(b);
+        }
+        box.append(seg);
+        sync = () => {
+          for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read()) === b.dataset.value));
+        };
+      } else if (kind === 'select') {
+        const s = document.createElement('select');
+        s.id = id;
+        for (const [value, name] of opts) s.append(new Option(name, value));
+        s.addEventListener('change', () => write(s.value));
+        box.append(s);
+        sync = () => {
+          s.value = read();
+        };
+      } else if (kind === 'check') {
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.id = id;
+        c.addEventListener('change', () => write(c.checked));
+        box.append(c);
+        sync = () => {
+          c.checked = Boolean(read());
+        };
+      } else if (kind === 'file') {
+        const f = document.createElement('input');
+        f.type = 'file';
+        f.id = id;
+        f.accept = 'image/png,image/jpeg,image/webp';
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.textContent = 'Clear';
+        f.addEventListener('change', async () => {
+          if (f.files[0]) write(await coverImage(f.files[0]));
+          f.value = '';
+        });
+        clear.addEventListener('click', () => write(''));
+        box.append(f, clear);
+        sync = () => {
+          clear.disabled = !read();
+        };
+      }
+      if (note) {
+        const p = document.createElement('p');
+        p.className = 'hint';
+        p.textContent = note;
+        row.append(document.createElement('span'), p);
+      }
+      g.append(row);
+      bindings.push({ row, sync, when });
+    }
+    root.append(g);
+  }
+}
+
+function syncControls() {
+  $('name').value = theme.name;
+  for (const b of bindings) {
+    b.row.hidden = b.when ? !b.when(theme) : false;
+    b.sync();
+  }
+}
+
+// Crop an uploaded picture to 640x480 (cover) and keep it as a PNG data URL.
+async function coverImage(file) {
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const ctx = c.getContext('2d');
+  const s = Math.max(SCREEN.w / bmp.width, SCREEN.h / bmp.height);
+  const w = bmp.width * s;
+  const h = bmp.height * s;
+  ctx.drawImage(bmp, (SCREEN.w - w) / 2, (SCREEN.h - h) / 2, w, h);
+  return c.toDataURL('image/png');
+}
+
+// ---------------------------------------------------------------- assets
+
+async function loadFont(id) {
+  if (fontCache.has(id)) return fontCache.get(id);
+  const f = fontById(id);
+  const [bytes, license] = await Promise.all([
+    fetch(`fonts/${f.id}/${f.file}`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)),
+    fetch(`fonts/${f.id}/OFL.txt`).then((r) => r.text()),
+  ]);
+  const family = 'musth-' + f.id;
+  const face = new FontFace(family, bytes);
+  await face.load();
+  document.fonts.add(face);
+  const entry = { family, bytes, license, metrics: fontMetrics(bytes) };
+  fontCache.set(id, entry);
+  return entry;
+}
+
+let wallpaperSrc = '';
+async function loadWallpaper() {
+  const src = theme.wallpaper.mode === 'image' ? theme.wallpaper.image : '';
+  if (src === wallpaperSrc) return;
+  wallpaperSrc = src;
+  if (!src) {
+    wallpaperImg = null;
+    return;
+  }
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  // Darkening is baked into the exported PNG; build the same bitmap here.
+  wallpaperImg = img;
+}
+
+function wallpaperCanvas() {
+  if (!wallpaperImg) return null;
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(wallpaperImg, 0, 0, SCREEN.w, SCREEN.h);
+  if (theme.wallpaper.darken > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${theme.wallpaper.darken / 255})`;
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  }
+  return c;
+}
+
+// ---------------------------------------------------------------- render
+
+let renderToken = 0;
+async function render() {
+  const mine = ++renderToken;
+  const font = await loadFont(theme.font.id);
+  await loadWallpaper();
+  if (mine !== renderToken) return;
+  const ctx = $('preview').getContext('2d');
+  drawScreen(ctx, theme, screen, {
+    family: font.family,
+    metrics: font.metrics,
+    wallpaper: wallpaperCanvas(),
+    showTitle: preview.showTitle,
+    focus: focus[screen],
+  });
+  renderFiles();
+}
+
+function renderFiles() {
+  if (!$('file-pick').closest('details').open) return;
+  const files = schemeFiles(theme);
+  const pick = $('file-pick');
+  const names = Object.keys(files);
+  if (pick.options.length !== names.length) {
+    pick.replaceChildren(...names.map((n) => new Option(n, n)));
+  }
+  $('file-text').textContent = files[pick.value || names[0]];
+}
+
+function changed() {
+  syncControls();
+  render().catch(fail);
+}
+
+// ---------------------------------------------------------------- messages
+
+function say(text, error = false) {
+  const m = $('message');
+  m.textContent = text;
+  m.classList.toggle('error', error);
+}
+
+function fail(err) {
+  say(String(err && err.message ? err.message : err), true);
+}
+
+// ---------------------------------------------------------------- export
+
+async function canvasPng(canvas) {
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function buildArchive() {
+  const t = normalize(theme);
+  const font = await loadFont(t.font.id);
+  const shot = document.createElement('canvas');
+  shot.width = SCREEN.w;
+  shot.height = SCREEN.h;
+  drawScreen(shot.getContext('2d'), t, 'main', {
+    family: font.family, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
+  });
+  const wp = t.wallpaper.mode === 'image' ? wallpaperCanvas() : null;
+  const entries = themeEntries(t, {
+    font: font.bytes,
+    fontLicense: font.license,
+    preview: await canvasPng(shot),
+    wallpaper: wp ? await canvasPng(wp) : undefined,
+  });
+  return makeZip(entries);
+}
+
+function download(name, bytes, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function fileName(ext) {
+  const base = theme.name.replace(/[^A-Za-z0-9 ._()+-]/g, '').trim() || 'theme';
+  return base + ext;
+}
+
+// ---------------------------------------------------------------- console
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'X-Musth-Token': TOKEN, ...(opts.headers || {}) } });
+  const type = res.headers.get('Content-Type') || '';
+  if (!res.ok) {
+    const body = type.includes('json') ? await res.json() : { error: res.statusText };
+    throw new Error(body.error || res.statusText);
+  }
+  return type.includes('json') ? res.json() : res.blob();
+}
+
+let consoleState = { connected: false };
+async function checkConsole() {
+  try {
+    consoleState = await api('/api/console');
+  } catch (e) {
+    consoleState = { connected: false, error: e.message };
+  }
+  const s = $('console-status');
+  if (!consoleState.adb) s.textContent = 'Console: adb not found';
+  else if (!consoleState.connected) s.textContent = 'Console: not connected';
+  else s.textContent = `Console: connected, theme “${consoleState.active}”`;
+  s.classList.toggle('ok', Boolean(consoleState.connected));
+  $('send').disabled = !consoleState.connected;
+  $('capture').disabled = !consoleState.connected;
+  const prev = consoleState.previous;
+  $('restore').hidden = !(consoleState.connected && prev);
+  if (prev) $('restore').textContent = `Put back “${prev.active}”`;
+  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
+  $('remove').hidden = !(consoleState.connected && removable.length);
+  $('remove').textContent = `Remove sent themes (${removable.length})`;
+}
+
+// Deletes only the musth- folders this machine sent, never the active one.
+async function removeSent() {
+  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
+  for (const folder of removable) {
+    await api('/api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
+  }
+  say(`Removed ${removable.join(', ')} from the console.`);
+  await checkConsole();
+}
+
+async function capture(caption) {
+  const blob = await api('/api/console/screenshot', { method: 'POST' });
+  const img = $('shot');
+  if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(blob);
+  $('shot-caption').textContent = caption || 'Console screen';
+  $('shot-wrap').hidden = false;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function send() {
+  const name = slug(theme.name);
+  say(`Building and sending musth-${name}…`);
+  $('send').disabled = true;
+  try {
+    const zip = await buildArchive();
+    await api(`/api/console/send?name=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: zip,
+    });
+    say(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
+    await sleep(10000);
+    await capture(`Console: musth-${name} (whatever screen it is on)`);
+    say(`musth-${name} is active on the console.`);
+  } finally {
+    await checkConsole();
+  }
+}
+
+async function restore() {
+  say('Putting the previous theme back…');
+  const r = await api('/api/console/restore', { method: 'POST' });
+  say(`Console is back on “${r.active}”.`);
+  await checkConsole();
+}
+
+// ---------------------------------------------------------------- variants
+
+let variants = [];
+async function loadVariants() {
+  variants = await api('/api/variants');
+  const sel = $('variants');
+  for (const v of variants) sel.append(new Option(v.theme.name, v.file));
+}
+
+function loadTheme(obj) {
+  theme = normalize(obj);
+  focus.main = 0;
+  focus.content = 1;
+  focus.settings = 0;
+  changed();
+}
+
+// ---------------------------------------------------------------- wiring
+
+function setScreen(s) {
+  screen = s;
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.screen === s));
+  render().catch(fail);
+}
+
+function moveFocus(delta) {
+  const n = itemCount(screen);
+  focus[screen] = (((focus[screen] + delta) % n) + n) % n;
+  render().catch(fail);
+}
+
+function wire() {
+  for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => setScreen(b.dataset.screen));
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target.closest('input[type="text"], input[type="number"], select, textarea');
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '1' || e.key === '2' || e.key === '3') setScreen(['main', 'content', 'settings'][Number(e.key) - 1]);
+    else if (e.target === $('preview')) {
+      const grid = screen === 'main' && theme.launcher.layout !== 'list';
+      const step = { ArrowUp: grid && theme.launcher.layout === 'grid' ? -4 : -1, ArrowDown: grid && theme.launcher.layout === 'grid' ? 4 : 1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (step) {
+        e.preventDefault();
+        moveFocus(step);
+      }
+    }
+  });
+  $('preview').addEventListener('click', () => $('preview').focus());
+
+  $('name').addEventListener('input', () => {
+    theme = normalize({ ...theme, name: $('name').value || 'Untitled' });
+  });
+  $('variants').addEventListener('change', () => {
+    const v = variants.find((x) => x.file === $('variants').value);
+    if (v) {
+      loadTheme(v.theme);
+      say(`Loaded variant “${v.theme.name}”.`);
+    }
+  });
+  $('open').addEventListener('click', () => $('open-file').click());
+  $('open-file').addEventListener('change', async () => {
+    const f = $('open-file').files[0];
+    $('open-file').value = '';
+    if (!f) return;
+    try {
+      loadTheme(JSON.parse(await f.text()));
+      say(`Opened ${f.name}.`);
+    } catch (e) {
+      fail(new Error(`${f.name} is not a musth theme file`));
+    }
+  });
+  $('save').addEventListener('click', () => {
+    download(fileName('.json'), JSON.stringify(normalize(theme), null, 2) + '\n', 'application/json');
+    say(`Saved ${fileName('.json')}.`);
+  });
+  $('export').addEventListener('click', async () => {
+    try {
+      say('Building the archive…');
+      const zip = await buildArchive();
+      download(fileName('.muxthm'), zip, 'application/zip');
+      say(`Exported ${fileName('.muxthm')} (${Math.round(zip.length / 1024)} KB). Copy it to the ARCHIVE folder on the SD card and install it with Archive Manager, or use Send to console.`);
+    } catch (e) {
+      fail(e);
+    }
+  });
+  $('send').addEventListener('click', () => send().catch(fail));
+  $('capture').addEventListener('click', () => capture().catch(fail));
+  $('restore').addEventListener('click', () => restore().catch(fail));
+  $('remove').addEventListener('click', () => removeSent().catch(fail));
+  $('refresh').addEventListener('click', () => checkConsole());
+  $('file-pick').closest('details').addEventListener('toggle', renderFiles);
+  $('file-pick').addEventListener('change', renderFiles);
+}
+
+buildControls();
+wire();
+changed();
+loadVariants()
+  .then(() => {
+    if (variants.length) {
+      $('variants').value = variants[0].file;
+      loadTheme(variants[0].theme);
+    }
+  })
+  .catch(fail);
+checkConsole();

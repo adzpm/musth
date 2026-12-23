@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="musth-token" content="__MUSTH_TOKEN__">
+  <title>musth: muOS theme builder</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <strong class="brand">musth</strong>
+    <label class="field name">Name <input id="name" type="text" maxlength="48" spellcheck="false"></label>
+    <label class="field">Variant
+      <select id="variants"><option value="">Choose…</option></select>
+    </label>
+    <span class="spacer"></span>
+    <button id="open" type="button">Open JSON…</button>
+    <input id="open-file" type="file" accept=".json,application/json" hidden>
+    <button id="save" type="button">Save JSON</button>
+    <button id="export" type="button" class="primary">Export .muxthm</button>
+  </header>
+
+  <main class="layout">
+    <aside class="controls" id="controls" aria-label="Theme settings"></aside>
+
+    <section class="stage" aria-label="Preview">
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-screen="main" aria-selected="true">Main menu <kbd>1</kbd></button>
+        <button type="button" role="tab" data-screen="content">Content list <kbd>2</kbd></button>
+        <button type="button" role="tab" data-screen="settings">Settings <kbd>3</kbd></button>
+      </nav>
+      <div class="screens">
+        <figure>
+          <canvas id="preview" width="640" height="480" tabindex="0" aria-label="Preview, arrow keys move the focus"></canvas>
+          <figcaption>Preview at 640×480. Arrow keys move the focus.</figcaption>
+        </figure>
+        <figure id="shot-wrap" hidden>
+          <img id="shot" width="640" height="480" alt="Console screen">
+          <figcaption id="shot-caption">Console screen</figcaption>
+        </figure>
+      </div>
+
+      <section class="console" aria-label="Console">
+        <span id="console-status" class="status">Console: checking…</span>
+        <button id="send" type="button" disabled>Send to console</button>
+        <button id="capture" type="button" disabled>Capture console screen</button>
+        <button id="restore" type="button" hidden>Put back</button>
+        <button id="remove" type="button" hidden>Remove sent themes</button>
+        <button id="refresh" type="button">Check again</button>
+      </section>
+      <p id="message" class="message" role="status" aria-live="polite"></p>
+
+      <details class="files">
+        <summary>Scheme files</summary>
+        <select id="file-pick"></select>
+        <pre id="file-text"></pre>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

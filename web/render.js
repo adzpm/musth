@@ -1,0 +1,364 @@
+// Canvas preview of a theme at 640x480, drawn from the same layout numbers
+// the exporter writes (scheme.js layout()). Approximates what the muOS
+// 2606.0 frontend draws for the main menu, a content list and a settings list.
+
+import { ICONS } from './icons.js';
+import { layout, SCREEN } from './scheme.js';
+
+export const SCREENS = ['main', 'content', 'settings'];
+
+const MAIN_ITEMS = [
+  ['explore', 'Explore Content', 'Content'],
+  ['collection', 'Collection', 'Collection'],
+  ['history', 'History', 'History'],
+  ['apps', 'Applications', 'Apps'],
+  ['info', 'Information', 'Info'],
+  ['config', 'Configuration', 'Config'],
+  ['reboot', 'Reboot', 'Reboot'],
+  ['shutdown', 'Shutdown', 'Shutdown'],
+];
+
+const SETTINGS_ITEMS = [
+  ['general', 'General'],
+  ['custom', 'Customisation'],
+  ['connect', 'Connectivity'],
+  ['access', 'Profiles'],
+  ['core', 'Cores'],
+  ['power', 'Power'],
+  ['storage', 'Storage'],
+  ['backup', 'Backup'],
+];
+
+// Invented titles; no real games.
+const CONTENT_ITEMS = [
+  ['folder', 'Favourites'],
+  ['rom', 'Amber Harbour'],
+  ['rom', 'Brick Garden'],
+  ['rom', 'Cloud Atlas Run'],
+  ['rom', 'Delta Orchard'],
+  ['rom', 'Echo Valley'],
+  ['rom', 'Fern and Frost'],
+  ['rom', 'Granite Pass'],
+  ['rom', 'Harbour Lights'],
+  ['rom', 'Iron Meadow'],
+  ['rom', 'Juniper Line'],
+  ['rom', 'Kestrel Bay'],
+];
+
+const HINTS = {
+  main: [['a', 'Select']],
+  content: [['a', 'Open'], ['b', 'Back'], ['x', 'Search']],
+  settings: [['a', 'Select'], ['b', 'Back']],
+};
+
+const TITLES = { main: 'Main Menu', content: 'Explore Content', settings: 'Configuration' };
+
+export function itemCount(screen) {
+  return screen === 'main' ? MAIN_ITEMS.length : screen === 'settings' ? SETTINGS_ITEMS.length : CONTENT_ITEMS.length;
+}
+
+// Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
+// where LVGL's tiny_ttf puts it (line height = ascent - descent + lineGap).
+export function fontMetrics(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = v.getUint16(4);
+  const tables = {};
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    tables[tag] = v.getUint32(o + 8);
+  }
+  const upm = v.getUint16(tables.head + 18);
+  const asc = v.getInt16(tables.hhea + 4);
+  const desc = v.getInt16(tables.hhea + 6);
+  const gap = v.getInt16(tables.hhea + 8);
+  return { upm, asc, desc, gap };
+}
+
+function lineBox(m, size) {
+  const s = size / m.upm;
+  return { height: Math.round(s * (m.asc - m.desc + m.gap)), ascent: s * m.asc };
+}
+
+function alpha(a) {
+  return Math.max(0, Math.min(255, a)) / 255;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, rr);
+}
+
+function fillBox(ctx, x, y, w, h, r, color, a) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha(a);
+  ctx.fillStyle = color;
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fill();
+  ctx.restore();
+}
+
+// LVGL border on chosen sides, drawn inside the box and clipped to its radius.
+function borderBox(ctx, x, y, w, h, r, side, width, color) {
+  if (side === 'none' || width <= 0) return;
+  ctx.save();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.clip();
+  ctx.fillStyle = color;
+  if (side === 'left') ctx.fillRect(x, y, width, h);
+  else if (side === 'bottom') ctx.fillRect(x, y + h - width, w, width);
+  else {
+    ctx.lineWidth = width * 2;
+    ctx.strokeStyle = color;
+    roundRect(ctx, x, y, w, h, r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const pathCache = new Map();
+function path2d(d) {
+  let p = pathCache.get(d);
+  if (!p) {
+    p = new Path2D(d);
+    pathCache.set(d, p);
+  }
+  return p;
+}
+
+export function drawIcon(ctx, parts, x, y, size, color, stroke) {
+  if (!parts) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 24, size / 24);
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  for (const part of parts) {
+    const p = path2d(part.d);
+    if (part.fill) ctx.fill(p);
+    if (part.stroke !== false) ctx.stroke(p);
+  }
+  ctx.restore();
+}
+
+function fitText(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let s = text;
+  while (s.length > 1 && ctx.measureText(s + '...').width > maxW) s = s.slice(0, -1);
+  return s + '...';
+}
+
+// Text label vertically centred in [top, top + h], like an LVGL label with
+// LV_ALIGN_*_MID. align: 'left' | 'center' | 'right'.
+function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity) {
+  const box = lineBox(env.metrics, size);
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  const y = top + Math.floor((h - box.height) / 2) + box.ascent;
+  ctx.fillText(fitText(ctx, text, maxW), x, y);
+  ctx.restore();
+}
+
+function textWidth(ctx, env, text, size) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  return w;
+}
+
+function drawBackground(ctx, t, env) {
+  const { w: W, h: H } = SCREEN;
+  const wp = t.wallpaper;
+  ctx.fillStyle = t.colors.background;
+  ctx.fillRect(0, 0, W, H);
+  if (wp.mode === 'gradient') {
+    const g = wp.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, t.colors.background);
+    g.addColorStop(1, wp.color2);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  } else if (wp.mode === 'image' && env.wallpaper) {
+    ctx.drawImage(env.wallpaper, 0, 0, W, H);
+  }
+}
+
+function drawHeader(ctx, t, L, env, screen) {
+  const { w: W } = SCREEN;
+  const hh = L.header.h;
+  fillBox(ctx, 0, 0, W, hh, 0, t.colors.header, t.header.barAlpha);
+  const size = t.font.header;
+  const c = t.colors;
+  if (t.header.clock !== 'hidden') {
+    const align = t.header.clock;
+    const x = align === 'left' ? 12 : align === 'right' ? W - 12 : W / 2;
+    label(ctx, env, env.clock || '10:24 AM', size, x, 0, hh, c.text, align);
+  }
+  if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, c.text, 'center');
+  if (t.header.battery) {
+    const px = L.header.iconPx;
+    const right = t.header.clock !== 'right';
+    const pct = '86%';
+    const tw = textWidth(ctx, env, pct, size);
+    let x = right ? W - 12 - px : 12;
+    drawIcon(ctx, ICONS.header.capacity_80, x, Math.floor((hh - px) / 2), px, c.text, t.icons.stroke);
+    const tx = right ? x - 4 - tw : x + px + 4;
+    label(ctx, env, pct, size, tx, 0, hh, c.text, 'left');
+  }
+}
+
+function drawFooter(ctx, t, L, env, screen) {
+  const { w: W, h: H } = SCREEN;
+  const fh = L.footer.h;
+  const top = H - fh;
+  fillBox(ctx, 0, top, W, fh, 0, t.colors.footer, t.footer.barAlpha);
+  if (t.footer.hints === 'hidden') return;
+  const size = t.font.footer;
+  const px = L.footer.iconPx;
+  const spacing = 6;
+  const items = HINTS[screen].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  const total = items.reduce((n, it) => n + spacing + px + it.w + spacing, 0);
+  let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
+  for (const it of items) {
+    x += spacing;
+    drawIcon(ctx, ICONS.footer[it.g], x, top + Math.floor((fh - px) / 2), px, t.colors.accent, t.icons.stroke);
+    x += px;
+    label(ctx, env, it.text, size, x, top, fh, t.colors.text, 'left');
+    x += it.w + spacing;
+  }
+}
+
+function drawList(ctx, t, L, env, items, group, width, focus) {
+  const c = t.colors;
+  const { itemH, count } = L.content;
+  const x = L.list.x;
+  const r = L.list.radius;
+  const start = Math.max(0, Math.min(focus - Math.floor(count / 2), items.length - count));
+  const visible = items.slice(Math.max(0, start), Math.max(0, start) + count);
+  visible.forEach(([glyph, text], i) => {
+    const index = Math.max(0, start) + i;
+    const y = L.content.y + i * (itemH + L.content.rowGap);
+    const focused = index === focus;
+    fillBox(ctx, x, y, width, itemH, r, c.panel, t.list.panelAlpha);
+    if (focused) {
+      fillBox(ctx, x, y, width, itemH, r, c.focus, t.list.focusFill);
+      borderBox(ctx, x, y, width, itemH, r, t.list.mark, t.list.markWidth, c.accent);
+    }
+    if (t.list.glyphs) {
+      const gs = L.list.glyphSize;
+      drawIcon(ctx, ICONS[group][glyph], x + L.list.glyphX, y + Math.floor((itemH - gs) / 2), gs, focused ? c.iconFocus : c.icon, t.icons.stroke);
+    }
+    label(ctx, env, text, t.font.list, x + L.list.textX, y, itemH, focused ? c.focusText : c.text, 'left', width - L.list.textX - 8);
+  });
+}
+
+function drawBoxArt(ctx, t, L) {
+  const { w: W, h: H } = SCREEN;
+  const left = t.boxart.listWidth;
+  const pad = 15;
+  const top = L.content.y + pad;
+  const availW = W - left - 2 * pad;
+  const availH = H - L.footer.h - 2 - pad - top;
+  let w = availW;
+  let h = Math.round((w * 4) / 3);
+  if (h > availH) {
+    h = availH;
+    w = Math.round((h * 3) / 4);
+  }
+  const x = W - pad - w;
+  const y = top + Math.floor((availH - h) / 2);
+  const r = Math.min(t.list.radius, 12);
+  // A neutral stand-in for box art: soft bands, no real artwork.
+  ctx.save();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#5d6b7a');
+  g.addColorStop(1, '#2b323b');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.7, y + h * 0.3, w * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.moveTo(x, y + h * 0.78);
+  ctx.lineTo(x + w * 0.4, y + h * 0.55);
+  ctx.lineTo(x + w * 0.75, y + h * 0.72);
+  ctx.lineTo(x + w, y + h * 0.6);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawGrid(ctx, t, L, env, focus) {
+  const c = t.colors;
+  const g = L.grid;
+  const n = MAIN_ITEMS.length;
+  const slots = [];
+  if (g.carousel) {
+    const mid = Math.floor(g.cols / 2);
+    for (let i = 0; i < g.cols; i++) slots.push({ col: i, row: 0, index: (((focus + i - mid) % n) + n) % n, focused: i === mid });
+  } else {
+    const per = g.cols * g.rows;
+    const page = Math.floor(focus / per) * per;
+    for (let i = 0; i < per && page + i < n; i++) {
+      slots.push({ col: i % g.cols, row: Math.floor(i / g.cols), index: page + i, focused: page + i === focus });
+    }
+  }
+  for (const s of slots) {
+    const [glyph, , abbr] = MAIN_ITEMS[s.index];
+    const x = g.x + s.col * g.colW + Math.floor((g.colW - g.cell) / 2);
+    const y = g.y + s.row * g.rowH + Math.floor((g.rowH - g.cell) / 2);
+    fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.panel, t.launcher.cellAlpha);
+    if (s.focused) {
+      fillBox(ctx, x, y, g.cell, g.cell, g.radius, c.focus, t.list.focusFill);
+      if (t.list.mark !== 'none') borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, c.accent);
+    }
+    const iy = g.labelsBelow ? y + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    drawIcon(ctx, ICONS.muxlaunch[glyph], x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? c.iconFocus : c.icon, t.icons.stroke);
+    if (g.labelsBelow) {
+      const box = lineBox(env.metrics, t.font.panel);
+      const top = y + g.cell - g.textPadBottom - box.height;
+      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? c.focusText : c.text, 'center', g.cell - 8);
+    }
+  }
+  if (g.label) {
+    const { w: W, h: H } = SCREEN;
+    const lx = Math.floor((W - g.label.w) / 2);
+    const ly = H + g.label.offsetY - g.label.h;
+    fillBox(ctx, lx, ly, g.label.w, g.label.h, g.label.radius, c.panel, t.launcher.cellAlpha);
+    label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, g.label.h, c.text, 'center', g.label.w - 16);
+  }
+}
+
+// env: { family, metrics, wallpaper (image or null), showTitle, focus }
+export function drawScreen(ctx, theme, screen, env) {
+  const t = theme;
+  const L = layout(t);
+  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
+  ctx.save();
+  drawBackground(ctx, t, env);
+  if (screen === 'main') {
+    if (L.grid) drawGrid(ctx, t, L, env, focus);
+    else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
+  } else if (screen === 'settings') {
+    drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else {
+    drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
+    drawBoxArt(ctx, t, L);
+  }
+  drawHeader(ctx, t, L, env, screen);
+  drawFooter(ctx, t, L, env, screen);
+  ctx.restore();
+}

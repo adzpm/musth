@@ -1,0 +1,194 @@
+// node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '../web/scheme.js';
+import { ICONS } from '../web/icons.js';
+import { crc32 } from '../web/zip.js';
+import { exportTheme } from '../tools/export.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Read every file of a zip through its central directory.
+function unzip(buf) {
+  const b = Buffer.from(buf);
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(end >= 0, 'end of central directory');
+  const count = b.readUInt16LE(end + 10);
+  let p = b.readUInt32LE(end + 16);
+  const files = new Map();
+  for (let i = 0; i < count; i++) {
+    assert.equal(b.readUInt32LE(p), 0x02014b50);
+    const method = b.readUInt16LE(p + 10);
+    const crc = b.readUInt32LE(p + 16);
+    const size = b.readUInt32LE(p + 20);
+    const nameLen = b.readUInt16LE(p + 28);
+    const extra = b.readUInt16LE(p + 30);
+    const comment = b.readUInt16LE(p + 32);
+    const local = b.readUInt32LE(p + 42);
+    const name = b.toString('utf8', p + 46, p + 46 + nameLen);
+    const lName = b.readUInt16LE(local + 26);
+    const lExtra = b.readUInt16LE(local + 28);
+    const body = b.subarray(local + 30 + lName + lExtra, local + 30 + lName + lExtra + size);
+    const data = method === 8 ? inflateRawSync(body) : Buffer.from(body);
+    assert.equal(crc32(data), crc, `crc of ${name}`);
+    files.set(name, data);
+    p += 46 + nameLen + extra + comment;
+  }
+  return files;
+}
+
+async function variants() {
+  const dir = join(root, 'variants');
+  const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort();
+  return Promise.all(names.map(async (n) => ({ file: n, theme: JSON.parse(await readFile(join(dir, n), 'utf8')) })));
+}
+
+test('there are five or six bundled variants with distinct names and layouts', async () => {
+  const vs = await variants();
+  assert.ok(vs.length >= 5 && vs.length <= 6);
+  assert.equal(new Set(vs.map((v) => v.theme.name)).size, vs.length);
+  const layouts = new Set(vs.map((v) => normalize(v.theme).launcher.layout));
+  assert.deepEqual([...layouts].sort(), ['grid', 'list', 'row']);
+});
+
+for (const { file, theme } of await variants()) {
+  test(`${file}: archive has the layout Theme Picker expects`, async () => {
+    const files = unzip(await exportTheme(theme));
+    const names = [...files.keys()];
+    // Extracted straight into theme/<name>/, so no wrapper folder and no escapes.
+    for (const n of names) {
+      assert.ok(!n.startsWith('/') && !n.split('/').includes('..'), n);
+    }
+    assert.ok(!names.some((n) => n.startsWith(normalize(theme).name + '/')));
+    // muxtheme.c lists a folder as a theme only if it has version.txt, and
+    // accepts it only if the version matches and a resolution folder exists.
+    assert.equal(files.get('version.txt').toString().trim(), THEME_VERSION);
+    assert.ok('2606.0_ANDROMEDA'.startsWith(files.get('version.txt').toString().trim()));
+    assert.ok(names.some((n) => n.startsWith('640x480/')));
+    assert.equal(files.get('name.txt').toString().trim(), normalize(theme).name);
+    for (const f of ['default', 'muxlaunch', 'muxplore', 'muxhistory', 'muxcollect']) {
+      assert.ok(files.has(`640x480/scheme/${f}.ini`), f);
+    }
+    // TTF, loaded by the frontend from font/default.ttf.
+    const ttf = files.get('font/default.ttf');
+    assert.ok(ttf && ttf.readUInt32BE(0) === 0x00010000, 'TrueType font');
+    assert.match(files.get('font/OFL.txt').toString(), /SIL OPEN FONT LICENSE/i);
+    for (const [group, icons] of Object.entries(ICONS)) {
+      for (const name of Object.keys(icons)) {
+        const svg = files.get(`glyph/${group}/${name}.svg`);
+        assert.ok(svg, `glyph/${group}/${name}.svg`);
+        assert.match(svg.toString(), /^<svg [^>]*viewBox="0 0 24 24"/);
+      }
+    }
+    const grid = normalize(theme).launcher.layout !== 'list';
+    for (const name of Object.keys(ICONS.muxlaunch)) {
+      assert.equal(files.has(`640x480/image/grid/muxlaunch/${name}.svg`), grid, name);
+    }
+  });
+
+  test(`${file}: scheme files carry the editor values`, async () => {
+    const t = normalize(theme);
+    const L = layout(t);
+    const files = unzip(await exportTheme(theme));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const up = (h) => h.slice(1).toUpperCase();
+    assert.equal(def.background.BACKGROUND, up(t.colors.background));
+    if (t.wallpaper.mode === 'gradient') {
+      assert.equal(def.background.BACKGROUND_GRADIENT_COLOR, up(t.wallpaper.color2));
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, t.wallpaper.direction === 'vertical' ? '1' : '2');
+    } else {
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '0');
+    }
+    assert.equal(def.list.LIST_DEFAULT_TEXT, up(t.colors.text));
+    assert.equal(def.list.LIST_FOCUS_TEXT, up(t.colors.focusText));
+    assert.equal(def.list.LIST_FOCUS_BACKGROUND, up(t.colors.focus));
+    assert.equal(def.list.LIST_FOCUS_BACKGROUND_ALPHA, String(t.list.focusFill));
+    assert.equal(def.list.LIST_DEFAULT_BACKGROUND_ALPHA, String(t.list.panelAlpha));
+    assert.equal(def.list.LIST_DISABLED_TEXT, up(t.colors.muted));
+    assert.equal(def.list.LIST_FOCUS_INDICATOR, up(t.colors.accent));
+    assert.equal(def.list.LIST_FOCUS_INDICATOR_ALPHA, t.list.mark === 'none' ? '0' : '255');
+    assert.equal(def.list.LIST_FOCUS_BORDER_SIDE, { none: '0', bottom: '1', left: '4', frame: '15' }[t.list.mark]);
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR, up(t.colors.icon));
+    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR, up(t.colors.iconFocus));
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_ALPHA, t.list.glyphs ? '255' : '0');
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_PAD_LEFT, String(t.list.padLeft));
+    assert.equal(def.list.LIST_DEFAULT_RADIUS, String(L.list.radius));
+    assert.equal(def.font.FONT_LIST_SIZE, String(t.font.list));
+    assert.equal(def.font.FONT_HEADER_SIZE, String(t.font.header));
+    assert.equal(def.font.FONT_FOOTER_SIZE, String(t.font.footer));
+    assert.equal(def.font.FONT_PANEL_SIZE, String(t.font.panel));
+    assert.equal(def.header.HEADER_HEIGHT, String(t.header.height));
+    assert.equal(def.header.HEADER_BACKGROUND, up(t.colors.header));
+    assert.equal(def.header.HEADER_BACKGROUND_ALPHA, String(t.header.barAlpha));
+    assert.equal(def.footer.FOOTER_HEIGHT, String(t.footer.height));
+    assert.equal(def.footer.FOOTER_BACKGROUND, up(t.colors.footer));
+    assert.equal(def.date.DATETIME_ALPHA, t.header.clock === 'hidden' ? '0' : '255');
+    assert.equal(def.battery.BATTERY_NORMAL_ALPHA, t.header.battery ? '255' : '0');
+    assert.equal(def.navigation.NAV_A_TEXT_ALPHA, t.footer.hints === 'hidden' ? '0' : '255');
+    assert.equal(def.navigation.NAV_A_GLYPH, up(t.colors.accent));
+    assert.equal(def.misc.CONTENT_ITEM_COUNT, String(t.list.items));
+    assert.equal(def.misc.CONTENT_HEIGHT, String(480 - t.header.height - t.footer.height - 4));
+    assert.equal(def.misc.CONTENT_PADDING_LEFT, String(t.list.margin));
+    assert.equal(def.misc.CONTENT_WIDTH, String(640 - 2 * t.list.margin));
+    assert.equal(def.grid.COLUMN_COUNT, '0');
+
+    const plore = parseIni(files.get('640x480/scheme/muxplore.ini').toString());
+    assert.equal(plore.misc.CONTENT_WIDTH, String(t.boxart.listWidth - t.list.margin));
+
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    if (t.launcher.layout === 'list') {
+      assert.equal(launch.grid.COLUMN_COUNT, '0');
+    } else {
+      assert.equal(launch.grid.COLUMN_COUNT, String(t.launcher.layout === 'grid' ? 4 : t.launcher.columns));
+      assert.equal(launch.grid.ROW_COUNT, t.launcher.layout === 'grid' ? '2' : '1');
+      assert.equal(launch.grid.CELL_FOCUS_BACKGROUND, up(t.colors.focus));
+      assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR, up(t.colors.icon));
+      assert.equal(launch.grid.CELL_FOCUS_IMAGE_RECOLOUR, up(t.colors.iconFocus));
+      assert.equal(launch.grid.CELL_DEFAULT_BACKGROUND_ALPHA, String(t.launcher.cellAlpha));
+      assert.equal(launch.grid.CELL_DEFAULT_TEXT_ALPHA, t.launcher.labels === 'below' ? '255' : '0');
+      assert.equal(launch.grid.CURRENT_ITEM_LABEL_TEXT_ALPHA, t.launcher.labels === 'current' ? '255' : '0');
+      // Cells fit on screen.
+      const g = L.grid;
+      assert.ok(g.x >= 0 && g.x + g.cols * g.colW <= 640);
+      assert.ok(g.y >= t.header.height && g.y + g.rows * g.rowH <= 480 - t.footer.height);
+      assert.equal(def.glyph.GRID, String(g.iconPx));
+    }
+    const saved = JSON.parse(files.get('musth.json').toString());
+    assert.deepEqual(normalize(saved), t);
+  });
+}
+
+test('an edited value reaches the scheme', () => {
+  const t = normalize({ colors: { accent: '#12ab34' }, list: { items: 6, mark: 'bottom', markWidth: 5 } });
+  const def = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+  assert.equal(def.list.LIST_FOCUS_INDICATOR, '12AB34');
+  assert.equal(def.list.LIST_FOCUS_BORDER_SIDE, '1');
+  assert.equal(def.list.LIST_FOCUS_BORDER_WIDTH, '5');
+  assert.equal(def.misc.CONTENT_ITEM_COUNT, '6');
+});
+
+test('normalize clamps and rejects bad input', () => {
+  const t = normalize({ name: '  x  ', colors: { text: 'red', accent: '#ABC' }, list: { items: 99, mark: 'zigzag' }, font: { id: 'nope' }, launcher: { columns: 4 } });
+  assert.equal(t.name, 'x');
+  assert.equal(t.colors.text, normalize({}).colors.text);
+  assert.equal(t.colors.accent, '#aabbcc');
+  assert.equal(t.list.items, 12);
+  assert.equal(t.list.mark, 'none');
+  assert.equal(t.font.id, 'atkinson');
+  assert.equal(t.launcher.columns, 3);
+  assert.equal(slug('Dusk / Two!'), 'dusk-two');
+});
+
+test('every glyph name used by the 2606.0 screens in the preview exists', () => {
+  for (const n of ['explore', 'collection', 'history', 'apps', 'info', 'config', 'reboot', 'shutdown']) assert.ok(ICONS.muxlaunch[n]);
+  for (const n of ['general', 'custom', 'connect', 'access', 'core', 'power', 'storage', 'backup']) assert.ok(ICONS.muxconfig[n]);
+  for (const n of ['folder', 'rom', 'collection', 'history']) assert.ok(ICONS.muxplore[n]);
+  for (let i = 0; i <= 100; i += 10) {
+    assert.ok(ICONS.header[`capacity_${i}`]);
+    assert.ok(ICONS.header[`capacity_charging_${i}`]);
+  }
+});
