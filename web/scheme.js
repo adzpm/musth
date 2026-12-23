@@ -44,7 +44,7 @@ const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
   'wallpaper.direction': ['vertical', 'horizontal'],
   'list.mark': ['none', 'left', 'bottom', 'frame'],
-  'launcher.layout': ['list', 'grid', 'row'],
+  'launcher.layout': ['list', 'grid', 'row', 'rail'],
   'launcher.labels': ['current', 'below', 'none'],
   'header.clock': ['left', 'center', 'right', 'hidden'],
   'footer.hints': ['left', 'center', 'right', 'hidden'],
@@ -164,7 +164,44 @@ export function layout(t) {
   };
 
   const lay = t.launcher.layout;
-  if (lay !== 'list') {
+  if (lay === 'rail') {
+    // One column of icons down the left edge, four at a time, with the name
+    // of the focused item large beside it.
+    const rows = 4;
+    const gap = 10;
+    const top = hh + 2 + 6;
+    const bottom = H - fh - 2 - 6;
+    const availH = bottom - top;
+    const rowH = Math.floor(availH / rows);
+    const cell = rowH - gap;
+    const colW = cell + 12;
+    const x = 20;
+    const y = top + Math.floor((availH - rows * rowH) / 2);
+    const iconPx = Math.min(t.launcher.iconSize, Math.floor(cell * 0.8));
+    const labelX = x + colW + 20;
+    const labelH = Math.round(t.font.panel * 1.5) + 24;
+    const labelOn = t.launcher.labels !== 'none';
+    L.grid = {
+      cols: 1, rows, colW, rowH, x, y, cell, gap, iconPx,
+      carousel: false,
+      radius: Math.min(t.launcher.cellRadius, Math.floor(cell / 2)),
+      labelsBelow: false,
+      imagePadTop: 0,
+      textPadBottom: 8,
+      label: labelOn
+        ? {
+            align: 7, // LV_ALIGN_LEFT_MID
+            textAlign: 1, // LV_TEXT_ALIGN_LEFT
+            w: W - labelX - 24,
+            h: labelH,
+            offsetX: labelX,
+            offsetY: Math.round((hh - fh) / 2),
+            radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)),
+            padLeft: t.launcher.cellAlpha > 0 ? 16 : 0,
+          }
+        : null,
+    };
+  } else if (lay !== 'list') {
     const side = 16;
     const cols = lay === 'grid' ? 4 : t.launcher.columns;
     const rows = lay === 'grid' ? 2 : 1;
@@ -200,7 +237,16 @@ export function layout(t) {
       imagePadTop,
       textPadBottom: 8,
       label: labelOn
-        ? { w: totalW - (colW - cell), h: labelH, offsetY: -(fh + 6), radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)) }
+        ? {
+            align: 5, // LV_ALIGN_BOTTOM_MID
+            textAlign: 2, // LV_TEXT_ALIGN_CENTER
+            w: totalW - (colW - cell),
+            h: labelH,
+            offsetX: 0,
+            offsetY: -(fh + 6),
+            radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)),
+            padLeft: 0,
+          }
         : null,
     };
   }
@@ -527,10 +573,10 @@ export function launchIni(t) {
   ];
   const lab = g.label;
   pairs.push(
-    ['CURRENT_ITEM_LABEL_ALIGNMENT', 5],
+    ['CURRENT_ITEM_LABEL_ALIGNMENT', lab ? lab.align : 5],
     ['CURRENT_ITEM_LABEL_WIDTH', lab ? lab.w : 0],
     ['CURRENT_ITEM_LABEL_HEIGHT', lab ? lab.h : 0],
-    ['CURRENT_ITEM_LABEL_OFFSET_X', 0],
+    ['CURRENT_ITEM_LABEL_OFFSET_X', lab ? lab.offsetX : 0],
     ['CURRENT_ITEM_LABEL_OFFSET_Y', lab ? lab.offsetY : -(t.footer.height + 6)],
     ['CURRENT_ITEM_LABEL_RADIUS', lab ? lab.radius : 0],
     ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
@@ -544,9 +590,9 @@ export function launchIni(t) {
     ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
     ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
     ['CURRENT_ITEM_LABEL_TEXT', ini(c.text)], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
-    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', lab ? lab.textAlign : 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
     ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', 0],
-    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
   );
   return section('grid', pairs) + '\n';
 }

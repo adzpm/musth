@@ -59,9 +59,10 @@ const GROUPS = [
     ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
   ]],
   ['Main menu', [
-    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row']]],
+    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row'], ['rail', 'Rail']]],
     ['launcher.columns', 'seg', 'Icons in row', [['3', '3'], ['5', '5']], (t) => t.launcher.layout === 'row'],
-    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => t.launcher.layout !== 'list'],
+    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => t.launcher.layout !== 'list' && t.launcher.layout !== 'rail'],
+    ['launcher.labels', 'seg', 'Name beside', [['current', 'On'], ['none', 'Off']], (t) => t.launcher.layout === 'rail'],
     ['launcher.iconSize', 'range', 'Icon size', [24, 140, 2], (t) => t.launcher.layout !== 'list'],
     ['launcher.cellRadius', 'range', 'Cell radius', [0, 80, 1], (t) => t.launcher.layout !== 'list'],
     ['launcher.cellAlpha', 'range', 'Cell fill', [0, 255, 5], (t) => t.launcher.layout !== 'list'],
@@ -96,6 +97,7 @@ function setPath(obj, path, value) {
 }
 
 const bindings = [];
+const usedIds = new Set();
 
 function buildControls() {
   const root = $('controls');
@@ -108,7 +110,9 @@ function buildControls() {
     for (const [path, kind, text, opts, when, note] of items) {
       const row = document.createElement('div');
       row.className = 'row';
-      const id = 'c-' + path.replace(/\./g, '-');
+      let id = 'c-' + path.replace(/\./g, '-');
+      while (document.getElementById(id) || usedIds.has(id)) id += '-2';
+      usedIds.add(id);
       const lab = document.createElement(kind === 'seg' ? 'span' : 'label');
       lab.textContent = text;
       if (kind !== 'seg') lab.htmlFor = id;

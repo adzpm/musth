@@ -381,10 +381,13 @@ function drawGrid(ctx, t, L, env, focus) {
     const mid = Math.floor(g.cols / 2);
     for (let i = 0; i < g.cols; i++) slots.push({ col: i, row: 0, index: (((focus + i - mid) % n) + n) % n, focused: i === mid });
   } else {
+    // Rows scroll so the focused one stays in view (grid.c update_grid_items).
     const per = g.cols * g.rows;
-    const page = Math.floor(focus / per) * per;
-    for (let i = 0; i < per && page + i < n; i++) {
-      slots.push({ col: i % g.cols, row: Math.floor(i / g.cols), index: page + i, focused: page + i === focus });
+    const row = Math.floor(focus / g.cols);
+    const maxStart = Math.max(0, Math.ceil(n / g.cols) - g.rows);
+    const start = Math.min(maxStart, Math.max(0, row - g.rows + 1)) * g.cols;
+    for (let i = 0; i < per && start + i < n; i++) {
+      slots.push({ col: i % g.cols, row: Math.floor(i / g.cols), index: start + i, focused: start + i === focus });
     }
   }
   for (const s of slots) {
@@ -406,10 +409,13 @@ function drawGrid(ctx, t, L, env, focus) {
   }
   if (g.label) {
     const { w: W, h: H } = SCREEN;
-    const lx = Math.floor((W - g.label.w) / 2);
-    const ly = H + g.label.offsetY - g.label.h;
-    fillBox(ctx, lx, ly, g.label.w, g.label.h, g.label.radius, c.panel, t.launcher.cellAlpha);
-    label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, g.label.h, c.text, 'center', g.label.w - 16);
+    const lab = g.label;
+    // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
+    const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
+    const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
+    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, c.panel, t.launcher.cellAlpha);
+    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, lx + lab.padLeft, ly - 2, lab.h, c.text, 'left', lab.w - lab.padLeft - 8);
+    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, lab.h, c.text, 'center', lab.w - 16);
   }
 }
 

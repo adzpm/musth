@@ -26,7 +26,8 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   or your own image, cropped to 640×480 and optionally darkened), typeface and
   sizes, list look (items per screen, padding, radius, focus fill, focus mark
   left/under/frame, item fill, side margin, icons on/off, list width next to
-  box art), main menu layout (list, 4×2 grid, or a centred row of 3 or 5),
+  box art), main menu layout (list, 4×2 grid, a centred row of 3 or 5, or a
+  rail of icons down the left with the focused name large beside it),
   header and footer (heights, bars, clock position, battery, button hints),
   icon line width.
 - **Preview**: 640×480 canvas, keys `1` `2` `3` switch screens, arrow keys move
@@ -39,9 +40,9 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   captures the console screen next to the preview. `Put back` returns the
   console to the theme it had before the first send; `Remove sent themes`
   deletes only the `musth-` folders sent from this machine.
-- **Variants**: three starting points in `variants/`, one per main menu
-  layout (Paper: list, Mustard: grid, Noir: row), loaded from the Variant
-  list. `Save JSON` / `Open JSON` keep your own.
+- **Variants**: four starting points in `variants/`, one per main menu
+  layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
+  name beside it), loaded from the Variant list. `Save JSON` / `Open JSON` keep your own.
 
 ## What goes into the archive
 

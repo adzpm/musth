@@ -1,0 +1,26 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Rail",
+  "colors": {
+    "background": "#e9ecef",
+    "text": "#1f2933",
+    "muted": "#7b8794",
+    "accent": "#2f6f5e",
+    "focus": "#2f6f5e",
+    "focusText": "#ffffff",
+    "panel": "#ffffff",
+    "header": "#e9ecef",
+    "footer": "#e9ecef",
+    "icon": "#52606d",
+    "iconFocus": "#ffffff"
+  },
+  "wallpaper": { "mode": "flat" },
+  "font": { "id": "varela-round", "list": 22, "header": 18, "footer": 18, "panel": 34 },
+  "list": { "items": 8, "padLeft": 16, "radius": 10, "focusFill": 255, "mark": "none", "markWidth": 3, "panelAlpha": 0, "glyphs": true, "margin": 12 },
+  "launcher": { "layout": "rail", "labels": "current", "cellRadius": 18, "iconSize": 52, "cellAlpha": 0 },
+  "header": { "height": 42, "barAlpha": 0, "clock": "left", "battery": true },
+  "footer": { "height": 42, "barAlpha": 0, "hints": "left" },
+  "icons": { "stroke": 1.75 },
+  "boxart": { "listWidth": 384 }
+}

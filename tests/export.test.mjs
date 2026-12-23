@@ -153,8 +153,10 @@ for (const { file, theme } of await variants()) {
     if (t.launcher.layout === 'list') {
       assert.equal(launch.grid.COLUMN_COUNT, '0');
     } else {
-      assert.equal(launch.grid.COLUMN_COUNT, String(t.launcher.layout === 'grid' ? 4 : t.launcher.columns));
-      assert.equal(launch.grid.ROW_COUNT, t.launcher.layout === 'grid' ? '2' : '1');
+      const shape = { grid: [4, 2], row: [t.launcher.columns, 1], rail: [1, 4] }[t.launcher.layout];
+      assert.equal(launch.grid.COLUMN_COUNT, String(shape[0]));
+      assert.equal(launch.grid.ROW_COUNT, String(shape[1]));
+      assert.equal(launch.grid.CURRENT_ITEM_LABEL_ALIGNMENT, t.launcher.layout === 'rail' ? '7' : '5');
       assert.equal(launch.grid.CELL_FOCUS_BACKGROUND, up(t.colors.focus));
       assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR, up(t.colors.icon));
       assert.equal(launch.grid.CELL_FOCUS_IMAGE_RECOLOUR, up(t.colors.iconFocus));
