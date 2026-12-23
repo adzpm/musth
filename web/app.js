@@ -4,6 +4,7 @@ import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { drawScreen, fontMetrics, itemCount } from './render.js';
+import { layout } from './scheme.js';
 
 const TOKEN = document.querySelector('meta[name="musth-token"]').content;
 const $ = (id) => document.getElementById(id);
@@ -161,6 +162,30 @@ function makeRow(spec, prefix = 'c-') {
       picker.value = read();
       if (document.activeElement !== hexIn) hexIn.value = read();
     };
+  } else if (kind === 'auto') {
+    // A number that may be left to the builder (null): shows the value in
+    // use and an Auto button to hand it back.
+    const [min, max, step, autoOf] = opts;
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.id = id;
+    Object.assign(r, { min, max, step });
+    const out = document.createElement('output');
+    const auto = document.createElement('button');
+    auto.type = 'button';
+    auto.className = 'link';
+    auto.addEventListener('click', () => write(null));
+    r.addEventListener('input', () => write(Number(r.value)));
+    box.append(r, out, auto);
+    sync = () => {
+      const v = read();
+      const shown = v === null ? autoOf(theme, layout(theme)) : v;
+      r.value = shown;
+      out.textContent = shown;
+      auto.disabled = v === null;
+      auto.textContent = v === null ? 'auto' : 'Auto';
+      row.classList.toggle('unlinked', v !== null);
+    };
   } else if (kind === 'range') {
     const [min, max, step] = opts;
     const r = document.createElement('input');
@@ -314,28 +339,92 @@ function syncControls() {
 // What a click on each part of the preview edits. Paths point at the same
 // controls as the left panel, so both stay in sync.
 const EDITORS = {
-  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope']],
-  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height']],
-  clock: ['Clock', ['header.clock', 'font.header', 'font.id']],
-  battery: ['Battery', ['header.battery'], 'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them.'],
-  footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height']],
-  hint: ['Button hints', ['footer.hints', 'font.footer']],
-  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'font.id']],
-  focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames']],
-  icon: ['List icons', ['list.glyphs', 'icons.stroke']],
-  counter: ['Counter', ['font.list', 'list.counterHide'], 'The badge uses the list font.'],
-  boxart: ['Box art area', ['boxart.listWidth'], 'The picture itself comes from the console\'s catalogue; the theme only sets where the list ends.'],
-  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel']],
-  cellFocus: ['Focused cell', ['list.mark', 'list.markWidth', 'launcher.cellRadius']],
-  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke']],
-  nameLabel: ['Name label', ['launcher.labels', 'font.panel']],
+  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope'],
+    'A background has no size, radius or padding of its own.'],
+  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height', 'geo.titlePadLeft', 'geo.titlePadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
+  clock: ['Clock', ['header.clock', 'font.header', 'font.id', 'geo.clockPadLeft', 'geo.clockPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom']],
+  battery: ['Battery', ['header.battery', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header.'],
+  footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height'],
+    'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
+  hint: ['Button hints', ['footer.hints', 'font.footer', 'geo.hintSpacing', 'geo.hintIconSize', 'geo.footerTextPadTop', 'geo.footerTextPadBottom'],
+    'The first hint starts 12 px from the edge; that is fixed in 2606.0.'],
+  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'geo.listTop', 'geo.listTextPadRight', 'geo.itemMarkWidth', 'font.id'],
+    'Corner radius is one key for focused and other rows (LIST_DEFAULT_RADIUS). Row height comes from items per screen; rows are 2 px apart, fixed.'],
+  focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames'],
+    'Corner radius is shared with the other rows (LIST_DEFAULT_RADIUS). The mark width moves the text right by the same amount.'],
+  icon: ['List icons', ['list.glyphs', 'icons.stroke', 'geo.listIconSize', 'list.padLeft', 'geo.glyphGap'],
+    'Left padding also sets where text starts when icons are off (LIST_DEFAULT_GLYPH_PAD_LEFT).'],
+  counter: ['Counter', ['font.list', 'list.counterHide', 'geo.counterRadius', 'geo.counterPad', 'geo.counterBorder', 'geo.counterAlign', 'geo.counterSide', 'geo.counterTop'],
+    'The badge uses the list font and is as big as its text plus padding and border.'],
+  boxart: ['Box art area', ['boxart.listWidth', 'geo.boxartRadius'], 'The picture itself, its size and where it sits are console settings; the theme sets where the list ends and the corner radius.'],
+  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'geo.cellSize', 'geo.cellGap', 'geo.gridOffsetX', 'geo.gridOffsetY', 'geo.cellBorder', 'geo.cellTextPadBottom', 'geo.cellTextPadSide', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel'],
+    'Radius, size and frame width are shared by focused and other cells (CELL_RADIUS, CELL_WIDTH/HEIGHT, CELL_BORDER_WIDTH).'],
+  cellFocus: ['Focused cell', ['launcher.cellRadius', 'geo.cellSize', 'geo.cellBorder'],
+    'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
+  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke', 'geo.cellIconTop']],
+  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelOffsetX', 'geo.labelOffsetY', 'geo.labelRadius', 'geo.labelBorder', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom']],
 };
 
 function specsFor(path) {
   const out = [];
   for (const [, items] of GROUPS) for (const spec of items) if (spec[0] === path) out.push(spec);
+  for (const spec of GEO_SPECS) if (spec[0] === path) out.push(spec);
   return out;
 }
+
+// Sizes, paddings and positions, shown only in the quick editors. Each maps
+// to a 2606.0 key the frontend applies; "shared" notes name keys that drive
+// more than one part.
+const DOUBLED = 'The frontend doubles this value and centres the text, so it moves by top minus bottom.';
+const grid = (t) => t.launcher.layout !== 'list';
+const below = (t) => grid(t) && t.launcher.labels === 'below';
+const GEO_SPECS = [
+  ['geo.counterRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.counter.radius]],
+  ['geo.counterPad', 'range', 'Padding', [0, 24, 1], null, 'One value for all four sides (COUNTER_PADDING_AROUND).'],
+  ['geo.counterBorder', 'range', 'Border width', [0, 8, 1]],
+  ['geo.counterAlign', 'seg', 'Position', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
+  ['geo.counterSide', 'range', 'From the side', [0, 200, 1], (t) => t.geo.counterAlign !== 'center'],
+  ['geo.counterTop', 'auto', 'From the top', [0, 440, 1, (t, L) => L.counter.top]],
+  ['geo.titlePadLeft', 'range', 'Title padding left', [0, 300, 1], null, 'The title shows only when the console\'s Interface Options ask for it.'],
+  ['geo.titlePadRight', 'range', 'Title padding right', [0, 300, 1]],
+  ['geo.headerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'Shared by the clock, title and battery text. ' + DOUBLED],
+  ['geo.headerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
+  ['geo.clockPadLeft', 'range', 'Padding left', [0, 200, 1]],
+  ['geo.clockPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.statusPadLeft', 'range', 'Padding left', [0, 200, 1], null, 'Space between the screen edge and the status icons.'],
+  ['geo.statusPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.footerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'For the button hint text. ' + DOUBLED],
+  ['geo.footerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
+  ['geo.hintSpacing', 'range', 'Spacing', [0, 40, 1], null, 'Around each button icon and text (navigation SPACING).'],
+  ['geo.hintIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
+  ['geo.listTop', 'range', 'Top offset', [-40, 120, 1], null, 'Moves the whole list down from under the header (CONTENT_PADDING_TOP).'],
+  ['geo.listTextPadRight', 'range', 'Text padding right', [0, 120, 1], null, 'Where long names stop or start scrolling.'],
+  ['geo.itemMarkWidth', 'auto', 'Mark width', [0, 10, 1, (t, L) => L.list.markItem], null, 'For rows without focus; it also moves their text right by the same amount.'],
+  ['geo.listIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
+  ['geo.glyphGap', 'range', 'Gap to text', [0, 40, 1]],
+  ['geo.boxartRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.boxart.radius], null,
+    'The theme\'s box art padding is ignored whenever the console sets a box art alignment, so it is not offered.'],
+  ['geo.cellSize', 'auto', 'Cell size', [32, 300, 2, (t, L) => (L.grid ? L.grid.cell : 0)], grid, 'Shared by all cells, focused or not (CELL_WIDTH and CELL_HEIGHT).'],
+  ['geo.cellGap', 'auto', 'Gap between cells', [0, 60, 1, (t, L) => (L.grid ? L.grid.gap : 0)], grid],
+  ['geo.gridOffsetX', 'range', 'Move across', [-320, 320, 1], grid],
+  ['geo.gridOffsetY', 'range', 'Move down', [-240, 240, 1], grid],
+  ['geo.cellBorder', 'auto', 'Frame width', [0, 10, 1, (t, L) => (L.grid ? L.grid.border : 0)], grid, 'Shared by focused and other cells (CELL_BORDER_WIDTH).'],
+  ['geo.cellIconTop', 'auto', 'Icon from top', [0, 200, 1, (t, L) => (L.grid ? L.grid.imagePadTop : 0)], below],
+  ['geo.cellTextPadBottom', 'range', 'Label from bottom', [0, 60, 1], below],
+  ['geo.cellTextPadSide', 'range', 'Label side padding', [0, 40, 1], below],
+  ['geo.labelWidth', 'auto', 'Width', [40, 640, 2, (t, L) => (L.grid && L.grid.label ? L.grid.label.w : 0)]],
+  ['geo.labelHeight', 'auto', 'Height', [16, 200, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.h : 0)]],
+  ['geo.labelOffsetX', 'range', 'Move across', [-320, 320, 1]],
+  ['geo.labelOffsetY', 'range', 'Move down', [-240, 240, 1]],
+  ['geo.labelRadius', 'auto', 'Corner radius', [0, 100, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.radius : 0)]],
+  ['geo.labelBorder', 'range', 'Border width', [0, 8, 1]],
+  ['geo.labelPadLeft', 'auto', 'Padding left', [0, 200, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.padLeft : 0)]],
+  ['geo.labelPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.labelPadTop', 'range', 'Padding top', [0, 60, 1]],
+  ['geo.labelPadBottom', 'range', 'Padding bottom', [0, 60, 1]],
+];
 
 let quickBindings = [];
 let quickRegion = null;
@@ -414,22 +503,86 @@ function openQuick(region, ev) {
   $('quick-title').textContent = title;
   quickRegion = region;
   const q = $('quick');
+  const wasOpen = !q.hidden;
   q.hidden = false;
-  // Next to the click, kept inside the stage.
-  const box = $('preview').getBoundingClientRect();
-  const px = ev.clientX - box.left;
-  const py = ev.clientY - box.top;
-  const w = q.offsetWidth;
-  const h = q.offsetHeight;
-  const left = px + 16 + w <= window.innerWidth - box.left - 8 ? px + 16 : Math.max(-box.left + 8, px - 16 - w);
-  q.style.left = `${Math.round(left)}px`;
-  q.style.top = `${Math.round(Math.max(0, Math.min(py - 20, Math.max(0, window.innerHeight - box.top - h - 8))))}px`;
+  // A panel the user has dragged stays where it was put; otherwise it opens
+  // beside the part (right, left, below or above), not on top of it.
+  if (!(wasOpen && quickMoved)) {
+    quickMoved = false;
+    placeBeside(q, region, ev);
+  } else keepInViewport(q);
   syncControls();
   drawHover();
 }
 
+let quickMoved = false;
+
+function keepInViewport(q) {
+  const w = q.offsetWidth;
+  const h = q.offsetHeight;
+  const left = Math.min(Math.max(4, parseFloat(q.style.left) || 0), Math.max(4, window.innerWidth - w - 4));
+  const top = Math.min(Math.max(4, parseFloat(q.style.top) || 0), Math.max(4, window.innerHeight - h - 4));
+  q.style.left = `${Math.round(left)}px`;
+  q.style.top = `${Math.round(top)}px`;
+}
+
+function placeBeside(q, region, ev) {
+  const c = $('preview').getBoundingClientRect();
+  const sx = c.width / SCREEN.w;
+  const sy = c.height / SCREEN.h;
+  const r = { left: c.left + region.x * sx, top: c.top + region.y * sy, right: c.left + (region.x + region.w) * sx, bottom: c.top + (region.y + region.h) * sy };
+  const w = q.offsetWidth;
+  const h = q.offsetHeight;
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const gap = 12;
+  const nearY = Math.min(Math.max(4, ev.clientY - 20), H - h - 4);
+  const nearX = Math.min(Math.max(4, ev.clientX - w / 2), W - w - 4);
+  let left;
+  let top;
+  if (r.right + gap + w <= W - 4) [left, top] = [r.right + gap, nearY];
+  else if (r.left - gap - w >= 4) [left, top] = [r.left - gap - w, nearY];
+  else if (r.bottom + gap + h <= H - 4) [left, top] = [nearX, r.bottom + gap];
+  else if (r.top - gap - h >= 4) [left, top] = [nearX, r.top - gap - h];
+  else [left, top] = [W - w - 4, nearY]; // no room beside a part this big
+  q.style.left = `${Math.round(left)}px`;
+  q.style.top = `${Math.round(top)}px`;
+  keepInViewport(q);
+}
+
+// Drag the quick editor by its title bar; controls inside never start a drag.
+function wireQuickDrag() {
+  const q = $('quick');
+  const head = q.querySelector('.quick-head');
+  let start = null;
+  head.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0 || ev.target.closest('button')) return;
+    ev.preventDefault();
+    start = { x: ev.clientX, y: ev.clientY, left: parseFloat(q.style.left) || 0, top: parseFloat(q.style.top) || 0 };
+    head.setPointerCapture(ev.pointerId);
+  });
+  head.addEventListener('pointermove', (ev) => {
+    if (!start) return;
+    q.style.left = `${start.left + ev.clientX - start.x}px`;
+    q.style.top = `${start.top + ev.clientY - start.y}px`;
+    keepInViewport(q);
+    quickMoved = true;
+  });
+  const end = (ev) => {
+    if (!start) return;
+    start = null;
+    if (head.hasPointerCapture(ev.pointerId)) head.releasePointerCapture(ev.pointerId);
+  };
+  head.addEventListener('pointerup', end);
+  head.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => {
+    if (!q.hidden) keepInViewport(q);
+  });
+}
+
 function closeQuick() {
   if ($('quick').hidden) return;
+  quickMoved = false;
   $('quick').hidden = true;
   $('quick-body').replaceChildren();
   quickBindings = [];
@@ -1237,6 +1390,7 @@ function wire() {
 buildControls();
 wire();
 wireQuick();
+wireQuickDrag();
 motionLoop();
 changed();
 loadVariants()

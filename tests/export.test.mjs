@@ -356,6 +356,8 @@ const SLOT_KEYS = {
   'counter.text': ['default', 'counter', 'COUNTER_TEXT'],
   'counter.fill': ['default', 'counter', 'COUNTER_BACKGROUND'],
   'counter.fillAlpha': ['default', 'counter', 'COUNTER_BACKGROUND_ALPHA'],
+  'counter.border': ['default', 'counter', 'COUNTER_BORDER_COLOUR'],
+  'counter.borderAlpha': ['default', 'counter', 'COUNTER_BORDER_ALPHA'],
   'boxart.tint': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR'],
   'boxart.tintAlpha': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR_ALPHA'],
   'cell.fill': ['muxlaunch', 'grid', 'CELL_DEFAULT_BACKGROUND'],
@@ -374,6 +376,8 @@ const SLOT_KEYS = {
   'label.fill': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND'],
   'label.fillEnd': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR'],
   'label.fillAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_ALPHA'],
+  'label.border': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER'],
+  'label.borderAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER_ALPHA'],
 };
 for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
   SLOT_KEYS[`hint.${b}.glyph`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_GLYPH`];
@@ -429,4 +433,69 @@ test('exported archive carries the overrides in musth.json and the scheme', asyn
   const files = unzip(await exportTheme({ launcher: { layout: 'grid' }, overrides: { 'cellFocus.mark': '#3fa7d6' } }));
   assert.equal(JSON.parse(files.get('musth.json').toString()).overrides['cellFocus.mark'], '#3fa7d6');
   assert.equal(parseIni(files.get('640x480/scheme/muxlaunch.ini').toString()).grid.CELL_FOCUS_BORDER, '3FA7D6');
+});
+
+test('geometry values reach their 2606.0 keys', () => {
+  const geo = {
+    counterRadius: 16, counterPad: 10, counterBorder: 2, counterAlign: 'left', counterSide: 30, counterTop: 60,
+    clockPadLeft: 20, clockPadRight: 22, statusPadLeft: 5, statusPadRight: 7, titlePadLeft: 40, titlePadRight: 41,
+    headerTextPadTop: 3, headerTextPadBottom: 1, footerTextPadTop: 2, footerTextPadBottom: 4,
+    hintSpacing: 9, hintIconSize: 28, listTop: 24, listTextPadRight: 30, glyphGap: 14, listIconSize: 26, itemMarkWidth: 1,
+    boxartRadius: 20, cellSize: 120, cellGap: 20, cellBorder: 5, gridOffsetX: 10, gridOffsetY: -6,
+    cellTextPadBottom: 11, cellTextPadSide: 7,
+    labelWidth: 300, labelHeight: 50, labelOffsetX: 12, labelOffsetY: -4, labelRadius: 9, labelBorder: 3,
+    labelPadLeft: 15, labelPadRight: 16, labelPadTop: 2, labelPadBottom: 3,
+  };
+  const t = normalize({ launcher: { layout: 'grid', labels: 'current' }, list: { mark: 'left', markWidth: 4 }, geo });
+  const files = schemeFiles(t);
+  const d = parseIni(files['640x480/scheme/default.ini']);
+  const g = parseIni(files['640x480/scheme/muxlaunch.ini']).grid;
+  const expect = [
+    [d.counter, { COUNTER_RADIUS: 16, COUNTER_PADDING_AROUND: 10, COUNTER_BORDER_WIDTH: 2, COUNTER_ALIGNMENT: 0, COUNTER_PADDING_SIDE: 30, COUNTER_PADDING_TOP: 60 }],
+    [d.date, { PADDING_LEFT: 20, PADDING_RIGHT: 22 }],
+    [d.status, { PADDING_LEFT: 5, PADDING_RIGHT: 7 }],
+    [d.header, { PADDING_LEFT: 40, PADDING_RIGHT: 41 }],
+    [d.font, { FONT_HEADER_PAD_TOP: 3, FONT_HEADER_PAD_BOTTOM: 1, FONT_FOOTER_PAD_TOP: 2, FONT_FOOTER_PAD_BOTTOM: 4, FONT_LIST_PAD_RIGHT: 30 }],
+    [d.navigation, { SPACING: 9 }],
+    [d.glyph, { FOOTER: 28, LIST: 26 }],
+    [d.misc, { CONTENT_PADDING_TOP: 24 }],
+    [d.list, { LIST_DEFAULT_GLYPH_PAD_RIGHT: 14, LIST_DEFAULT_BORDER_WIDTH: 1, LIST_FOCUS_BORDER_WIDTH: 4 }],
+    [d.image_list, { IMAGE_LIST_RADIUS: 20 }],
+    [g, { CELL_WIDTH: 120, CELL_HEIGHT: 120, COLUMN_WIDTH: 140, ROW_HEIGHT: 140, CELL_BORDER_WIDTH: 5, CELL_TEXT_PADDING_BOTTOM: 11, CELL_TEXT_PADDING_SIDE: 7 }],
+    [g, { CURRENT_ITEM_LABEL_WIDTH: 300, CURRENT_ITEM_LABEL_HEIGHT: 50, CURRENT_ITEM_LABEL_RADIUS: 9, CURRENT_ITEM_LABEL_BORDER_WIDTH: 3 }],
+    [g, { CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT: 15, CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT: 16, CURRENT_ITEM_LABEL_TEXT_PADDING_TOP: 2, CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM: 3 }],
+  ];
+  for (const [sec, want] of expect) for (const [k, v] of Object.entries(want)) assert.equal(sec[k], String(v), k);
+  // Offsets move the auto layout: the 4 columns of 140 px are centred, then moved.
+  assert.equal(g.LOCATION_X, String(Math.floor((640 - 4 * 140) / 2) + 10));
+  const auto = parseIni(schemeFiles({ launcher: { layout: 'grid', labels: 'current' } })['640x480/scheme/muxlaunch.ini']).grid;
+  assert.equal(Number(g.CURRENT_ITEM_LABEL_OFFSET_Y), Number(auto.CURRENT_ITEM_LABEL_OFFSET_Y) - 4);
+  assert.equal(Number(g.CURRENT_ITEM_LABEL_OFFSET_X), Number(auto.CURRENT_ITEM_LABEL_OFFSET_X) + 12);
+});
+
+test('geometry left on auto keeps the layout, and old files load', async () => {
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const old = JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8'));
+    delete old.geo;
+    const t = normalize(old);
+    assert.equal(t.geo.counterRadius, null);
+    assert.equal(t.geo.cellSize, null);
+  }
+  const t = normalize({ geo: { counterRadius: null, cellSize: '', counterPad: 999, counterAlign: 'middle', labelOffsetX: -9999 } });
+  assert.equal(t.geo.counterRadius, null);
+  assert.equal(t.geo.cellSize, null);
+  assert.equal(t.geo.counterPad, 24);
+  assert.equal(t.geo.counterAlign, 'right');
+  assert.equal(t.geo.labelOffsetX, -320);
+  // Auto counter values are the ones the builder used before.
+  const d = parseIni(schemeFiles({ list: { radius: 6 }, header: { height: 40 } })['640x480/scheme/default.ini']);
+  assert.equal(d.counter.COUNTER_RADIUS, '6');
+  assert.equal(d.counter.COUNTER_PADDING_TOP, '40');
+});
+
+test('exported archive carries the geometry in musth.json', async () => {
+  const files = unzip(await exportTheme({ geo: { counterRadius: 12, listTop: 8 } }));
+  const saved = JSON.parse(files.get('musth.json').toString());
+  assert.equal(saved.geo.counterRadius, 12);
+  assert.equal(saved.geo.listTop, 8);
 });

@@ -40,7 +40,34 @@ export const DEFAULT_THEME = {
   boxart: { listWidth: 380 },
   // Per-part colours that no longer follow the palette: { slot id: value }.
   overrides: {},
+  // Per-part sizes, paddings and positions. null means "worked out by the
+  // builder" (the layout it would use anyway).
+  geo: {
+    counterRadius: null, counterPad: 4, counterAlign: 'right', counterSide: 16, counterTop: null, counterBorder: 0,
+    clockPadLeft: 12, clockPadRight: 12, statusPadLeft: 12, statusPadRight: 12, titlePadLeft: 12, titlePadRight: 12, headerTextPadTop: 0, headerTextPadBottom: 0,
+    hintSpacing: 6, hintIconSize: 0, footerTextPadTop: 0, footerTextPadBottom: 0,
+    listTop: 0, listTextPadRight: 8, glyphGap: 10, listIconSize: 0, itemMarkWidth: null,
+    boxartRadius: null,
+    cellSize: null, cellGap: null, cellBorder: null, gridOffsetX: 0, gridOffsetY: 0, cellIconTop: null, cellTextPadBottom: 8, cellTextPadSide: 4,
+    labelWidth: null, labelHeight: null, labelOffsetX: 0, labelOffsetY: 0, labelRadius: null, labelBorder: 0,
+    labelPadLeft: null, labelPadRight: 0, labelPadTop: 0, labelPadBottom: 0,
+  },
 };
+
+// Ranges of the geometry values; the ones listed in GEO_AUTO may also be null.
+const GEO_RANGES = {
+  counterRadius: [0, 40], counterPad: [0, 24], counterSide: [0, 200], counterTop: [0, 440], counterBorder: [0, 8],
+  clockPadLeft: [0, 200], clockPadRight: [0, 200], statusPadLeft: [0, 200], statusPadRight: [0, 200], titlePadLeft: [0, 300], titlePadRight: [0, 300],
+  headerTextPadTop: [0, 20], headerTextPadBottom: [0, 20],
+  hintSpacing: [0, 40], hintIconSize: [0, 64], footerTextPadTop: [0, 20], footerTextPadBottom: [0, 20],
+  listTop: [-40, 120], listTextPadRight: [0, 120], glyphGap: [0, 40], listIconSize: [0, 64], itemMarkWidth: [0, 10],
+  boxartRadius: [0, 60],
+  cellSize: [32, 300], cellGap: [0, 60], cellBorder: [0, 10], gridOffsetX: [-320, 320], gridOffsetY: [-240, 240], cellIconTop: [0, 200],
+  cellTextPadBottom: [0, 60], cellTextPadSide: [0, 40],
+  labelWidth: [40, 640], labelHeight: [16, 200], labelOffsetX: [-320, 320], labelOffsetY: [-240, 240], labelRadius: [0, 100],
+  labelBorder: [0, 8], labelPadLeft: [0, 200], labelPadRight: [0, 200], labelPadTop: [0, 60], labelPadBottom: [0, 60],
+};
+const GEO_AUTO = new Set(['counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft']);
 
 const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
@@ -114,6 +141,8 @@ export const SLOTS = {
   'counter.text': { part: 'counter', label: 'Text', link: 'Text', from: (t) => t.colors.text },
   'counter.fill': { part: 'counter', label: 'Fill', link: 'Background, tinted', from: (t) => mix(t.colors.background, t.colors.text, 0.1) },
   'counter.fillAlpha': { part: 'counter', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'counter.border': { part: 'counter', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'counter.borderAlpha': { part: 'counter', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
   'boxart.tint': { part: 'boxart', label: 'Tint', link: 'Text', from: (t) => t.colors.text },
   'boxart.tintAlpha': { part: 'boxart', label: 'Tint strength', link: 'none', alpha: true, from: () => 0 },
   'cell.fill': { part: 'cell', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
@@ -131,6 +160,8 @@ export const SLOTS = {
   'label.text': { part: 'nameLabel', label: 'Text', link: 'Text', from: (t) => t.colors.text },
   'label.fill': { part: 'nameLabel', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
   'label.fillEnd': { part: 'nameLabel', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'label.fill') },
+  'label.border': { part: 'nameLabel', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'label.borderAlpha': { part: 'nameLabel', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
   'label.fillAlpha': { part: 'nameLabel', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.launcher.cellAlpha },
 };
 for (const b of HINT_BUTTONS) {
@@ -197,6 +228,14 @@ export function normalize(input) {
       else if (key === 'image') def[key] = typeof v === 'string' ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
       else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
+      else if (group === 'geo') {
+        if (key === 'counterAlign') def[key] = ['left', 'center', 'right'].includes(v) ? v : def[key];
+        else if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
+        else if (Number.isFinite(Number(v)) && v !== null && v !== '') {
+          const [lo, hi] = GEO_RANGES[key];
+          def[key] = Math.min(hi, Math.max(lo, Math.round(Number(v))));
+        }
+      }
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
@@ -273,8 +312,9 @@ export function layout(t) {
   const count = t.list.items;
   const panel = Math.floor(contentHeight / count);
   const itemH = panel - 2;
-  const glyphSize = t.list.glyphs ? Math.floor((itemH * 3) / 4) : 0;
-  const glyphGap = 10;
+  const G = t.geo;
+  const glyphSize = t.list.glyphs ? (G.listIconSize > 0 ? G.listIconSize : Math.floor((itemH * 3) / 4)) : 0;
+  const glyphGap = G.glyphGap;
   const textX = t.list.glyphs ? t.list.padLeft + glyphSize + glyphGap : t.list.padLeft;
   const margin = t.list.margin;
 
@@ -282,7 +322,7 @@ export function layout(t) {
     W, H,
     header: { h: hh, iconPx: Math.floor((hh * 3) / 4) },
     footer: { h: fh, iconPx: Math.floor((fh * 3) / 4) },
-    content: { y: hh + 2, height: contentHeight, count, panel, itemH, rowGap: 2 },
+    content: { y: hh + 2 + G.listTop, height: contentHeight, count, panel, itemH, rowGap: 2 },
     list: {
       x: margin,
       width: W - 2 * margin,
@@ -291,7 +331,26 @@ export function layout(t) {
       glyphGap,
       textX,
       radius: Math.min(t.list.radius, Math.floor(itemH / 2)),
+      textPadRight: G.listTextPadRight,
+      markFocus: t.list.mark === 'none' ? 0 : t.list.markWidth,
+      markItem: t.list.mark === 'none' ? 0 : G.itemMarkWidth ?? t.list.markWidth,
     },
+    hint: {
+      iconPx: G.hintIconSize > 0 ? G.hintIconSize : Math.floor((itemH * 3) / 4),
+      spacing: G.hintSpacing,
+      // FONT_FOOTER_PAD_* are doubled and centred: the text moves by top - bottom.
+      textShift: G.footerTextPadTop - G.footerTextPadBottom,
+    },
+    headerText: { shift: G.headerTextPadTop - G.headerTextPadBottom, clockLeft: G.clockPadLeft, clockRight: G.clockPadRight, statusLeft: G.statusPadLeft, statusRight: G.statusPadRight },
+    counter: {
+      radius: G.counterRadius ?? Math.min(t.list.radius, 10),
+      pad: G.counterPad,
+      align: G.counterAlign,
+      side: G.counterSide,
+      top: G.counterTop ?? hh,
+      border: G.counterBorder,
+    },
+    boxart: { radius: G.boxartRadius ?? Math.min(t.list.radius, 12) },
     plore: { width: t.boxart.listWidth - margin },
     grid: null,
   };
@@ -383,7 +442,52 @@ export function layout(t) {
         : null,
     };
   }
+  if (L.grid) adjustGrid(t, L);
   return L;
+}
+
+// The quick editor's grid and name-label values, applied on top of the
+// layout worked out above.
+function adjustGrid(t, L) {
+  const G = t.geo;
+  const g = L.grid;
+  const { w: W, h: H } = SCREEN;
+  if (G.cellSize !== null || G.cellGap !== null) {
+    const top = t.header.height + 8;
+    const availH = H - t.footer.height - 8 - top - (g.label && g.label.align === 5 ? g.label.h + 10 : 0);
+    g.cell = G.cellSize ?? g.cell;
+    g.gap = G.cellGap ?? g.gap;
+    g.colW = g.cell + g.gap;
+    g.rowH = g.cell + g.gap;
+    if (t.launcher.layout !== 'rail') g.x = Math.floor((W - g.cols * g.colW) / 2);
+    g.y = top + Math.floor((availH - g.rows * g.rowH) / 2);
+    g.iconPx = Math.min(t.launcher.iconSize, Math.floor(g.cell * 0.9));
+    g.radius = Math.min(t.launcher.cellRadius, Math.floor(g.cell / 2));
+    if (g.label && g.label.align === 5) g.label.w = g.cols * g.colW - g.gap;
+    if (g.label && g.label.align === 7) {
+      g.label.offsetX = g.x + g.colW + 20;
+      g.label.w = W - g.label.offsetX - 24;
+    }
+  }
+  g.x += G.gridOffsetX;
+  g.y += G.gridOffsetY;
+  if (G.cellIconTop !== null) g.imagePadTop = G.cellIconTop;
+  g.textPadBottom = G.cellTextPadBottom;
+  g.textPadSide = G.cellTextPadSide;
+  g.border = G.cellBorder ?? (t.list.mark === 'none' ? 0 : t.list.markWidth);
+  const lab = g.label;
+  if (lab) {
+    lab.w = G.labelWidth ?? lab.w;
+    lab.h = G.labelHeight ?? lab.h;
+    lab.offsetX += G.labelOffsetX;
+    lab.offsetY += G.labelOffsetY;
+    lab.radius = G.labelRadius ?? Math.min(t.launcher.cellRadius, Math.floor(lab.h / 2));
+    lab.padLeft = G.labelPadLeft ?? lab.padLeft;
+    lab.padRight = G.labelPadRight;
+    lab.padTop = G.labelPadTop;
+    lab.padBottom = G.labelPadBottom;
+    lab.border = G.labelBorder;
+  }
 }
 
 // ---------------------------------------------------------------- scheme
@@ -417,7 +521,7 @@ function navPairs(t) {
   const hidden = t.footer.hints === 'hidden';
   const pairs = [
     ['ALIGNMENT', NAV_ALIGN[t.footer.hints]],
-    ['SPACING', 6],
+    ['SPACING', t.geo.hintSpacing],
   ];
   for (const b of ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU']) {
     pairs.push(
@@ -462,21 +566,21 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['FONT_HEADER_SIZE', t.font.header],
     ['FONT_FOOTER_SIZE', t.font.footer],
     ['FONT_PANEL_SIZE', t.font.panel],
-    ['FONT_HEADER_PAD_TOP', 0], ['FONT_HEADER_PAD_BOTTOM', 0],
+    ['FONT_HEADER_PAD_TOP', t.geo.headerTextPadTop], ['FONT_HEADER_PAD_BOTTOM', t.geo.headerTextPadBottom],
     ['FONT_HEADER_ICON_PAD_TOP', 0], ['FONT_HEADER_ICON_PAD_BOTTOM', 0],
-    ['FONT_FOOTER_PAD_TOP', 0], ['FONT_FOOTER_PAD_BOTTOM', 0],
+    ['FONT_FOOTER_PAD_TOP', t.geo.footerTextPadTop], ['FONT_FOOTER_PAD_BOTTOM', t.geo.footerTextPadBottom],
     ['FONT_FOOTER_ICON_PAD_TOP', 0], ['FONT_FOOTER_ICON_PAD_BOTTOM', 0],
     ['FONT_MESSAGE_PAD_TOP', 8], ['FONT_MESSAGE_PAD_BOTTOM', 8],
     ['FONT_MESSAGE_ICON_PAD_TOP', 0], ['FONT_MESSAGE_ICON_PAD_BOTTOM', 0],
     ['FONT_LIST_PAD_TOP', 0], ['FONT_LIST_PAD_BOTTOM', 0],
     ['FONT_LIST_PAD_LEFT', L.list.textX],
-    ['FONT_LIST_PAD_RIGHT', 8],
+    ['FONT_LIST_PAD_RIGHT', L.list.textPadRight],
     ['FONT_LIST_ICON_PAD_TOP', 0], ['FONT_LIST_ICON_PAD_BOTTOM', 0],
   ]));
   s.push(section('status', [
     ['ALIGN', t.header.clock === 'right' ? 0 : 1],
-    ['PADDING_LEFT', 12],
-    ['PADDING_RIGHT', 12],
+    ['PADDING_LEFT', t.geo.statusPadLeft],
+    ['PADDING_RIGHT', t.geo.statusPadRight],
   ]));
   s.push(section('battery', [
     ['BATTERY_NORMAL', ini(col(t, 'battery.normal'))],
@@ -498,8 +602,8 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['DATETIME_TEXT', ini(col(t, 'clock.text'))],
     ['DATETIME_ALPHA', clockHidden ? 0 : 255],
     ['DATETIME_ALIGN', TEXT_ALIGN[t.header.clock]],
-    ['PADDING_LEFT', 12],
-    ['PADDING_RIGHT', 12],
+    ['PADDING_LEFT', t.geo.clockPadLeft],
+    ['PADDING_RIGHT', t.geo.clockPadRight],
   ]));
   s.push(section('footer', [
     ['FOOTER_HEIGHT', t.footer.height],
@@ -515,8 +619,8 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['HEADER_TEXT', ini(col(t, 'header.title'))],
     ['HEADER_TEXT_ALPHA', 255],
     ['HEADER_TEXT_ALIGN', 2],
-    ['PADDING_LEFT', 12],
-    ['PADDING_RIGHT', 12],
+    ['PADDING_LEFT', t.geo.titlePadLeft],
+    ['PADDING_RIGHT', t.geo.titlePadRight],
   ]));
   s.push(section('help', [
     ['HELP_BACKGROUND', ini(c.surface)], ['HELP_BACKGROUND_ALPHA', 255],
@@ -548,7 +652,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['LIST_DEFAULT_BACKGROUND', ini(col(t, 'item.fill'))],
     ['LIST_DEFAULT_BACKGROUND_ALPHA', t.list.panelAlpha],
     ['LIST_DEFAULT_GRADIENT_START', 255], ['LIST_DEFAULT_GRADIENT_STOP', 255], ['LIST_DEFAULT_GRADIENT_DIRECTION', 0],
-    ['LIST_DEFAULT_BORDER_WIDTH', markW],
+    ['LIST_DEFAULT_BORDER_WIDTH', L.list.markItem],
     ['LIST_DEFAULT_BORDER_SIDE', SIDE[mark]],
     ['LIST_DEFAULT_INDICATOR', ini(col(t, 'item.mark'))],
     ['LIST_DEFAULT_INDICATOR_ALPHA', col(t, 'item.markAlpha')],
@@ -569,7 +673,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['LIST_FOCUS_BACKGROUND', ini(col(t, 'focusItem.fill'))],
     ['LIST_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
     ['LIST_FOCUS_GRADIENT_START', 255], ['LIST_FOCUS_GRADIENT_STOP', 255], ['LIST_FOCUS_GRADIENT_DIRECTION', 0],
-    ['LIST_FOCUS_BORDER_WIDTH', markW],
+    ['LIST_FOCUS_BORDER_WIDTH', L.list.markFocus],
     ['LIST_FOCUS_BORDER_SIDE', SIDE[mark]],
     ['LIST_FOCUS_INDICATOR', ini(col(t, 'focusItem.mark'))],
     ['LIST_FOCUS_INDICATOR_ALPHA', mark === 'none' ? 0 : 255],
@@ -582,7 +686,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['LIST_FOCUS_SHADOW_X_OFFSET', 0], ['LIST_FOCUS_SHADOW_Y_OFFSET', 0],
   ]));
   s.push(section('image_list', [
-    ['IMAGE_LIST_ALPHA', 255], ['IMAGE_LIST_RADIUS', Math.min(t.list.radius, 12)],
+    ['IMAGE_LIST_ALPHA', 255], ['IMAGE_LIST_RADIUS', L.boxart.radius],
     ['IMAGE_LIST_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_LIST_RECOLOUR_ALPHA', col(t, 'boxart.tintAlpha')],
     ['IMAGE_LIST_PAD_TOP', 0], ['IMAGE_LIST_PAD_BOTTOM', 0], ['IMAGE_LIST_PAD_LEFT', 0], ['IMAGE_LIST_PAD_RIGHT', 0],
     ['IMAGE_PREVIEW_ALPHA', 255], ['IMAGE_PREVIEW_RADIUS', Math.min(t.list.radius, 12)],
@@ -637,10 +741,12 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['ROLL_BORDER_COLOUR', ini(c.line)], ['ROLL_BORDER_ALPHA', 255], ['ROLL_BORDER_RADIUS', Math.min(t.list.radius, 12)],
   ]));
   s.push(section('counter', [
-    ['COUNTER_ALIGNMENT', 2], ['COUNTER_PADDING_AROUND', 4], ['COUNTER_PADDING_SIDE', 16],
-    ['COUNTER_PADDING_TOP', t.header.height],
-    ['COUNTER_BORDER_COLOUR', ini(c.line)], ['COUNTER_BORDER_ALPHA', 0], ['COUNTER_BORDER_WIDTH', 0],
-    ['COUNTER_RADIUS', Math.min(t.list.radius, 10)],
+    ['COUNTER_ALIGNMENT', { left: 0, center: 1, right: 2 }[L.counter.align]],
+    ['COUNTER_PADDING_AROUND', L.counter.pad], ['COUNTER_PADDING_SIDE', L.counter.side],
+    ['COUNTER_PADDING_TOP', L.counter.top],
+    ['COUNTER_BORDER_COLOUR', ini(col(t, 'counter.border'))], ['COUNTER_BORDER_ALPHA', col(t, 'counter.borderAlpha')],
+    ['COUNTER_BORDER_WIDTH', L.counter.border],
+    ['COUNTER_RADIUS', L.counter.radius],
     ['COUNTER_BACKGROUND', ini(col(t, 'counter.fill'))], ['COUNTER_BACKGROUND_ALPHA', col(t, 'counter.fillAlpha')],
     ['COUNTER_TEXT', ini(col(t, 'counter.text'))], ['COUNTER_TEXT_ALPHA', 255],
     // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
@@ -654,7 +760,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['CONTENT_SIZE_TO_CONTENT', 0],
     ['CONTENT_ALIGNMENT', 0],
     ['CONTENT_PADDING_LEFT', L.list.x],
-    ['CONTENT_PADDING_TOP', 0],
+    ['CONTENT_PADDING_TOP', t.geo.listTop],
     ['ANIMATED_BACKGROUND', 0],
     ['RANDOM_BACKGROUND', 0],
     ['IMAGE_OVERLAY', 0],
@@ -665,7 +771,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['FOREGROUND', ini(c.text)], ['BACKGROUND', ini(c.background)], ['FONT_SIZE', 15],
   ]));
   s.push(section('glyph', [
-    ['LIST', 0], ['FOOTER', 0], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],
+    ['LIST', t.geo.listIconSize], ['FOOTER', t.geo.hintIconSize], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],
   ]));
   s.push(section('sdl', [
     ['TEXTURE_BLEND_MODE', 1], ['DRAW_BLEND_MODE', 0],
@@ -684,7 +790,7 @@ export function launchIni(t, motion = motionOn(t)) {
   if (!g) return bg + section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
   const c = palette(t);
   const mark = t.list.mark;
-  const border = mark === 'none' ? 0 : t.list.markWidth;
+  const border = g.border;
   const below = g.labelsBelow;
   const pairs = [
     ['NAVIGATION_TYPE', 2],
@@ -698,7 +804,7 @@ export function launchIni(t, motion = motionOn(t)) {
     ['CELL_RADIUS', g.radius], ['CELL_BORDER_WIDTH', border],
     ['CELL_SHADOW', '000000'], ['CELL_SHADOW_WIDTH', 0], ['CELL_SHADOW_X_OFFSET', 0], ['CELL_SHADOW_Y_OFFSET', 0],
     ['CELL_IMAGE_PADDING_TOP', g.imagePadTop],
-    ['CELL_TEXT_PADDING_BOTTOM', g.textPadBottom], ['CELL_TEXT_PADDING_SIDE', 4], ['CELL_TEXT_LINE_SPACING', 0],
+    ['CELL_TEXT_PADDING_BOTTOM', g.textPadBottom], ['CELL_TEXT_PADDING_SIDE', g.textPadSide], ['CELL_TEXT_LINE_SPACING', 0],
     ['CELL_DEFAULT_BACKGROUND', ini(col(t, 'cell.fill'))], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.launcher.cellAlpha],
     ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'cell.fillEnd'))],
     ['CELL_DEFAULT_BACKGROUND_GRADIENT_START', 0], ['CELL_DEFAULT_BACKGROUND_GRADIENT_STOP', 255],
@@ -724,8 +830,8 @@ export function launchIni(t, motion = motionOn(t)) {
     ['CURRENT_ITEM_LABEL_OFFSET_X', lab ? lab.offsetX : 0],
     ['CURRENT_ITEM_LABEL_OFFSET_Y', lab ? lab.offsetY : -(t.footer.height + 6)],
     ['CURRENT_ITEM_LABEL_RADIUS', lab ? lab.radius : 0],
-    ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
-    ['CURRENT_ITEM_LABEL_BORDER', ini(c.accent)], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
+    ['CURRENT_ITEM_LABEL_BORDER_WIDTH', lab ? lab.border : 0],
+    ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'label.border'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', col(t, 'label.borderAlpha')],
     ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'label.fill'))],
     ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', lab ? col(t, 'label.fillAlpha') : 0],
     ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'label.fillEnd'))],
@@ -736,8 +842,8 @@ export function launchIni(t, motion = motionOn(t)) {
     ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
     ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'label.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
     ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', lab ? lab.textAlign : 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
-    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', 0],
-    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', lab ? lab.padTop : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', lab ? lab.padBottom : 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', lab ? lab.padRight : 0],
   );
   return bg + section('grid', pairs) + '\n';
 }

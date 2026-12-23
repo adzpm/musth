@@ -324,13 +324,18 @@ function drawHeader(ctx, t, L, env, screen) {
   const c = t.colors;
   if (t.header.clock !== 'hidden') {
     const align = t.header.clock;
-    const x = align === 'left' ? 12 : align === 'right' ? W - 12 : W / 2;
+    const ht = L.headerText;
+    // [date] PADDING_LEFT/RIGHT; centred text moves by half their difference.
+    const x = align === 'left' ? ht.clockLeft : align === 'right' ? W - ht.clockRight : W / 2 + (ht.clockLeft - ht.clockRight) / 2;
     const clock = env.clock || '10:24 AM';
-    label(ctx, env, clock, size, x, 0, hh, col(t, 'clock.text'), align);
+    label(ctx, env, clock, size, x, ht.shift, hh, col(t, 'clock.text'), align);
     const cw = textWidth(ctx, env, clock, size);
     hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
-  if (env.showTitle) label(ctx, env, TITLES[screen], size, W / 2, 0, hh, col(t, 'header.title'), 'center');
+  if (env.showTitle) {
+    const tx = W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
+    label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), 'center');
+  }
   if (t.header.battery) {
     // Status glyphs are drawn at the header height; the percentage sits left
     // of the battery (right of it when the clock is on the right).
@@ -338,11 +343,11 @@ function drawHeader(ctx, t, L, env, screen) {
     const right = t.header.clock !== 'right';
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const x = right ? W - 12 - px : 12;
+    const x = right ? W - L.headerText.statusRight - px : L.headerText.statusLeft;
     drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
     hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     const tx = right ? x - 8 - tw : x + px + 8;
-    label(ctx, env, pct, size, tx, 0, hh, col(t, 'battery.normal'), 'left');
+    label(ctx, env, pct, size, tx, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
 }
 
@@ -354,9 +359,10 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   hit('footer', 0, top, W, fh);
   if (t.footer.hints === 'hidden') return;
   const size = t.font.footer;
-  // Footer glyphs come out at 3/4 of the list item height, not the footer's.
-  const px = Math.floor((L.content.itemH * 3) / 4);
-  const spacing = 6;
+  // Footer glyphs come out at 3/4 of the list item height (or [glyph] FOOTER).
+  const px = L.hint.iconPx;
+  const spacing = L.hint.spacing;
+  const pngPx = t.geo.hintIconSize > 0 ? t.geo.hintIconSize : Math.floor((fh * 3) / 4);
   // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
   const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
   const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
@@ -365,10 +371,10 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   for (const it of items) {
     x += spacing;
     const gc = col(t, `hint.${it.g}.glyph`);
-    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, gc, Math.floor((fh * 3) / 4), gc);
+    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, gc, pngPx, gc);
     hit('hint', x, top + 2, px + spacing + it.w, fh - 4, { group: 'footer', name: it.g });
     x += px + spacing;
-    label(ctx, env, it.text, size, x, top, fh, col(t, `hint.${it.g}.text`), 'left');
+    label(ctx, env, it.text, size, x, top + L.hint.textShift, fh, col(t, `hint.${it.g}.text`), 'left');
     x += it.w + spacing;
   }
 }
@@ -392,11 +398,10 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
   const pitch = itemH + L.content.rowGap;
   const view = L.content.panel * L.content.count;
   const scroll = listScroll(L, items.length, focus);
-  // An LVGL border narrows the content area, so a left or full mark pushes
-  // the icon and text right by its width; an underline lifts them.
-  const w = t.list.mark === 'none' ? 0 : t.list.markWidth;
-  const dx = t.list.mark === 'left' || t.list.mark === 'frame' ? w : 0;
-  const dy = t.list.mark === 'bottom' ? -Math.floor(w / 2) : 0;
+  // An LVGL border narrows the content area on every side, whichever sides
+  // it is drawn on (lv_obj_get_content_coords), so the icon and text move
+  // right by the border width of the row's state.
+  const dy = 0;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, L.content.y, SCREEN.w, view);
@@ -405,6 +410,8 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
     const y = L.content.y + index * pitch - scroll;
     if (y + itemH < L.content.y || y > L.content.y + view) return;
     const focused = index === focus;
+    const w = focused ? L.list.markFocus : L.list.markItem;
+    const dx = w;
     fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
     if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
     hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
@@ -421,7 +428,7 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
       hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
     const tx = x + dx + L.list.textX;
-    const avail = width - L.list.textX - 8;
+    const avail = width - L.list.textX - L.list.textPadRight;
     const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
     const tw = textWidth(ctx, env, text, t.font.list);
     if (tw > avail && t.list.longNames === 'wrap') {
@@ -453,21 +460,29 @@ function drawCounter(ctx, t, L, env, focus, n) {
   const text = `${focus + 1} / ${n}`;
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
-  const pad = 4;
-  const w = Math.ceil(textWidth(ctx, env, text, size)) + pad * 2;
-  const h = box.height + pad * 2;
-  const x = SCREEN.w - 16 - w;
-  const y = L.header.h;
-  fillBox(ctx, x, y, w, h, Math.min(t.list.radius, 10), col(t, 'counter.fill'), col(t, 'counter.fillAlpha'));
+  const k = L.counter;
+  // Sized to its text plus padding and border on each side (LV_SIZE_CONTENT).
+  const inset = k.pad + k.border;
+  const w = Math.ceil(textWidth(ctx, env, text, size)) + inset * 2;
+  const h = box.height + inset * 2;
+  const x = k.align === 'left' ? k.side : k.align === 'center' ? Math.floor((SCREEN.w - w) / 2) : SCREEN.w - k.side - w;
+  const y = k.top;
+  fillBox(ctx, x, y, w, h, k.radius, col(t, 'counter.fill'), col(t, 'counter.fillAlpha'));
+  if (k.border > 0 && col(t, 'counter.borderAlpha') > 0) {
+    ctx.save();
+    ctx.globalAlpha = col(t, 'counter.borderAlpha') / 255;
+    borderBox(ctx, x, y, w, h, k.radius, 'frame', k.border, col(t, 'counter.border'));
+    ctx.restore();
+  }
   hit('counter', x, y, w, h);
-  label(ctx, env, text, size, x + pad, y, h, col(t, 'counter.text'), 'left');
+  label(ctx, env, text, size, x + inset, y, h, col(t, 'counter.text'), 'left');
 }
 
 function drawBoxArt(ctx, t, L) {
   const { w: W, h: H } = SCREEN;
   const left = t.boxart.listWidth;
   const pad = 15;
-  const top = L.content.y + pad;
+  const top = L.header.h + 2 + pad; // the box panel ignores CONTENT_PADDING_TOP
   const availW = W - left - 2 * pad;
   const availH = H - L.footer.h - 2 - pad - top;
   let w = availW;
@@ -478,7 +493,7 @@ function drawBoxArt(ctx, t, L) {
   }
   const x = W - pad - w;
   const y = top + Math.floor((availH - h) / 2);
-  const r = Math.min(t.list.radius, 12);
+  const r = L.boxart.radius;
   // A neutral stand-in for box art: soft bands, no real artwork.
   ctx.save();
   hit('boxart', x, y, w, h);
@@ -538,13 +553,14 @@ function drawGrid(ctx, t, L, env, focus) {
     if (s.focused) {
       fillBox(ctx, x, y, g.cell, g.cell, g.radius, col(t, 'cellFocus.fill'), col(t, 'cellFocus.fillAlpha'), col(t, 'cellFocus.fillEnd'));
       hit('cellFocus', x, y, g.cell, g.cell);
-      if (t.list.mark !== 'none') borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, col(t, 'cellFocus.mark'));
+      if (g.border > 0) borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cellFocus.mark'));
     }
-    const iy = g.labelsBelow ? y + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
-    if (!s.focused && t.list.mark !== 'none' && col(t, 'cell.markAlpha') > 0) {
+    // TOP_MID images sit below the cell's border plus CELL_IMAGE_PADDING_TOP.
+    const iy = g.labelsBelow ? y + g.border + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) {
       ctx.save();
       ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
-      borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', t.list.markWidth, col(t, 'cell.mark'));
+      borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cell.mark'));
       ctx.restore();
     }
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
@@ -552,8 +568,8 @@ function drawGrid(ctx, t, L, env, focus) {
     hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
-      const top = y + g.cell - g.textPadBottom - box.height;
-      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 8);
+      const top = y + g.cell - g.border - g.textPadBottom - box.height;
+      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 2 * g.textPadSide);
     }
   }
   if (g.label) {
@@ -563,9 +579,20 @@ function drawGrid(ctx, t, L, env, focus) {
     const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
     const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
     fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
+    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'label.borderAlpha') / 255;
+      borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'));
+      ctx.restore();
+    }
     hit('nameLabel', lx, ly, lab.w, lab.h);
-    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, lx + lab.padLeft, ly - 2, lab.h, col(t, 'label.text'), 'left', lab.w - lab.padLeft - 8);
-    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, W / 2, ly - 2, lab.h, col(t, 'label.text'), 'center', lab.w - 16);
+    // The text fills the content area (inside border and padding), centred in it, 2 px up.
+    const cx = lx + lab.border + lab.padLeft;
+    const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
+    const cy = ly + lab.border + lab.padTop - 2;
+    const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
+    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
   }
 }
 

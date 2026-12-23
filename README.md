@@ -127,6 +127,34 @@ them all. Saved JSON, variants and exports keep them under `overrides`.
 Text shadows (`*_SHADOW_*`) exist in the format but need offsets this
 builder keeps at zero, so they are not offered.
 
+## Per-part sizes and spacing
+
+Each part's quick editor also has the geometry 2606.0 lets a theme set and
+actually applies; "auto" values are worked out by the builder and can be
+handed back with Auto. Shared keys say so in both editors.
+
+| Part | Radius | Padding | Margin / position | Size | Border |
+| --- | --- | --- | --- | --- | --- |
+| Background | – | – | – | – | – |
+| Header bar | no (square) | title left/right; text top/bottom (shared with clock and battery) | no | height | no |
+| Clock | – | left/right; text top/bottom (shared) | left/centre/right | font size | – |
+| Battery | – | left/right; text top/bottom (shared) | opposite the clock | the icon is as tall as the header | – |
+| Footer bar | no (square) | button text top/bottom | no | height | no |
+| Button hints | – | spacing; text top/bottom | left/centre/right (first hint 12 px in, fixed) | icon size | – |
+| List items | radius (shared with focused row) | left (shared with list icons), right of the text | side margin, top offset | rows per screen; 2 px gap fixed | mark width for rows without focus |
+| Focused item | shared radius | as list items | as list items | as list items | mark width |
+| List icons | – | left (shared), gap to text | – | icon size | – |
+| Counter | yes | one value for all sides | left/centre/right, from side, from top | fits its text | width and colour |
+| Box art area | yes | ignored when the console sets a box art alignment, so not offered | list width beside it | console setting | – |
+| Menu cells | yes (shared with focused cell) | label from bottom, label sides; icon from top | move across/down, gap | cell size (shared) | frame width (shared) |
+| Focused cell | shared | shared | shared | shared | shared frame width |
+| Menu icons | – | icon from top (labels under icons) | – | icon size | – |
+| Name label | yes | left, right, top, bottom | move across/down | width, height | width and colour |
+
+A border in 2606.0 narrows the inside of a box on all four sides, whichever
+sides it is drawn on, so a list mark moves the text right by its width;
+the preview does the same.
+
 ## Animations
 
 What a 2606.0 theme controls: the moving background (an MP4 video, and so
