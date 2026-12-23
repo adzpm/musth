@@ -90,7 +90,7 @@ class ServerTest(unittest.TestCase):
     def test_variants_listed(self):
         status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
         self.assertEqual(status, 200)
-        self.assertGreaterEqual(len(json.loads(body)), 5)
+        self.assertGreaterEqual(len(json.loads(body)), 3)
 
     def test_send_then_restore(self):
         tok = {"X-Musth-Token": "t0k"}

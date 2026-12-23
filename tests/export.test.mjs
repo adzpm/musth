@@ -47,12 +47,13 @@ async function variants() {
   return Promise.all(names.map(async (n) => ({ file: n, theme: JSON.parse(await readFile(join(dir, n), 'utf8')) })));
 }
 
-test('there are five or six bundled variants with distinct names and layouts', async () => {
+test('bundled variants each have their own main menu layout', async () => {
+  // Variants are starting points with different structure; two variants with
+  // the same layout are duplicates however different their colours are.
   const vs = await variants();
-  assert.ok(vs.length >= 5 && vs.length <= 6);
+  const layouts = vs.map((v) => normalize(v.theme).launcher.layout);
+  assert.equal(new Set(layouts).size, layouts.length, `layouts: ${layouts.join(', ')}`);
   assert.equal(new Set(vs.map((v) => v.theme.name)).size, vs.length);
-  const layouts = new Set(vs.map((v) => normalize(v.theme).launcher.layout));
-  assert.deepEqual([...layouts].sort(), ['grid', 'list', 'row']);
 });
 
 for (const { file, theme } of await variants()) {

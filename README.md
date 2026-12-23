@@ -39,7 +39,8 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   captures the console screen next to the preview. `Put back` returns the
   console to the theme it had before the first send; `Remove sent themes`
   deletes only the `musth-` folders sent from this machine.
-- **Variants**: six starting points in `variants/`, loaded from the Variant
+- **Variants**: three starting points in `variants/`, one per main menu
+  layout (Paper: list, Mustard: grid, Noir: row), loaded from the Variant
   list. `Save JSON` / `Open JSON` keep your own.
 
 ## What goes into the archive
