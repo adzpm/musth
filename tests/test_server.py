@@ -193,7 +193,7 @@ class ConsoleCommandTest(unittest.TestCase):
 
         def runner(cmd, **kw):
             seen.append(cmd)
-            out = "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else ""
+            out = "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else "__MUSTH_RC=0\n"
             return subprocess.CompletedProcess(cmd, 0, out, "")
 
         return Console(adb="/bin/true", runner=runner), seen
@@ -208,6 +208,7 @@ class ConsoleCommandTest(unittest.TestCase):
         c, seen = self.run_console()
         c.install("dusk", b"PK")
         script = seen[-1][-1]
+        self.assertTrue(script.startswith("(") and script.endswith('); echo "__MUSTH_RC=$?"'), script)
         self.assertIn('case "$D" in "$T/$P"?*) ;; *) exit 9', script)
         self.assertIn("P='musth-'; T='/run/muos/storage/theme'; D=\"$T/\"'musth-dusk'", script)
 
@@ -237,7 +238,7 @@ def runner_with(devices_out, shell=None):
             return subprocess.CompletedProcess(cmd, 0, devices_out, "")
         if shell:
             return shell(cmd, **kw)
-        return subprocess.CompletedProcess(cmd, 0, "musth-x\n1\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "musth-x\n1\n__MUSTH_RC=0\n", "")
     return runner
 
 
@@ -418,6 +419,28 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(self.run_script("remove", folder="Mine"), 9)
         self.assertEqual(self.run_script("remove", folder="musth-b"), 0)
         self.assertEqual(sorted(os.listdir(self.T)), ["Mine", "musth-a"])
+
+    def test_exit_codes_reach_the_server_without_adb_passing_them(self):
+        """muOS's adbd has no shell protocol: `adb shell` exits 0 whatever the
+        script did, and output comes through a PTY with \\r\\n. Measured on the
+        console: `adb shell 'exit 3'` returns 0."""
+        def like_muos(cmd, **kw):
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+            script = cmd[-1].replace(self.cmod.RULES["activeFile"], os.path.join(self.tmp, "active")).replace(self.cmod.THEME_DIR, self.T)
+            p = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
+        for f in ("musth-a", "musth-b"):
+            os.makedirs(os.path.join(self.T, f))
+        self.write(os.path.join(self.tmp, "active"), b"musth-a")
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos)
+        c.status()
+        with self.assertRaises(ConsoleError) as e:
+            c.remove("musth-a")
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["7"])
+        c.remove("musth-b")
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-a"])
+        self.assertEqual(c.shell("printf 'x\\ny\\n'"), "x\ny\n")
 
     def test_any_theme_name_reaches_the_shell_as_one_word(self):
         with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:

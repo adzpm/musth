@@ -153,11 +153,22 @@ class Console:
         return pairs
 
     def shell(self, command, timeout=60):
-        proc = self._adb("shell", command, timeout=timeout, check=False)
-        if proc.returncode != 0:
-            known = RULES["exitCodes"].get(str(proc.returncode))
-            raise ConsoleError(known or (proc.stderr or proc.stdout or "command failed").strip())
-        return proc.stdout
+        """Run a script; its exit code comes back on the last line. muOS's adbd
+        has no shell protocol, so `adb shell` itself always exits 0 there, and
+        it runs commands under a PTY (\r\n line ends)."""
+        marker = RULES["exitMarker"]
+        proc = self._adb("shell", f'({command}); echo "{marker}$?"', timeout=timeout, check=False)
+        out = (proc.stdout or "").replace("\r", "")
+        at = out.rfind(marker)
+        if at < 0:
+            raise ConsoleError((proc.stderr or out or "the console did not finish the command").strip())
+        m = re.match(r"\d+", out[at + len(marker):])
+        rc = int(m.group()) if m else 255
+        body = out[:at]
+        if rc != 0:
+            known = RULES["exitCodes"].get(str(rc))
+            raise ConsoleError(known or f"{(body or proc.stderr or 'command failed').strip()} (exit {rc})")
+        return body
 
     def status(self):
         """What is going on with the console, as one of these states:

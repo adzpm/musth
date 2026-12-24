@@ -1,8 +1,9 @@
 {
-  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). Values are checked against the patterns, then replaced into the scripts as single-quoted shell words; nothing else reaches a shell.",
+  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). Values are checked against the patterns, then replaced into the scripts as single-quoted shell words; nothing else reaches a shell. Each script runs as ( script ); echo <exitMarker>$? because a console without adb's shell protocol (muOS 2606.0 has none) does not pass exit codes back.",
   "prefix": "musth-",
   "themeDir": "/run/muos/storage/theme",
   "activeFile": "/opt/muos/config/theme/active",
+  "exitMarker": "__MUSTH_RC=",
   "patterns": {
     "slug": "^[a-z0-9][a-z0-9-]{0,39}$",
     "folder": "^(?!\\.\\.?$)[^/\\u0000-\\u001f\\u007f]{1,255}$",
