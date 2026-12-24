@@ -1334,7 +1334,7 @@ export function consoleWidget() {
   const more = el('button', 'mini', '•••');
   more.dataset.popAnchor = '1';
   more.setAttribute('aria-label', 'More console actions');
-  connect.title = 'Choose the console in the browser’s USB list (once; later visits find it by themselves)';
+  connect.title = 'Choose the console in the browser’s USB list. It is forgotten again when you are done, unless you choose to remember it (••• menu).';
   for (const b of [send, connect, more]) b.type = 'button';
   send.addEventListener('click', () => consoleAction(sendToConsole));
   connect.addEventListener('click', () => consoleAction(connectConsole));
