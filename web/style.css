@@ -322,3 +322,8 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .menu-thumb canvas { width: 100%; height: auto; aspect-ratio: 4 / 3; cursor: pointer; border-radius: 3px; }
 .menu-thumb-cap { font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-thumb-btns { display: flex; gap: 4px; }
+.wall-slots { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
+.wall-slot { padding: 2px 0; border-bottom: 1px solid var(--line-soft); }
+.wall-slot.changed > .ctl > .ctl-label { font-weight: 600; }
+.inline-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-s); }
+.ctl-block { margin: 6px 0; }

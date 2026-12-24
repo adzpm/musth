@@ -103,12 +103,13 @@ function buildLeft() {
   const vs = K.variantSelect();
   const ss = section('left', 'Screens');
   const sg = el('div', 'screens');
-  K.SCREENS.forEach(([id, name], i) => {
+  K.SCREENS.forEach(([id, name, key]) => {
     const b = el('button', 'thumb');
     b.type = 'button';
     const c = el('canvas');
     const cap = el('span');
-    cap.append(document.createTextNode(name + ' '), Object.assign(el('kbd'), { textContent: String(i + 1) }));
+    cap.append(document.createTextNode(name + ' '));
+    if (key) cap.append(Object.assign(el('kbd'), { textContent: key }));
     b.append(c, cap);
     b.addEventListener('click', () => {
       showScreen();

@@ -88,7 +88,7 @@ export function navMove(nav, i, key, n = MENU_ITEMS.length) {
 function drawingShape(t) {
   const tiles = templateLayers(t).find((l) => l.kind === 'tiles');
   if (!tiles) return null;
-  return tiles.props.rule === 'grid' ? 'grid' : 'row';
+  return { grid: 'grid', split: 'split', column: 'column' }[tiles.props.rule] || 'row';
 }
 
 const MISMATCH = {
@@ -102,6 +102,18 @@ const MISMATCH = {
     list: 'Left and right do nothing on the console, and up and down walk the list order, not the two rows of 4.',
     row: 'Up and down do nothing on the console, and left and right walk the list order, not the two rows of 4.',
     split: 'Up and down jump between a row of 3 and a row of 5 on the console, not this picture\'s two rows of 4.',
+  },
+  split: {
+    list: 'Left and right do nothing on the console, and up and down walk the list order, not the 3 cards and 5 buttons.',
+    row: 'Up and down do nothing on the console, so the 5 buttons are reached only by walking the list order.',
+    grid: 'Up and down jump four items on the console, not between the 3 cards and the 5 buttons.',
+    gridWrap: 'Up and down jump four items on the console, not between the 3 cards and the 5 buttons.',
+  },
+  column: {
+    row: 'Up and down do nothing on the console, while the picture lists the items from top to bottom.',
+    grid: 'Left and right jump four items on the console, which this list does not show.',
+    gridWrap: 'Left and right jump four items on the console, which this list does not show.',
+    split: 'Left and right jump between a row of 3 and a row of 5 on the console, which this list does not show.',
   },
 };
 
@@ -140,19 +152,21 @@ export const PROPS = {
     x: N('Left', 0, 640), y: N('Top', 0, 480), w: N('Width', 8, 640), h: N('Height', 8, 480),
     radius: N('Corner radius', 0, 160), border: N('Border width', 0, 12), fillAlpha: N('Fill opacity', 0, 255, 5),
   },
-  line: { x: N('Left', 0, 640), y: N('Top', 0, 480), w: N('Length', 2, 640), thick: N('Thickness', 1, 24) },
+  line: { x: N('Left', 0, 640), y: N('Top', 0, 480), w: N('Length', 2, 640), thick: N('Thickness', 1, 40) },
   text: {
     text: { label: 'Text', text: 40 },
     size: N('Text size', 10, 120), x: N('Left', 0, 640), y: N('Top', 0, 480), w: N('Box width', 40, 640),
     align: { label: 'Alignment', choices: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] },
   },
   tiles: {
-    rule: { label: 'Laid out as', choices: [['row', 'One row'], ['strip', 'Sliding strip of 5'], ['grid', '4×2 grid']] },
-    size: N('Tile size', 24, 200), gap: N('Gap', 0, 80), radius: N('Corner radius', 0, 100), border: N('Border width', 0, 12),
+    rule: { label: 'Laid out as', choices: [['row', 'One row'], ['strip', 'Sliding strip of 5'], ['grid', '4×2 grid'], ['carousel', 'Carousel'], ['split', '3 above 5'], ['column', 'List']] },
+    w: N('Width', 60, 640), small: N('Lower row height', 20, 200),
+    names: { label: 'Names', choices: [['short', 'Short labels'], ['title', 'Full names']] },
+    size: N('Tile size', 24, 260), gap: N('Gap', 0, 80), radius: N('Corner radius', 0, 100), border: N('Border width', 0, 12),
     icon: N('Icon size', 12, 140), x: N('Move across', -320, 320), y: N('Top', 0, 480), fillAlpha: N('Fill opacity', 0, 255, 5),
     labels: { label: 'Labels', bool: true }, labelSize: N('Label size', 10, 40),
   },
-  tileFocus: { grow: N('Grows by', 0, 60), border: N('Border width', 0, 12), fillAlpha: N('Fill opacity', 0, 255, 5) },
+  tileFocus: { grow: N('Grows by', 0, 60), border: N('Border width', 0, 12), fillAlpha: N('Fill opacity', 0, 255, 5), marker: { label: 'Mark before the name', text: 4 } },
   dots: { y: N('Top', 0, 480), size: N('Dot size', 2, 30), gap: N('Gap', 0, 40) },
 };
 
@@ -201,8 +215,49 @@ export const TEMPLATES = {
       { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 18, x: 66, y: 378, w: 508, align: 'left' } },
     ],
   },
+  carousel: {
+    name: 'Carousel',
+    nav: 'row',
+    layers: [
+      { role: 'backdrop', kind: 'backdrop', part: 'picBackdrop', props: {} },
+      { role: 'image', kind: 'image', part: 'picImage', props: { opacity: 255 } },
+      { role: 'title', kind: 'text', part: 'picTitle', bind: 'title', props: { text: '', size: 34, x: 40, y: 70, w: 560, align: 'center' } },
+      { role: 'tiles', kind: 'tiles', part: 'picTiles', props: { rule: 'carousel', size: 210, w: 168, gap: 26, radius: 22, border: 0, icon: 72, x: 0, y: 140, fillAlpha: 255, labels: true, labelSize: 18, names: 'short' } },
+      { role: 'tileFocus', kind: 'tileFocus', part: 'picTileFocus', props: { grow: 36, border: 4, fillAlpha: 255, marker: '' } },
+      { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 18, x: 40, y: 394, w: 560, align: 'center' } },
+    ],
+  },
+  split: {
+    name: '3 + 5',
+    nav: 'split',
+    layers: [
+      { role: 'backdrop', kind: 'backdrop', part: 'picBackdrop', props: {} },
+      { role: 'image', kind: 'image', part: 'picImage', props: { opacity: 255 } },
+      { role: 'tiles', kind: 'tiles', part: 'picTiles', props: { rule: 'split', size: 196, small: 70, w: 592, gap: 12, radius: 14, border: 1, icon: 60, x: 0, y: 64, fillAlpha: 255, labels: true, labelSize: 15, names: 'short' } },
+      { role: 'tileFocus', kind: 'tileFocus', part: 'picTileFocus', props: { grow: 0, border: 3, fillAlpha: 255, marker: '' } },
+      { role: 'line', kind: 'line', part: 'picLine', props: { x: 24, y: 360, w: 4, thick: 30 } },
+      { role: 'title', kind: 'text', part: 'picTitle', bind: 'title', props: { text: '', size: 20, x: 38, y: 356, w: 560, align: 'left' } },
+      { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 16, x: 38, y: 382, w: 560, align: 'left' } },
+    ],
+  },
+  prompt: {
+    name: 'Prompt list',
+    nav: 'list',
+    layers: [
+      { role: 'backdrop', kind: 'backdrop', part: 'picBackdrop', props: {} },
+      { role: 'image', kind: 'image', part: 'picImage', props: { opacity: 255 } },
+      { role: 'caption', kind: 'text', part: 'picCaption', bind: 'fixed', props: { text: '~/menu $ ls', size: 18, x: 40, y: 58, w: 560, align: 'left' } },
+      { role: 'line', kind: 'line', part: 'picLine', props: { x: 40, y: 88, w: 560, thick: 1 } },
+      { role: 'tiles', kind: 'tiles', part: 'picTiles', props: { rule: 'column', size: 32, w: 560, gap: 3, radius: 0, border: 0, icon: 12, x: 0, y: 98, fillAlpha: 0, labels: true, labelSize: 20, names: 'title' } },
+      { role: 'tileFocus', kind: 'tileFocus', part: 'picTileFocus', props: { grow: 0, border: 0, fillAlpha: 255, marker: '> ' } },
+      { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 16, x: 40, y: 390, w: 560, align: 'left' } },
+    ],
+  },
 };
 export const TEMPLATE_IDS = Object.keys(TEMPLATES);
+// Templates (and layer values) added after musth.json's shape was first
+// settled: a theme saves them only when they differ from these defaults.
+export const LATER_TEMPLATES = ['carousel', 'split', 'prompt'];
 
 // What the theme model starts with: every template's layer values (so a
 // template keeps your changes when you switch away and back).
@@ -275,21 +330,44 @@ export function templateLayers(t) {
 export function tilePositions(p, focus, W = 640) {
   const n = MENU_ITEMS.length;
   const out = [];
+  const at = (i, x, y, w = p.size, h = p.size) => out.push({ item: MENU_ITEMS[i], index: i, x, y, w, h });
+  const wrap = (i) => (((i % n) + n) % n);
   if (p.rule === 'grid') {
     const cols = 4;
     const x0 = Math.round((W - (cols * p.size + (cols - 1) * p.gap)) / 2) + p.x;
-    for (let i = 0; i < n; i++) out.push({ item: MENU_ITEMS[i], index: i, x: x0 + (i % cols) * (p.size + p.gap), y: p.y + Math.floor(i / cols) * (p.size + p.gap) });
+    for (let i = 0; i < n; i++) at(i, x0 + (i % cols) * (p.size + p.gap), p.y + Math.floor(i / cols) * (p.size + p.gap));
   } else if (p.rule === 'strip') {
     // Five tiles, the focused one in the middle: the strip turns as the
     // focus moves.
     const cx = Math.round(W / 2 - p.size / 2) + p.x;
-    for (let k = -2; k <= 2; k++) {
-      const i = (((focus + k) % n) + n) % n;
-      out.push({ item: MENU_ITEMS[i], index: i, x: cx + k * (p.size + p.gap), y: p.y });
+    for (let k = -2; k <= 2; k++) at(wrap(focus + k), cx + k * (p.size + p.gap), p.y);
+  } else if (p.rule === 'carousel') {
+    // Cards a little taller than wide, the focused one centred; the ones
+    // beside it run off the screen edges.
+    const w = p.w ?? p.size;
+    const h = p.size;
+    const cx = Math.round(W / 2 - w / 2) + p.x;
+    for (let k = -3; k <= 3; k++) {
+      const x = cx + k * (w + p.gap);
+      if (x + w < 0 || x > W) continue;
+      at(wrap(focus + k), x, p.y, w, h);
     }
+  } else if (p.rule === 'split') {
+    // Items 0-2 as three cards across, 3-7 as five buttons below (the
+    // frontend's 3+5 pattern).
+    const total = p.w ?? W - 64;
+    const x0 = Math.round((W - total) / 2) + p.x;
+    const wTop = Math.floor((total - 2 * p.gap) / 3);
+    const wLow = Math.floor((total - 4 * p.gap) / 5);
+    for (let i = 0; i < 3; i++) at(i, x0 + i * (wTop + p.gap), p.y, wTop, p.size);
+    for (let i = 3; i < n; i++) at(i, x0 + (i - 3) * (wLow + p.gap), p.y + p.size + p.gap, wLow, p.small ?? 64);
+  } else if (p.rule === 'column') {
+    const w = p.w ?? 400;
+    const x0 = Math.round((W - w) / 2) + p.x;
+    for (let i = 0; i < n; i++) at(i, x0, p.y + i * (p.size + p.gap), w, p.size);
   } else {
     const x0 = Math.round((W - (n * p.size + (n - 1) * p.gap)) / 2) + p.x;
-    for (let i = 0; i < n; i++) out.push({ item: MENU_ITEMS[i], index: i, x: x0 + i * (p.size + p.gap), y: p.y });
+    for (let i = 0; i < n; i++) at(i, x0 + i * (p.size + p.gap), p.y);
   }
   return out;
 }
@@ -324,26 +402,37 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
       if (text) ops.push({ op: 'text', part, text, size: p.size, x: p.x, y: p.y, w: p.w, h: Math.round(p.size * 1.35), align: p.align, colour: col(slot) });
     } else if (l.kind === 'tiles') {
       const fp = (templateLayers(t).find((x) => x.kind === 'tileFocus') || { props: { grow: 0, border: 0, fillAlpha: 255 } }).props;
+      const list = p.rule === 'column';
       for (const pos of tilePositions(p, focus, W)) {
         const on = pos.index === focus;
         const grow = on ? fp.grow : 0;
         const x = pos.x - Math.round(grow / 2);
         const y = pos.y - Math.round(grow / 2);
-        const size = p.size + grow;
+        const w = pos.w + grow;
+        const h = pos.h + grow;
+        const size = Math.min(w, h);
         const tilePart = on ? 'picTileFocus' : 'picTiles';
         ops.push({
-          op: 'rect', part: tilePart, name: pos.item, group: 'muxlaunch', x, y, w: size, h: size, r: Math.min(p.radius + Math.round(grow / 2), Math.floor(size / 2)),
+          op: 'rect', part: tilePart, name: pos.item, group: 'muxlaunch', x, y, w, h, r: Math.min(p.radius + Math.round(grow / 2), Math.floor(size / 2)),
           fill: col(on ? 'pic.tileFocus.fill' : 'pic.tile.fill'), fillEnd: col(on ? 'pic.tileFocus.fill' : 'pic.tile.fill'),
           alpha: on ? fp.fillAlpha : p.fillAlpha, border: on ? fp.border : p.border, borderColour: col(on ? 'pic.tileFocus.border' : 'pic.tile.border'),
         });
+        const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
+        const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
         const iconSize = Math.min(p.icon + Math.round(grow / 2), size);
         const labelH = p.labels ? Math.round(p.labelSize * 1.35) : 0;
-        const iconY = p.labels ? y + Math.round((size - labelH - iconSize) / 2) : y + Math.round((size - iconSize) / 2);
-        ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', x: x + Math.round((size - iconSize) / 2), y: iconY, size: iconSize, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
-        if (p.labels) {
-          const lt = (t.menu.items[pos.item] || ITEM_TEXT[pos.item]).short;
-          if (lt) ops.push({ op: 'text', part: tilePart, name: pos.item, text: lt, size: p.labelSize, x: x + 4, y: y + size - labelH - Math.round(p.labelSize * 0.5), w: size - 8, h: labelH, align: 'center', colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
+        if (list) {
+          // A row of a list: the icon at the left, the name after it.
+          const pad = Math.round((h - iconSize) / 2);
+          const showIcon = p.icon >= 14;
+          if (showIcon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', x: x + pad, y: y + pad, size: iconSize, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
+          const tx = x + (showIcon ? pad * 2 + iconSize : 12);
+          if (p.labels && name) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, size: p.labelSize, x: tx, y: y + Math.round((h - labelH) / 2), w: x + w - tx - 8, h: labelH, align: 'left', colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
+          continue;
         }
+        const iconY = p.labels ? y + Math.round((h - labelH - iconSize) / 2) : y + Math.round((h - iconSize) / 2);
+        ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', x: x + Math.round((w - iconSize) / 2), y: iconY, size: iconSize, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
+        if (p.labels && name) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, size: p.labelSize, x: x + 4, y: y + h - labelH - Math.round(p.labelSize * 0.5), w: w - 8, h: labelH, align: 'center', colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
     } else if (l.kind === 'dots') {
       const n = MENU_ITEMS.length;
@@ -368,4 +457,97 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
 // adjust_wallpaper_element).
 export function menuPicturePath(res, item, motion) {
   return `${res}/image/${motion ? 'static' : 'wall'}/muxlaunch/${item}.png`;
+}
+
+// ---------------------------------------------------------------- decoration
+
+// A wallpaper's decoration: a scene without items, baked into the wallpaper
+// PNG. Header and footer bars of the studied themes are transparent and
+// their look is drawn here: lines under the header and above the footer, a
+// pill or bar under the live hints, a panel behind the list, a frame, a word
+// in a corner. Positions follow the theme's header and footer heights.
+export const DECOR_PROPS = {
+  on: { label: 'Shown', bool: true },
+  gap: N('Distance', -20, 80), inset: N('From the sides', 0, 200), thick: N('Thickness', 1, 16),
+  pad: N('From the bar edges', 0, 30), radius: N('Corner radius', 0, 120), border: N('Border width', 0, 12),
+  fillAlpha: N('Fill opacity', 0, 255, 5),
+  text: { label: 'Text', text: 24 }, size: N('Text size', 10, 72), margin: N('From the corner', 0, 160),
+  corner: { label: 'Corner', choices: [['tl', 'Top left'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['br', 'Bottom right']] },
+};
+
+export const DECOR = [
+  { role: 'panel', kind: 'rect', part: 'decoPanel', props: { on: false, inset: 8, gap: 6, radius: 12, border: 0, fillAlpha: 140 } },
+  { role: 'frame', kind: 'rect', part: 'decoFrame', props: { on: false, inset: 6, radius: 14, border: 2 } },
+  { role: 'headerLine', kind: 'line', part: 'decoHeaderLine', props: { on: true, gap: 0, inset: 0, thick: 2 } },
+  { role: 'footerLine', kind: 'line', part: 'decoFooterLine', props: { on: true, gap: 0, inset: 0, thick: 2 } },
+  { role: 'pill', kind: 'rect', part: 'decoPill', props: { on: false, inset: 10, pad: 5, radius: 20, border: 0, fillAlpha: 255 } },
+  { role: 'text', kind: 'text', part: 'decoText', props: { on: false, text: 'musth', size: 16, corner: 'br', margin: 14 } },
+];
+
+export const DECOR_PARTS = {
+  decoPanel: ['Panel behind the list', 'A rounded panel between the header and the footer, drawn into the wallpaper; the live list sits on it.'],
+  decoFrame: ['Frame', 'A border around the screen, inset from the edges.'],
+  decoHeaderLine: ['Line under the header', 'Drawn into the wallpaper just below the header; the header bar itself can then be transparent.'],
+  decoFooterLine: ['Line above the footer', 'Drawn into the wallpaper just above the footer.'],
+  decoPill: ['Footer pill', 'A pill or bar under the live button hints; a large corner radius makes it a pill.'],
+  decoText: ['Corner text', 'A word or a short name in a corner of the content area, in the theme font.'],
+};
+
+export function defaultDecor() {
+  return Object.fromEntries(DECOR.map((l) => [l.role, { ...l.props }]));
+}
+
+export function cleanDecor(v) {
+  const out = defaultDecor();
+  if (!v || typeof v !== 'object') return out;
+  for (const l of DECOR) {
+    const g = v[l.role];
+    if (!g || typeof g !== 'object') continue;
+    for (const prop of Object.keys(l.props)) {
+      const meta = DECOR_PROPS[prop];
+      const x = g[prop];
+      if (x === undefined) continue;
+      if (meta.choices) {
+        if (meta.choices.some(([c]) => c === x)) out[l.role][prop] = x;
+      } else if (meta.bool) out[l.role][prop] = Boolean(x);
+      else if (meta.text) {
+        if (typeof x === 'string') out[l.role][prop] = x.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, meta.text);
+      } else {
+        const n = Number(x);
+        if (Number.isFinite(n) && x !== null && x !== '') out[l.role][prop] = Math.min(meta.max, Math.max(meta.min, Math.round(n)));
+      }
+    }
+  }
+  return out;
+}
+
+// The decoration as drawing operations (the same ones sceneOps makes), for
+// the header and footer heights `hh` and `fh`.
+export function decorOps(values, col, { hh, fh, W = 640, H = 480 }) {
+  const ops = [];
+  for (const l of DECOR) {
+    const p = { ...l.props, ...(values && values[l.role]) };
+    if (!p.on) continue;
+    const part = l.part;
+    if (l.role === 'panel') {
+      const y = hh + p.gap;
+      const h = H - hh - fh - 2 * p.gap;
+      ops.push({ op: 'rect', part, x: p.inset, y, w: W - 2 * p.inset, h, r: p.radius, fill: col('deco.panel'), fillEnd: col('deco.panel'), alpha: p.fillAlpha, border: p.border, borderColour: col('deco.panelBorder') });
+    } else if (l.role === 'frame') {
+      ops.push({ op: 'rect', part, x: p.inset, y: p.inset, w: W - 2 * p.inset, h: H - 2 * p.inset, r: p.radius, fill: col('deco.frame'), fillEnd: col('deco.frame'), alpha: 0, border: p.border, borderColour: col('deco.frame') });
+    } else if (l.role === 'headerLine') {
+      ops.push({ op: 'line', part, x: p.inset, y: hh + p.gap, w: W - 2 * p.inset, h: p.thick, colour: col('deco.headerLine') });
+    } else if (l.role === 'footerLine') {
+      ops.push({ op: 'line', part, x: p.inset, y: H - fh - p.thick - p.gap, w: W - 2 * p.inset, h: p.thick, colour: col('deco.footerLine') });
+    } else if (l.role === 'pill') {
+      ops.push({ op: 'rect', part, x: p.inset, y: H - fh + p.pad, w: W - 2 * p.inset, h: Math.max(4, fh - 2 * p.pad), r: p.radius, fill: col('deco.pill'), fillEnd: col('deco.pill'), alpha: p.fillAlpha, border: p.border, borderColour: col('deco.pillBorder') });
+    } else if (l.role === 'text' && p.text) {
+      const h = Math.round(p.size * 1.35);
+      const w = W - 2 * p.margin;
+      const top = p.corner[0] === 't';
+      const left = p.corner[1] === 'l';
+      ops.push({ op: 'text', part, text: p.text, size: p.size, x: p.margin, y: top ? hh + p.margin : H - fh - p.margin - h, w, h, align: left ? 'left' : 'right', colour: col('deco.text') });
+    }
+  }
+  return ops;
 }

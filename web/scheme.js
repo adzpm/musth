@@ -10,11 +10,81 @@ import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm } from './ttf.js';
 import { FONTS } from './fonts.js';
-import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, menuPicturePath } from './scene.js';
+import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor } from './scene.js';
 
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
 export const THEME_VERSION = '2606.0';
+
+// Own wallpapers per screen: the screen in the preview, the frontend
+// modules whose wallpaper it is, and its label. The frontend looks a
+// wallpaper up per module (common/ui/image.c get_wallpaper_path and
+// load_image_specifics): image/wall/<module>.png, then image/wall/default.png.
+export const WALL_SLOTS = {
+  main: { label: 'Main menu', modules: ['muxlaunch'], screen: 'main' },
+  content: { label: 'Content lists', modules: ['muxplore', 'muxcollect', 'muxhistory'], screen: 'content' },
+  apps: { label: 'Applications', modules: ['muxapp'], screen: 'apps' },
+  settings: { label: 'Settings', modules: ['muxconfig'], screen: 'settings' },
+  info: { label: 'Information', modules: ['muxinfo'], screen: 'info' },
+  charge: { label: 'Charging screen', modules: ['muxcharge'], screen: null },
+};
+export const WALL_KINDS = ['same', 'flat', 'gradient', 'image'];
+
+function defaultScreens() {
+  return Object.fromEntries(Object.keys(WALL_SLOTS).map((k) => [k, { kind: 'same', direction: 'vertical', image: '', decor: false, layers: defaultDecor() }]));
+}
+
+// The wallpaper slot a preview screen uses (the passcode screen has none).
+export function slotOfScreen(screen) {
+  return Object.keys(WALL_SLOTS).find((k) => WALL_SLOTS[k].screen === screen) || null;
+}
+
+// What a screen's wallpaper is made of: its own slot, or every screen's.
+// { source: 'all' | slot id, kind: 'flat' | 'gradient' | 'image', image,
+//   direction, decor, layers, bg, bgEnd } (bg/bgEnd: colour slot ids).
+export function effectiveWall(t, slot) {
+  const own = slot && t.wallpaper.screens[slot];
+  if (own && own.kind !== 'same') {
+    return { source: slot, kind: own.kind, image: own.image, direction: own.direction, decor: own.decor, layers: own.layers, bg: `wall.${slot}.background`, bgEnd: `wall.${slot}.gradient`, darken: 0 };
+  }
+  const w = t.wallpaper;
+  return { source: 'all', kind: w.mode, image: w.image, direction: w.direction, decor: w.decor, layers: w.layers, bg: 'screen.background', bgEnd: 'screen.gradient', darken: w.darken };
+}
+
+// The slots with an own wallpaper, in order.
+export function ownSlots(t) {
+  return Object.keys(WALL_SLOTS).filter((k) => t.wallpaper.screens[k].kind !== 'same');
+}
+
+// One line per own wallpaper the console would not show: a moving
+// background plays in place of the wallpaper (with the console's Video
+// Wallpaper on), and the menu pictures cover the main menu's.
+export function wallWarnings(t) {
+  const out = {};
+  const m = t.wallpaper.motion;
+  const moving = motionOn(t);
+  for (const k of ownSlots(t)) {
+    if (moving && (m.scope === 'all' || k === 'main')) out[k] = 'With Video Wallpaper on in the console\'s Customisation, the moving background plays here instead of this wallpaper.';
+    else if (k === 'main' && t.launcher.layout === 'pictures') out[k] = 'The menu pictures cover the main menu, so this wallpaper does not show there.';
+  }
+  return out;
+}
+
+function cleanScreens(v) {
+  const out = defaultScreens();
+  if (!v || typeof v !== 'object') return out;
+  for (const k of Object.keys(WALL_SLOTS)) {
+    const g = v[k];
+    if (!g || typeof g !== 'object') continue;
+    if (WALL_KINDS.includes(g.kind)) out[k].kind = g.kind;
+    if (g.direction === 'vertical' || g.direction === 'horizontal') out[k].direction = g.direction;
+    if (isScreenPng(g.image)) out[k].image = g.image;
+    out[k].decor = g.decor === true;
+    out[k].layers = cleanDecor(g.layers);
+    if (out[k].kind === 'image' && !out[k].image) out[k].kind = 'same';
+  }
+  return out;
+}
 
 export const DEFAULT_THEME = {
   format: 'musth',
@@ -39,7 +109,14 @@ export const DEFAULT_THEME = {
     { id: 'line', name: 'Lines', value: '#575653' },
   ],
 
-  wallpaper: { mode: 'flat', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
+  wallpaper: {
+    mode: 'flat', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' },
+    // Decoration on every screen (scene.js DECOR), and own wallpapers per
+    // screen (WALL_SLOTS); both baked to PNG at export.
+    decor: false,
+    layers: defaultDecor(),
+    screens: defaultScreens(),
+  },
   font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
   list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
@@ -296,6 +373,22 @@ Object.assign(SLOTS, {
   'pic.dot': { part: 'picDots', label: 'Dots', def: { slot: 'item.disabled' } },
   'pic.dotFocus': { part: 'picDots', label: 'Focused item\'s dot', def: { slot: 'focusItem.mark' } },
 });
+// Own wallpapers per screen: their fill and gradient colours.
+for (const [k, sl] of Object.entries(WALL_SLOTS)) {
+  SLOTS[`wall.${k}.background`] = { part: 'background', wall: k, label: `${sl.label}: colour`, def: { slot: 'screen.background' } };
+  SLOTS[`wall.${k}.gradient`] = { part: 'background', wall: k, label: `${sl.label}: gradient to`, def: { slot: 'screen.gradient' } };
+}
+// The decoration (scene.js DECOR), one set of colours for every wallpaper.
+Object.assign(SLOTS, {
+  'deco.headerLine': { part: 'decoHeaderLine', label: 'Line', def: { slot: 'item.disabled' } },
+  'deco.footerLine': { part: 'decoFooterLine', label: 'Line', def: { slot: 'item.disabled' } },
+  'deco.pill': { part: 'decoPill', label: 'Fill', def: { slot: 'focusItem.fill' } },
+  'deco.pillBorder': { part: 'decoPill', label: 'Border', def: { slot: 'focusItem.mark' } },
+  'deco.panel': { part: 'decoPanel', label: 'Fill', def: { slot: 'focusItem.fill' } },
+  'deco.panelBorder': { part: 'decoPanel', label: 'Border', def: { slot: 'item.disabled' } },
+  'deco.frame': { part: 'decoFrame', label: 'Frame', def: { slot: 'focusItem.mark' } },
+  'deco.text': { part: 'decoText', label: 'Text', def: { slot: 'item.disabled' } },
+});
 for (const b of HINT_BUTTONS) {
   SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' }, ...(['a', 'b', 'x', 'y'].includes(b) ? { shared: 'footer and keyboard hints' } : {}) };
   SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
@@ -479,6 +572,7 @@ export function mediaOf(t) {
   if (t.wallpaper && t.wallpaper.image) out.push(t.wallpaper.image);
   if (t.wallpaper && t.wallpaper.motion && t.wallpaper.motion.video) out.push(t.wallpaper.motion.video);
   for (const url of Object.values((t.icons && t.icons.custom) || {})) out.push(url);
+  for (const sl of Object.values((t.wallpaper && t.wallpaper.screens) || {})) if (sl && sl.image) out.push(sl.image);
   if (t.menu) {
     for (const url of Object.values(t.menu.own || {})) out.push(url);
     if (t.menu.backdrop) out.push(t.menu.backdrop);
@@ -522,6 +616,8 @@ export function normalize(input) {
       else if (key === 'image') def[key] = typeof v === 'string' && WALLPAPER_URL.test(v) && v.length <= MAX_WALLPAPER_BYTES * 1.4 ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
       else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
+      else if (path === 'wallpaper.layers') def[key] = cleanDecor(v);
+      else if (path === 'wallpaper.screens') def[key] = cleanScreens(v);
       else if (group === 'geo') {
         if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
         else if (GEO_ENUMS[key]) def[key] = GEO_ENUMS[key].includes(v) ? v : def[key];
@@ -1316,6 +1412,29 @@ function panelFamily(font) {
   return `musth panel ${FONTS.indexOf(font) + 1}`;
 }
 
+// Values added to the model after musth.json's shape was first settled are
+// left out of the saved file while they are still their defaults (opening
+// the file puts the defaults back), so an untouched theme keeps the exact
+// same musth.json.
+function trimLater(saved) {
+  // Colours of later parts that are still what their defaults work out to.
+  const later = (id) => /^(wall|deco)\./.test(id);
+  const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
+  for (const id of Object.keys(saved.links)) if (later(id) && probe.links[id] === saved.links[id]) delete saved.links[id];
+  for (const id of Object.keys(saved.overrides)) if (later(id) && probe.overrides[id] === saved.overrides[id]) delete saved.overrides[id];
+  const w = saved.wallpaper;
+  if (w) {
+    if (w.decor === false) delete w.decor;
+    if (JSON.stringify(w.layers) === JSON.stringify(defaultDecor())) delete w.layers;
+    if (JSON.stringify(w.screens) === JSON.stringify(defaultScreens())) delete w.screens;
+    else if (w.screens) for (const sl of Object.values(w.screens)) sl.image = '';
+  }
+  const def = defaultMenu();
+  for (const tid of LATER_TEMPLATES) {
+    if (saved.menu && saved.menu.layers && JSON.stringify(saved.menu.layers[tid]) === JSON.stringify(def.layers[tid])) delete saved.menu.layers[tid];
+  }
+}
+
 // All files of the theme, as {path, data} with data a string or Uint8Array.
 // `assets`:
 //   font:        Uint8Array of the TTF            (required)
@@ -1348,17 +1467,34 @@ export function themeEntries(input, assets = {}) {
   for (const [path, text] of Object.entries(schemeFiles(t, motion))) add(path, text);
 
   if (assets.preview) add(`${RES}/preview.png`, assets.preview);
+  // Wallpapers baked by the page (assets.walls: { all, <slot>: PNG bytes }):
+  // every screen's when it has a decoration, and each own screen wallpaper.
+  const walls = assets.walls || {};
+  const decorAll = t.wallpaper.decor;
+  if (decorAll && !walls.all) throw new Error('The wallpaper with its decoration is drawn by the page (export from the builder page).');
+  const ownMain = t.wallpaper.screens.main.kind !== 'same';
   if (motion) {
     // As the stock theme does: an H.264 MP4 under image/wall/<screen>.mp4, or
     // image/background.mp4 for every screen. The first frame as PNG is what
-    // shows when the console's Video Wallpaper setting is off.
+    // shows when the console's Video Wallpaper setting is off; an own main
+    // menu wallpaper takes that place instead.
     const all = t.wallpaper.motion.scope === 'all';
     add(all ? `${RES}/image/background.mp4` : `${RES}/image/wall/muxlaunch.mp4`, assets.motionVideo);
-    if (assets.motionPoster) add(all ? `${RES}/image/wall/default.png` : `${RES}/image/wall/muxlaunch.png`, assets.motionPoster);
+    if (assets.motionPoster && !(all ? decorAll : ownMain)) add(all ? `${RES}/image/wall/default.png` : `${RES}/image/wall/muxlaunch.png`, assets.motionPoster);
     if (t.wallpaper.motion.saver) add(`${RES}/image/screensaver.mp4`, assets.motionVideo);
   }
-  if (t.wallpaper.mode === 'image' && assets.wallpaper && !(motion && t.wallpaper.motion.scope === 'all')) {
+  if (decorAll) {
+    add(`${RES}/image/wall/default.png`, walls.all);
+  } else if (t.wallpaper.mode === 'image' && assets.wallpaper && !(motion && t.wallpaper.motion.scope === 'all')) {
     add(`${RES}/image/wall/default.png`, assets.wallpaper);
+  }
+  // Own wallpapers: image/wall/<module>.png for each module of the slot
+  // (the frontend falls back to image/wall/default.png for the others).
+  for (const slot of ownSlots(t)) {
+    const own = t.wallpaper.screens[slot];
+    const bytes = walls[slot] || (own.kind === 'image' && !own.decor ? dataBytes(own.image) : null);
+    if (!bytes) throw new Error(`The ${WALL_SLOTS[slot].label} wallpaper is drawn by the page (export from the builder page).`);
+    for (const module of WALL_SLOTS[slot].modules) add(`${RES}/image/wall/${module}.png`, bytes);
   }
 
   // The Pictures main menu: eight 640x480 pictures, drawn by the page from
@@ -1427,6 +1563,7 @@ export function themeEntries(input, assets = {}) {
   // The pictures themselves are in the archive; the settings file stays small.
   saved.menu.own = {};
   saved.menu.backdrop = '';
+  trimLater(saved);
   add('musth.json', JSON.stringify(saved, null, 2) + '\n');
   return entries;
 }

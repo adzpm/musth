@@ -7,7 +7,7 @@
 
 import { normalize } from './scheme.js';
 
-const SCREENS = ['main', 'content', 'settings', 'passcode'];
+const SCREENS = ['main', 'content', 'apps', 'settings', 'info', 'passcode'];
 const FOCUS_MAX = 1000;
 const ZOOM_MAX = 64;
 
