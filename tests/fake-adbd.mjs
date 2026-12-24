@@ -108,7 +108,12 @@ export class FakeAdbd {
         if (!this.opened || !fake.claimed) throw new DOMException('The device must be opened and claimed first.', 'InvalidStateError');
         // A device that stops reading its OUT endpoint: the write never
         // settles until the device is closed.
-        if (fake.stallOut && fake.connected) await new Promise((_, reject) => fake.outWaiters.push(reject));
+        // stallOut: true stalls every write after CNXN; a number lets that
+        // many writes through first.
+        if (fake.stallOut !== false && fake.connected) {
+          fake.outCount = (fake.outCount || 0) + 1;
+          if (fake.stallOut === true || fake.outCount > fake.stallOut) await new Promise((_, reject) => fake.outWaiters.push(reject));
+        }
         // A transfer that fills whole packets must be ended by a zero-length
         // one, as the adb host does; nothing else may be.
         if (data.byteLength === 0) {

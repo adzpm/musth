@@ -598,6 +598,14 @@ test('a console that stops reading writes ends the connection in time, never a h
   assert.ok(Date.now() - t0 < 3000);
   assert.ok(c.error);
   assert.equal(fake.outWaiters.length, 0, 'the pending write was cancelled');
+  // A stream that is open when the writes stop: only the write's own time
+  // limit can end it (no OKAY wait has started yet).
+  const f1 = new FakeAdbd({ stallOut: 2 });
+  const c1 = await client(f1, { ...FAST, write: 400 });
+  const sync = await c1.sync();
+  const t1 = Date.now();
+  await assert.rejects(sync.push('/tmp/x', new Uint8Array(100)), (e) => e.kind === 'timeout' && /sending to the console/.test(e.message));
+  assert.ok(Date.now() - t1 < 3000);
   // Through the transport: the action fails and the next check is not stuck on busy.
   const f2 = new FakeAdbd({ stallOut: true });
   const t = usbTransport({ usb: fakeUsb([f2.device]), storage: memoryStorage(), rules: RULES, timeouts: { ...FAST, write: 400 } });
