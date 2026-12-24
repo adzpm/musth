@@ -136,6 +136,18 @@ class ServerTest(unittest.TestCase):
         # And then there is nothing left to restore.
         self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
 
+    def test_a_new_page_does_not_chain_onto_an_older_one(self):
+        """Sends from one page form a chain; a send from another page (a
+        reload, or the owner's own session) puts back what is active now."""
+        tok = {"X-Musth-Token": "t0k"}
+        self.req("POST", "/api/console/send?name=one&session=a", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=two&session=a", b"PK\x03\x04", tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
+        self.req("POST", "/api/console/send?name=three&session=b", b"PK\x03\x04", tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "musth-two")
+        self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(self.console.active, "musth-two")
+
     def test_stale_state_file_is_ignored(self):
         tok = {"X-Musth-Token": "t0k"}
         path = os.path.join(self.tmp, "s.json")

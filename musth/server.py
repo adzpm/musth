@@ -208,15 +208,19 @@ def make_handler(token, console, state, port_holder):
             # What to put back is read from the console right before the
             # apply, never from an older session: it is the theme that was
             # active before this run of builder applies. A chain of sends
-            # keeps the first one; anything else (the owner switched themes,
-            # another machine applied one, a stale file) starts afresh.
+            # from the same page keeps the first one; anything else (the
+            # owner switched themes, another page or machine applied one, a
+            # stale file) starts afresh.
+            session = (query.get("session") or [""])[0][:64] or None
             before = console.status()
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
             prev = state.data.get("previous")
             ours = state.data.get("applied")
-            if not (prev and ours and before["active"] == ours):
+            same_page = session == state.data.get("session")
+            if not (prev and ours and before["active"] == ours and same_page):
                 state.data["previous"] = {"active": before["active"], "font": before["font"]}
+            state.data["session"] = session
             folder = console.install(slug, body)
             installed = state.data.setdefault("installed", [])
             if folder not in installed:

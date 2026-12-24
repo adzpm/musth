@@ -124,8 +124,9 @@ that on the console). Undo history starts afresh on reload.
   console's theme folder, makes it active the way Theme Picker does, and
   shows a capture of the console screen in the corner of the preview. The
   console menu has `Capture console screen`, `Put back` (the theme that was
-  active right before the builder's own apply), `Remove sent themes` (only the
-  `musth-` folders sent from this machine, never the active one) and `Check
+  active right before this page's first send; a reload starts afresh), one
+  `Remove musth-… from the console` item per theme sent from this machine
+  (never the active one; each is removed only when you pick it) and `Check
   again`.
 - **Variants**: four starting points in `variants/`, one per main menu
   layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the

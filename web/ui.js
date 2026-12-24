@@ -1121,6 +1121,10 @@ export async function consoleAction(fn) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Sends from this page load form one chain for "Put back"; a reload starts a
+// new one, so Put back never reaches past what was active when it started.
+const PAGE_SESSION = Math.random().toString(36).slice(2, 12);
+
 export async function capture(caption) {
   const blob = await api('/api/console/screenshot', { method: 'POST' });
   if (consoleState.shot) URL.revokeObjectURL(consoleState.shot.url);
@@ -1132,7 +1136,7 @@ export async function sendToConsole() {
   const name = slug(state.theme.name);
   toast(`Building and sending musth-${name}…`);
   const zip = await buildArchive();
-  await api(`/api/console/send?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: zip });
+  await api(`/api/console/send?name=${encodeURIComponent(name)}&session=${PAGE_SESSION}`, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: zip });
   toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
   await sleep(10000);
   await capture(`Console: musth-${name}`);
@@ -1149,10 +1153,11 @@ export function removable(s = consoleState.status) {
   return (s.installed || []).filter((f) => f !== s.active);
 }
 
-export async function removeSent() {
-  const list = removable();
-  for (const folder of list) await api('/api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
-  toast(`Removed ${list.join(', ')} from the console.`);
+// Removes one musth- folder sent from this machine (never the active one),
+// named in the menu, so themes kept on purpose are not swept away.
+export async function removeSent(folder) {
+  await api('/api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
+  toast(`Removed ${folder} from the console.`);
 }
 
 // The status line, the main action and a menu with the others.
@@ -1172,7 +1177,7 @@ export function consoleWidget() {
     const items = [
       ['Capture console screen', () => consoleAction(() => capture()), s.connected],
       [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
-      [`Remove sent themes (${removable(s).length})`, () => consoleAction(removeSent), s.connected && removable(s).length > 0],
+      ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
       ['Check again', () => checkConsole(), true],
     ];
     for (const [label, fn, ok] of items) {

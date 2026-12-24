@@ -297,3 +297,4 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
   .top input.name { width: 120px; }
 }
 .file-pick { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 1360px) { .stage-bar > .dim { display: none; } }
