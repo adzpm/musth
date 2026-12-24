@@ -1,4 +1,4 @@
-import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col } from './scheme.js';
+import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS } from './scheme.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
@@ -25,23 +25,14 @@ const fontCache = new Map(); // id -> { family, bytes, metrics, license }
 // Each control edits one path of the theme model.
 const GROUPS = [
   ['Colours', [
-    ['colors.background', 'color', 'Background'],
-    ['colors.text', 'color', 'Text'],
-    ['colors.muted', 'color', 'Muted text'],
-    ['colors.accent', 'color', 'Accent'],
-    ['colors.focus', 'color', 'Focused item'],
-    ['colors.focusText', 'color', 'Focused text'],
-    ['colors.panel', 'color', 'Item / cell fill'],
-    ['colors.header', 'color', 'Header bar'],
-    ['colors.footer', 'color', 'Footer bar'],
-    ['colors.icon', 'color', 'Icons'],
-    ['colors.iconFocus', 'color', 'Focused icon'],
-    ['overrides', 'resetOverrides', 'Per-part colours', null, null,
-      'Click a part in the preview to give it its own colour; the palette above then no longer moves it.'],
+    ['colors', 'palette', 'Colours', null, null,
+      'Your colours. Every part colour either uses one of these by name, so changing it here changes every part that uses it, or has a colour of its own.'],
+    ['other', 'slots', 'Screens the preview does not draw'],
   ]],
   ['Wallpaper', [
     ['wallpaper.mode', 'seg', 'Kind', [['flat', 'Flat'], ['gradient', 'Gradient'], ['image', 'Image']]],
-    ['wallpaper.color2', 'color', 'Gradient to', null, (t) => t.wallpaper.mode === 'gradient'],
+    ['screen.background', 'slot', 'Background'],
+    ['screen.gradient', 'slot', 'Gradient to', null, (t) => t.wallpaper.mode === 'gradient'],
     ['wallpaper.direction', 'seg', 'Direction', [['vertical', 'Down'], ['horizontal', 'Across']], (t) => t.wallpaper.mode === 'gradient'],
     ['wallpaper.image', 'file', 'Image', null, (t) => t.wallpaper.mode === 'image'],
     ['wallpaper.darken', 'range', 'Darken', [0, 200, 5], (t) => t.wallpaper.mode === 'image'],
@@ -49,6 +40,8 @@ const GROUPS = [
     ['wallpaper.motion.video', 'video', 'Video or frames', null, (t) => t.wallpaper.motion.kind === 'video',
       'An H.264 MP4 (as the stock theme uses), or several pictures in order, which become one at 12 frames a second.'],
     ['wallpaper.motion.seconds', 'range', 'Loop length, s', [3, 30, 1], (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind)],
+    ['motion.colour', 'slot', 'Moving colour', null, (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind) && t.wallpaper.mode !== 'gradient'],
+    ['motion.light', 'slot', 'Moving light', null, (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind)],
     ['wallpaper.motion.scope', 'seg', 'Plays on', [['main', 'Main menu'], ['all', 'Every screen']], (t) => t.wallpaper.motion.kind !== 'none'],
     ['wallpaper.motion.saver', 'check', 'Also as screensaver', null, (t) => t.wallpaper.motion.kind !== 'none',
       'Used when the console\'s screensaver is set to play the theme video. Moving backgrounds need Video Wallpaper on in the console\'s Customisation; with it off the first frame shows.'],
@@ -87,10 +80,12 @@ const GROUPS = [
   ]],
   ['Header and footer', [
     ['header.height', 'range', 'Header height', [24, 72, 1]],
+    ['header.bar', 'slot', 'Header bar colour'],
     ['header.barAlpha', 'range', 'Header bar', [0, 255, 5]],
     ['header.clock', 'seg', 'Clock', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['hidden', 'Off']]],
     ['header.battery', 'check', 'Battery'],
     ['footer.height', 'range', 'Footer height', [24, 72, 1]],
+    ['footer.bar', 'slot', 'Footer bar colour'],
     ['footer.barAlpha', 'range', 'Footer bar', [0, 255, 5]],
     ['footer.hints', 'select', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['around', 'Spread, space around'], ['between', 'Spread, space between'], ['evenly', 'Spread, even space'], ['hidden', 'Off']]],
   ]],
@@ -123,6 +118,9 @@ const usedIds = new Set();
 // One control row for a spec [path, kind, label, options, when, note].
 function makeRow(spec, prefix = 'c-') {
   const [path, kind, text, opts, when, note] = spec;
+  if (kind === 'slot') return { ...slotRow(path, text), when };
+  if (kind === 'palette') return paletteEditor(note);
+  if (kind === 'slots') return slotBlock(path, text);
   const row = document.createElement('div');
   row.className = 'row';
   let id = prefix + path.replace(/\./g, '-');
@@ -259,18 +257,6 @@ function makeRow(spec, prefix = 'c-') {
     box.append(f, clear);
     sync = () => {
       clear.disabled = !read();
-    };
-  } else if (kind === 'resetOverrides') {
-    const info = document.createElement('span');
-    const reset = document.createElement('button');
-    reset.type = 'button';
-    reset.textContent = 'Link all back';
-    reset.addEventListener('click', () => write({}));
-    box.append(info, reset);
-    sync = () => {
-      const n = Object.keys(read() || {}).length;
-      info.textContent = n ? `${n} set on their own` : 'all follow the palette';
-      reset.disabled = !n;
     };
   } else if (kind === 'resetIcons') {
     const info = document.createElement('span');
@@ -417,14 +403,14 @@ function syncControls() {
 // What a click on each part of the preview edits. Paths point at the same
 // controls as the left panel, so both stay in sync.
 const EDITORS = {
-  background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope'],
+  background: ['Background', ['wallpaper.mode', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope'],
     'A background has no size, radius or padding of its own.'],
-  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height'],
+  header: ['Header bar', ['header.barAlpha', 'header.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
   clock: ['Clock', ['font.header', 'font.id']],
   battery: ['Battery', ['header.battery', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
     'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header.'],
-  footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height'],
+  footer: ['Footer bar', ['footer.barAlpha', 'footer.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
   hint: ['Button hints', ['font.footer', 'geo.hintIconSize'],
     'The same hints appear in the help window and dialogs.'],
@@ -764,83 +750,245 @@ function closeQuick() {
 }
 
 // Controls that only make sense in the quick editor.
-// Colour rows for the part's own slots (see SLOTS in scheme.js). A linked
-// slot follows the palette; picking a colour unlinks it for this part only.
+// Colour rows for the part's own slots (see SLOTS in scheme.js). Each colour
+// either uses one of the theme's named colours (and follows it) or is the
+// part's own.
+const SLOT_WHEN = {
+  'screen.gradient': (t) => t.wallpaper.mode === 'gradient',
+  'motion.colour': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind) && t.wallpaper.mode !== 'gradient',
+  'motion.light': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind),
+};
+
 function slotRows(region) {
   const extra = (EDITORS[region.id] && EDITORS[region.id][3]) || [];
-  if (extra.length) return extra.map(slotRow);
+  if (extra.length) return extra.map((id) => slotRow(id));
   const ids = Object.keys(SLOTS).filter((id) => {
     const s = SLOTS[id];
     if (s.part !== region.id) return false;
     return !s.button || s.button === region.name;
   });
-  return ids.map(slotRow);
+  return ids.map((id) => slotRow(id));
 }
 
-function slotRow(id) {
+const OWN = '';
+
+function slotRow(id, text) {
   const slot = SLOTS[id];
   const row = document.createElement('div');
   row.className = 'row slot';
   const lab = document.createElement('label');
-  lab.textContent = slot.label;
+  lab.textContent = text || slot.label;
   if (slot.shared) lab.title = `Shared: ${slot.shared}`;
   if (slot.shared) lab.textContent += ' (shared)';
   const box = document.createElement('div');
   box.className = 'pair';
-  const set = (v) => {
-    const next = JSON.parse(JSON.stringify(theme));
-    if (v === undefined) delete next.overrides[id];
-    else next.overrides[id] = v;
-    theme = normalize(next);
+  const apply = (next) => {
+    theme = next;
     changed();
   };
-  let input;
-  let hexIn = null;
-  let out = null;
+  const idBase = 'slot-' + id.replace(/\./g, '-');
+  let n = 1;
+  while (document.getElementById(`${idBase}-${n}`)) n++;
   if (slot.alpha) {
-    input = document.createElement('input');
+    const input = document.createElement('input');
     input.type = 'range';
+    input.id = `${idBase}-${n}`;
     Object.assign(input, { min: 0, max: 255, step: 5 });
-    out = document.createElement('output');
+    const out = document.createElement('output');
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'link';
+    const set = (v) => {
+      const next = JSON.parse(JSON.stringify(theme));
+      if (v === undefined) delete next.overrides[id];
+      else next.overrides[id] = v;
+      apply(normalize(next));
+    };
     input.addEventListener('input', () => set(Number(input.value)));
-    box.append(input, out);
-  } else {
-    input = document.createElement('input');
-    input.type = 'color';
-    hexIn = document.createElement('input');
-    hexIn.type = 'text';
-    hexIn.className = 'hex';
-    hexIn.maxLength = 7;
-    hexIn.spellcheck = false;
-    hexIn.setAttribute('aria-label', slot.label + ' hex');
-    input.addEventListener('input', () => set(input.value));
-    hexIn.addEventListener('change', () => set(hexIn.value));
-    box.append(input, hexIn);
-  }
-  input.id = 'q-slot-' + id.replace(/\./g, '-');
-  lab.htmlFor = input.id;
-  const link = document.createElement('button');
-  link.type = 'button';
-  link.className = 'link';
-  link.addEventListener('click', () => set(undefined));
-  box.append(link);
-  row.append(lab, box);
-  const sync = () => {
-    const v = col(theme, id);
-    const linked = theme.overrides[id] === undefined;
-    if (slot.alpha) {
+    link.addEventListener('click', () => set(undefined));
+    box.append(input, out, link);
+    lab.htmlFor = input.id;
+    row.append(lab, box);
+    const sync = () => {
+      const v = col(theme, id);
       input.value = v;
       out.textContent = v;
-    } else {
-      input.value = v;
-      if (document.activeElement !== hexIn) hexIn.value = v;
+      const linked = theme.overrides[id] === undefined;
+      link.disabled = linked;
+      link.textContent = linked ? `= ${slot.link}` : `Back to ${slot.link}`;
+      row.classList.toggle('unlinked', !linked);
+    };
+    return { row, sync, when: SLOT_WHEN[id] || null };
+  }
+  // Which colour: one of the named colours, or "Own colour". The swatch shows
+  // the colour in use and picking with it makes the colour the part's own.
+  const pick = document.createElement('select');
+  pick.id = `${idBase}-${n}`;
+  pick.className = 'slot-pick';
+  pick.setAttribute('aria-label', `${lab.textContent}: colour`);
+  const swatch = document.createElement('input');
+  swatch.type = 'color';
+  swatch.setAttribute('aria-label', `${lab.textContent}: own colour`);
+  const hexIn = document.createElement('input');
+  hexIn.type = 'text';
+  hexIn.className = 'hex';
+  hexIn.maxLength = 7;
+  hexIn.spellcheck = false;
+  hexIn.setAttribute('aria-label', `${lab.textContent} hex`);
+  pick.addEventListener('change', () => {
+    apply(pick.value === OWN ? ownSlot(theme, id, col(theme, id)) : linkSlot(theme, id, pick.value));
+  });
+  swatch.addEventListener('input', () => apply(ownSlot(theme, id, swatch.value)));
+  hexIn.addEventListener('change', () => apply(ownSlot(theme, id, hexIn.value)));
+  box.append(swatch, pick, hexIn);
+  lab.htmlFor = pick.id;
+  row.append(lab, box);
+  let optionsSig = '';
+  const sync = () => {
+    const sig = JSON.stringify(theme.colors.map((c) => [c.id, c.name]));
+    if (sig !== optionsSig) {
+      optionsSig = sig;
+      pick.replaceChildren(...theme.colors.map((c) => new Option(c.name, c.id)), new Option('Own colour', OWN));
     }
-    link.disabled = linked;
-    link.textContent = linked ? `= ${slot.link}` : `Link to ${slot.link}`;
-    link.title = linked ? `Follows ${slot.link}; change it to set this part on its own.` : `Follow ${slot.link} again.`;
-    row.classList.toggle('unlinked', !linked);
+    const state = slotState(theme, id);
+    const v = col(theme, id);
+    pick.value = state.link !== undefined ? state.link : OWN;
+    swatch.value = v;
+    if (document.activeElement !== hexIn) hexIn.value = v;
+    hexIn.hidden = state.link !== undefined;
+    row.classList.toggle('unlinked', state.link === undefined);
+  };
+  return { row, sync, when: SLOT_WHEN[id] || null };
+}
+
+// The Colours tab: the theme's named colours, which part colours use by name.
+function paletteEditor(note) {
+  const row = document.createElement('div');
+  row.className = 'palette';
+  const list = document.createElement('div');
+  list.className = 'palette-list';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.textContent = 'Add colour';
+  add.addEventListener('click', () => {
+    const last = theme.colors[theme.colors.length - 1];
+    theme = addColor(theme, '', last ? last.value : '#808080');
+    changed();
+    const names = list.querySelectorAll('input.color-name');
+    if (names.length) {
+      names[names.length - 1].focus();
+      names[names.length - 1].select();
+    }
+  });
+  const p = document.createElement('p');
+  p.className = 'hint';
+  p.textContent = note;
+  row.append(list, add, p);
+  let sig = '';
+  const rows = new Map();
+  const build = () => {
+    list.replaceChildren();
+    rows.clear();
+    for (const c of theme.colors) {
+      const r = document.createElement('div');
+      r.className = 'color-row';
+      r.dataset.id = c.id;
+      const sw = document.createElement('input');
+      sw.type = 'color';
+      sw.setAttribute('aria-label', `${c.name}: colour`);
+      sw.addEventListener('input', () => {
+        theme = setColor(theme, c.id, sw.value);
+        changed();
+      });
+      const name = document.createElement('input');
+      name.type = 'text';
+      name.className = 'color-name';
+      name.maxLength = 32;
+      name.setAttribute('aria-label', 'Colour name');
+      name.addEventListener('change', () => {
+        theme = renameColor(theme, c.id, name.value);
+        changed();
+      });
+      const hexIn = document.createElement('input');
+      hexIn.type = 'text';
+      hexIn.className = 'hex';
+      hexIn.maxLength = 7;
+      hexIn.spellcheck = false;
+      hexIn.setAttribute('aria-label', `${c.name} hex`);
+      hexIn.addEventListener('change', () => {
+        theme = setColor(theme, c.id, hexIn.value);
+        changed();
+      });
+      const uses = document.createElement('span');
+      uses.className = 'uses';
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'link';
+      del.textContent = 'Remove';
+      // Removing a colour in use asks first, in place: the parts that use it
+      // keep the colour as their own.
+      const ask = document.createElement('div');
+      ask.className = 'color-ask';
+      ask.hidden = true;
+      const askText = document.createElement('span');
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.textContent = 'Remove';
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.textContent = 'Keep';
+      ask.append(askText, yes, no);
+      const remove = () => {
+        theme = removeColor(theme, c.id);
+        changed();
+      };
+      del.addEventListener('click', () => {
+        const n = slotsUsing(theme, c.id).length;
+        if (!n) return remove();
+        askText.textContent = `${n} part colour${n === 1 ? '' : 's'} use${n === 1 ? 's' : ''} it and will keep it as ${n === 1 ? 'its' : 'their'} own. `;
+        ask.hidden = false;
+        no.focus();
+      });
+      yes.addEventListener('click', remove);
+      no.addEventListener('click', () => {
+        ask.hidden = true;
+        del.focus();
+      });
+      r.append(sw, name, hexIn, uses, del, ask);
+      list.append(r);
+      rows.set(c.id, { sw, name, hexIn, uses });
+    }
+  };
+  const sync = () => {
+    const now = JSON.stringify(theme.colors.map((c) => c.id));
+    if (now !== sig) {
+      sig = now;
+      build();
+    }
+    for (const c of theme.colors) {
+      const r = rows.get(c.id);
+      r.sw.value = c.value;
+      if (document.activeElement !== r.name) r.name.value = c.name;
+      if (document.activeElement !== r.hexIn) r.hexIn.value = c.value;
+      const n = slotsUsing(theme, c.id).length;
+      r.uses.textContent = n ? `${n} use${n === 1 ? '' : 's'}` : 'unused';
+    }
+    add.disabled = theme.colors.length >= MAX_COLORS;
   };
   return { row, sync, when: null };
+}
+
+// A titled block of slot rows for one part (used for the screens the
+// preview does not draw).
+function slotBlock(part, title) {
+  const d = document.createElement('details');
+  d.className = 'ov-block';
+  const sum = document.createElement('summary');
+  sum.textContent = title;
+  d.append(sum);
+  const subs = slotRows({ id: part });
+  for (const b of subs) d.append(b.row);
+  return { row: d, sync: () => subs.forEach((b) => b.sync()), when: null };
 }
 
 function quickExtras(region) {
@@ -1209,14 +1357,14 @@ async function renderIcons() {
   if ($('icons-view').hidden) return;
   buildIconsView();
   const custom = await customIconMap();
-  const sig = JSON.stringify([theme.colors, theme.overrides, theme.icons.tint, theme.icons.stroke, Object.keys(theme.icons.custom).map((k) => k + theme.icons.custom[k].length)]);
+  const sig = JSON.stringify([theme.colors, theme.links, theme.overrides, theme.icons.tint, theme.icons.stroke, Object.keys(theme.icons.custom).map((k) => k + theme.icons.custom[k].length)]);
   if (sig === iconSignature) return;
   iconSignature = sig;
   for (const e of iconTiles) {
     const ctx = e.canvas.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, 96, 96);
-    ctx.fillStyle = theme.colors.background;
+    ctx.fillStyle = col(theme, 'screen.background');
     ctx.fillRect(0, 0, 96, 96);
     ctx.scale(2, 2);
     const colour = tileColour(e.group, e.name);

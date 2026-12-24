@@ -294,7 +294,7 @@ function drawBackground(ctx, t, env, screen) {
   const m = wp.motion;
   if (motionOn(t) && (m.scope === 'all' || screen === 'main') && !env.stillBackground) {
     if (m.kind === 'video') {
-      ctx.fillStyle = t.colors.background;
+      ctx.fillStyle = col(t, 'screen.background');
       ctx.fillRect(0, 0, W, H);
       if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
     } else {
@@ -302,12 +302,12 @@ function drawBackground(ctx, t, env, screen) {
     }
     return;
   }
-  ctx.fillStyle = t.colors.background;
+  ctx.fillStyle = col(t, 'screen.background');
   ctx.fillRect(0, 0, W, H);
   if (wp.mode === 'gradient') {
     const g = wp.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, t.colors.background);
-    g.addColorStop(1, wp.color2);
+    g.addColorStop(0, col(t, 'screen.background'));
+    g.addColorStop(1, col(t, 'screen.gradient'));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   } else if (wp.mode === 'image' && env.wallpaper) {
@@ -318,10 +318,9 @@ function drawBackground(ctx, t, env, screen) {
 function drawHeader(ctx, t, L, env, screen) {
   const { w: W } = SCREEN;
   const hh = L.header.h;
-  fillBox(ctx, 0, 0, W, hh, 0, t.colors.header, t.header.barAlpha);
+  fillBox(ctx, 0, 0, W, hh, 0, col(t, 'header.bar'), t.header.barAlpha);
   hit('header', 0, 0, W, hh);
   const size = t.font.header;
-  const c = t.colors;
   if (t.header.clock !== 'hidden') {
     const align = t.header.clock;
     const ht = L.headerText;
@@ -357,7 +356,7 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const { w: W, h: H } = SCREEN;
   const fh = L.footer.h;
   const top = H - fh;
-  fillBox(ctx, 0, top, W, fh, 0, t.colors.footer, t.footer.barAlpha);
+  fillBox(ctx, 0, top, W, fh, 0, col(t, 'footer.bar'), t.footer.barAlpha);
   hit('footer', 0, top, W, fh);
   if (t.footer.hints === 'hidden') return;
   const size = t.font.footer;
@@ -587,7 +586,6 @@ function drawBoxArt(ctx, t, L) {
 }
 
 function drawGrid(ctx, t, L, env, focus) {
-  const c = t.colors;
   const g = L.grid;
   const n = MAIN_ITEMS.length;
   const slots = [];

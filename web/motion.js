@@ -3,7 +3,7 @@
 // the same code drives the live preview and the frames encoded into the
 // theme's MP4. Original work for musth.
 
-import { mix } from './scheme.js';
+import { col, mix } from './scheme.js';
 
 export const MOTIONS = [
   ['drift', 'Drift'],
@@ -13,9 +13,8 @@ export const MOTIONS = [
 const TAU = Math.PI * 2;
 
 function palette(t) {
-  const c = t.colors;
-  const second = t.wallpaper.mode === 'gradient' ? t.wallpaper.color2 : mix(c.background, c.accent, 0.35);
-  return { base: c.background, second, light: mix(c.background, c.text, 0.16) };
+  const second = t.wallpaper.mode === 'gradient' ? col(t, 'screen.gradient') : col(t, 'motion.colour');
+  return { base: col(t, 'screen.background'), second, light: col(t, 'motion.light') };
 }
 
 // Three large, very soft colour fields wandering on closed paths.

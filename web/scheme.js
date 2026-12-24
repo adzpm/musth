@@ -18,20 +18,25 @@ export const DEFAULT_THEME = {
   version: 1,
   name: 'Untitled',
   author: '',
-  colors: {
-    background: '#1d1c1a',
-    text: '#ecebe6',
-    muted: '#8c8982',
-    accent: '#d9a521',
-    focus: '#2f2d29',
-    focusText: '#ffffff',
-    panel: '#000000',
-    header: '#1d1c1a',
-    footer: '#1d1c1a',
-    icon: '#ecebe6',
-    iconFocus: '#ffffff',
-  },
-  wallpaper: { mode: 'flat', color2: '#000000', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
+  // The theme's own named colours. Part colours link to one of these by id
+  // (t.links) or have a colour of their own (t.overrides).
+  colors: [
+    { id: 'background', name: 'Background', value: '#1d1c1a' },
+    { id: 'text', name: 'Text', value: '#ecebe6' },
+    { id: 'muted', name: 'Muted text', value: '#8c8982' },
+    { id: 'accent', name: 'Accent', value: '#d9a521' },
+    { id: 'focus', name: 'Focused item', value: '#2f2d29' },
+    { id: 'focusText', name: 'Focused text', value: '#ffffff' },
+    { id: 'panel', name: 'Item fill', value: '#000000' },
+    { id: 'header', name: 'Header bar', value: '#1d1c1a' },
+    { id: 'footer', name: 'Footer bar', value: '#1d1c1a' },
+    { id: 'icon', name: 'Icons', value: '#ecebe6' },
+    { id: 'iconFocus', name: 'Focused icon', value: '#ffffff' },
+    { id: 'surface', name: 'Surface', value: '#32312e' },
+    { id: 'line', name: 'Lines', value: '#575653' },
+  ],
+
+  wallpaper: { mode: 'flat', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
   font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
   list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
@@ -39,7 +44,9 @@ export const DEFAULT_THEME = {
   footer: { height: 44, barAlpha: 0, hints: 'left' },
   icons: { stroke: 1.75, tint: true, custom: {} },
   boxart: { listWidth: 380 },
-  // Per-part colours that no longer follow the palette: { slot id: value }.
+  // Per-part colours: { slot id: colour id } for a link to a named colour,
+  // { slot id: value } for a part's own colour (and opacities).
+  links: {},
   overrides: {},
   // Per-part sizes, paddings and positions. null means "worked out by the
   // builder" (the layout it would use anyway).
@@ -134,123 +141,162 @@ const HINT_BUTTONS = ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu'];
 const HINT_NAMES = { lr: 'Left/right', ud: 'Up/down', a: 'A', b: 'B', c: 'C', x: 'X', y: 'Y', z: 'Z', menu: 'Menu' };
 
 export const SLOTS = {
-  'header.title': { part: 'header', label: 'Title text', link: 'Text', from: (t) => t.colors.text },
-  'clock.text': { part: 'clock', label: 'Clock text', link: 'Text', from: (t) => t.colors.text },
-  'battery.normal': { part: 'battery', label: 'Battery', link: 'Text', from: (t) => t.colors.text },
-  'battery.charging': { part: 'battery', label: 'Battery, charging', link: 'Accent', from: (t) => t.colors.accent },
-  'battery.low': { part: 'battery', label: 'Battery, low', link: 'Accent, reddened', from: (t) => mix(t.colors.accent, '#d0342c', 0.75) },
-  'status.active': { part: 'battery', label: 'Wi-Fi/Bluetooth on', link: 'Text', from: (t) => t.colors.text },
-  'status.normal': { part: 'battery', label: 'Wi-Fi/Bluetooth off', link: 'Muted text', from: (t) => t.colors.muted },
-  'hint.glyph': { part: 'hint', label: 'Button icons', link: 'Accent', from: (t) => t.colors.accent },
-  'hint.text': { part: 'hint', label: 'Button text', link: 'Text', from: (t) => t.colors.text },
-  'item.text': { part: 'item', label: 'Text', link: 'Text', from: (t) => t.colors.text },
-  'item.fill': { part: 'item', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
-  'item.disabled': { part: 'item', label: 'Unavailable text', link: 'Muted text', from: (t) => t.colors.muted },
-  'item.mark': { part: 'item', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
+  'screen.background': { part: 'background', label: 'Background', def: 'background' },
+  'screen.gradient': { part: 'background', label: 'Gradient to', def: { value: () => '#000000' } },
+  'motion.colour': { part: 'background', label: 'Moving background, colour', def: { value: (v) => mix(v('background'), v('accent'), 0.35) } },
+  'motion.light': { part: 'background', label: 'Moving background, light', def: { value: (v) => mix(v('background'), v('text'), 0.16) } },
+  'header.bar': { part: 'header', label: 'Bar', def: 'header' },
+  'header.title': { part: 'header', label: 'Title text', def: 'text' },
+  'clock.text': { part: 'clock', label: 'Clock text', def: 'text' },
+  'battery.normal': { part: 'battery', label: 'Battery', def: 'text' },
+  'battery.charging': { part: 'battery', label: 'Battery, charging', def: 'accent' },
+  'battery.low': { part: 'battery', label: 'Battery, low', def: { value: (v) => mix(v('accent'), '#d0342c', 0.75) } },
+  'status.active': { part: 'battery', label: 'Wi-Fi/Bluetooth on', def: 'text' },
+  'status.normal': { part: 'battery', label: 'Wi-Fi/Bluetooth off', def: 'muted' },
+  'footer.bar': { part: 'footer', label: 'Bar', def: 'footer' },
+  'hint.glyph': { part: 'hint', label: 'Button icons', def: 'accent' },
+  'hint.text': { part: 'hint', label: 'Button text', def: 'text' },
+  'item.text': { part: 'item', label: 'Text', def: 'text' },
+  'item.fill': { part: 'item', label: 'Fill', def: 'panel' },
+  'item.disabled': { part: 'item', label: 'Unavailable text', def: 'muted' },
+  'item.mark': { part: 'item', label: 'Mark', def: 'accent' },
   'item.markAlpha': { part: 'item', label: 'Mark opacity', link: 'hidden', alpha: true, from: () => 0 },
-  'focusItem.fill': { part: 'focusItem', label: 'Fill', link: 'Focused item', from: (t) => t.colors.focus },
-  'focusItem.text': { part: 'focusItem', label: 'Text', link: 'Focused text', from: (t) => t.colors.focusText },
-  'focusItem.mark': { part: 'focusItem', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
-  'listIcon.normal': { part: 'icon', label: 'Icon', link: 'Icons', from: (t) => t.colors.icon },
-  'listIcon.focus': { part: 'icon', label: 'Focused icon', link: 'Focused icon', from: (t) => t.colors.iconFocus },
-  'counter.text': { part: 'counter', label: 'Text', link: 'Text', from: (t) => t.colors.text },
-  'counter.fill': { part: 'counter', label: 'Fill', link: 'Background, tinted', from: (t) => mix(t.colors.background, t.colors.text, 0.1) },
+  'focusItem.fill': { part: 'focusItem', label: 'Fill', def: 'focus' },
+  'focusItem.text': { part: 'focusItem', label: 'Text', def: 'focusText' },
+  'focusItem.mark': { part: 'focusItem', label: 'Mark', def: 'accent' },
+  'listIcon.normal': { part: 'icon', label: 'Icon', def: 'icon' },
+  'listIcon.focus': { part: 'icon', label: 'Focused icon', def: 'iconFocus' },
+  'counter.text': { part: 'counter', label: 'Text', def: 'text' },
+  'counter.fill': { part: 'counter', label: 'Fill', def: 'surface' },
   'counter.fillAlpha': { part: 'counter', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'counter.border': { part: 'counter', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'counter.border': { part: 'counter', label: 'Border', def: 'accent' },
   'counter.borderAlpha': { part: 'counter', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'boxart.tint': { part: 'boxart', label: 'Tint', link: 'Text', from: (t) => t.colors.text },
+  'boxart.tint': { part: 'boxart', label: 'Tint', def: 'text', shared: 'also IMAGE_PREVIEW_RECOLOUR, both at opacity 0 unless set' },
   'boxart.tintAlpha': { part: 'boxart', label: 'Tint strength', link: 'none', alpha: true, from: () => 0 },
-  'cell.fill': { part: 'cell', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
-  'cell.fillEnd': { part: 'cell', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'cell.fill') },
-  'cell.text': { part: 'cell', label: 'Label under icon', link: 'Text', from: (t) => t.colors.text },
-  'cell.mark': { part: 'cell', label: 'Frame', link: 'Accent', from: (t) => t.colors.accent },
+  'cell.fill': { part: 'cell', label: 'Fill', def: 'panel' },
+  'cell.fillEnd': { part: 'cell', label: 'Fill, bottom', def: { slot: 'cell.fill' } },
+  'cell.text': { part: 'cell', label: 'Label under icon', def: 'text' },
+  'cell.mark': { part: 'cell', label: 'Frame', def: 'accent' },
   'cell.markAlpha': { part: 'cell', label: 'Frame opacity', link: 'hidden', alpha: true, from: () => 0 },
-  'cellFocus.fill': { part: 'cellFocus', label: 'Fill', link: 'Focused item', from: (t) => t.colors.focus },
-  'cellFocus.fillEnd': { part: 'cellFocus', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'cellFocus.fill') },
+  'cellFocus.fill': { part: 'cellFocus', label: 'Fill', def: 'focus' },
+  'cellFocus.fillEnd': { part: 'cellFocus', label: 'Fill, bottom', def: { slot: 'cellFocus.fill' } },
   'cellFocus.fillAlpha': { part: 'cellFocus', label: 'Fill opacity', link: 'Focus fill', alpha: true, from: (t) => t.list.focusFill },
-  'cellFocus.mark': { part: 'cellFocus', label: 'Mark', link: 'Accent', from: (t) => t.colors.accent },
-  'cellFocus.text': { part: 'cellFocus', label: 'Label under icon', link: 'Focused text', from: (t) => t.colors.focusText },
-  'menuIcon.normal': { part: 'cellIcon', label: 'Icon', link: 'Icons', from: (t) => t.colors.icon },
-  'menuIcon.focus': { part: 'cellIcon', label: 'Focused icon', link: 'Focused icon', from: (t) => t.colors.iconFocus },
-  'label.text': { part: 'nameLabel', label: 'Text', link: 'Text', from: (t) => t.colors.text },
-  'label.fill': { part: 'nameLabel', label: 'Fill', link: 'Item / cell fill', from: (t) => t.colors.panel },
-  'label.fillEnd': { part: 'nameLabel', label: 'Fill, bottom', link: 'Fill', from: (t) => col(t, 'label.fill') },
-  'label.border': { part: 'nameLabel', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'cellFocus.mark': { part: 'cellFocus', label: 'Mark', def: 'accent' },
+  'cellFocus.text': { part: 'cellFocus', label: 'Label under icon', def: 'focusText' },
+  'menuIcon.normal': { part: 'cellIcon', label: 'Icon', def: 'icon' },
+  'menuIcon.focus': { part: 'cellIcon', label: 'Focused icon', def: 'iconFocus' },
+  'label.text': { part: 'nameLabel', label: 'Text', def: 'text' },
+  'label.fill': { part: 'nameLabel', label: 'Fill', def: 'panel' },
+  'label.fillEnd': { part: 'nameLabel', label: 'Fill, bottom', def: { slot: 'label.fill' } },
+  'label.border': { part: 'nameLabel', label: 'Border', def: 'accent' },
   'label.borderAlpha': { part: 'nameLabel', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
   'label.fillAlpha': { part: 'nameLabel', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.launcher.cellAlpha },
   // Overlays: windows the frontend draws over a screen.
-  'msg.fill': { part: 'ovMessage', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'msg.fill': { part: 'ovMessage', label: 'Fill', def: 'surface' },
   'msg.fillAlpha': { part: 'ovMessage', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'msg.border': { part: 'ovMessage', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'msg.border': { part: 'ovMessage', label: 'Border', def: 'accent' },
   'msg.borderAlpha': { part: 'ovMessage', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'msg.text': { part: 'ovMessage', label: 'Text', link: 'Text', from: (t) => t.colors.text },
-  'msg.success': { part: 'ovMessage', label: 'Border, success', link: 'green', from: () => '#4d9e4d' },
-  'msg.warning': { part: 'ovMessage', label: 'Border, warning', link: 'amber', from: () => '#d9a33a' },
-  'msg.error': { part: 'ovMessage', label: 'Border, error', link: 'red', from: () => '#c24b4b' },
-  'help.fill': { part: 'ovHelp', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t), shared: 'also the progress window' },
+  'msg.text': { part: 'ovMessage', label: 'Text', def: 'text' },
+  'msg.success': { part: 'ovMessage', label: 'Border, success', def: { value: () => '#4d9e4d' } },
+  'msg.warning': { part: 'ovMessage', label: 'Border, warning', def: { value: () => '#d9a33a' } },
+  'msg.error': { part: 'ovMessage', label: 'Border, error', def: { value: () => '#c24b4b' } },
+  'help.fill': { part: 'ovHelp', label: 'Fill', def: 'surface', shared: 'also the progress window' },
   'help.fillAlpha': { part: 'ovHelp', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
-  'help.border': { part: 'ovHelp', label: 'Border and lines', link: 'Background, lines', from: (t) => lineOf(t), shared: 'also the progress window' },
+  'help.border': { part: 'ovHelp', label: 'Border and lines', def: 'line', shared: 'also the progress window' },
   'help.borderAlpha': { part: 'ovHelp', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
-  'help.title': { part: 'ovHelp', label: 'Title', link: 'Accent', from: (t) => t.colors.accent, shared: 'also the progress window' },
-  'help.text': { part: 'ovHelp', label: 'Text', link: 'Text', from: (t) => t.colors.text, shared: 'also the progress window' },
-  'dlg.fill': { part: 'ovDialog', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'help.title': { part: 'ovHelp', label: 'Title', def: 'accent', shared: 'also the progress window' },
+  'help.text': { part: 'ovHelp', label: 'Text', def: 'text', shared: 'also the progress window' },
+  'dlg.fill': { part: 'ovDialog', label: 'Fill', def: 'surface' },
   'dlg.fillAlpha': { part: 'ovDialog', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'dlg.border': { part: 'ovDialog', label: 'Border and lines', link: 'Background, lines', from: (t) => lineOf(t) },
+  'dlg.border': { part: 'ovDialog', label: 'Border and lines', def: 'line' },
   'dlg.borderAlpha': { part: 'ovDialog', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'dlg.title': { part: 'ovDialog', label: 'Title', link: 'Accent', from: (t) => t.colors.accent },
-  'dlg.text': { part: 'ovDialog', label: 'Text and options', link: 'Text', from: (t) => t.colors.text },
-  'dlg.option': { part: 'ovDialog', label: 'Chosen option text', link: 'Focused text', from: (t) => t.colors.focusText },
-  'dlg.selection': { part: 'ovDialog', label: 'Chosen option fill', link: 'Focused item', from: (t) => t.colors.focus },
+  'dlg.title': { part: 'ovDialog', label: 'Title', def: 'accent' },
+  'dlg.text': { part: 'ovDialog', label: 'Text and options', def: 'text' },
+  'dlg.option': { part: 'ovDialog', label: 'Chosen option text', def: 'focusText' },
+  'dlg.selection': { part: 'ovDialog', label: 'Chosen option fill', def: 'focus' },
   'dlg.selectionAlpha': { part: 'ovDialog', label: 'Chosen option opacity', link: 'opaque', alpha: true, from: () => 255 },
   'dlg.dim': { part: 'ovDialog', label: 'Screen dimming', link: 'medium', alpha: true, from: () => 160, shared: 'also the progress window' },
-  'bar.fill': { part: 'ovBar', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t), shared: 'volume and brightness' },
+  'bar.fill': { part: 'ovBar', label: 'Fill', def: 'surface', shared: 'volume and brightness' },
   'bar.fillAlpha': { part: 'ovBar', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume and brightness' },
-  'bar.border': { part: 'ovBar', label: 'Border', link: 'Background, lines', from: (t) => lineOf(t), shared: 'volume and brightness' },
+  'bar.border': { part: 'ovBar', label: 'Border', def: 'line', shared: 'volume and brightness' },
   'bar.borderAlpha': { part: 'ovBar', label: 'Border opacity', link: 'none', alpha: true, from: () => 0, shared: 'volume and brightness' },
-  'bar.icon': { part: 'ovBar', label: 'Icon', link: 'Text', from: (t) => t.colors.text, shared: 'volume and brightness' },
+  'bar.icon': { part: 'ovBar', label: 'Icon', def: 'text', shared: 'volume and brightness' },
   'bar.iconAlpha': { part: 'ovBar', label: 'Icon tint strength', link: 'full', alpha: true, from: () => 255, shared: 'volume and brightness' },
-  'bar.track': { part: 'ovBar', label: 'Track', link: 'Background, lines', from: (t) => lineOf(t), shared: 'volume, brightness and the progress window' },
+  'bar.track': { part: 'ovBar', label: 'Track', def: 'line', shared: 'volume, brightness and the progress window' },
   'bar.trackAlpha': { part: 'ovBar', label: 'Track opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
-  'bar.value': { part: 'ovBar', label: 'Level', link: 'Accent', from: (t) => t.colors.accent, shared: 'volume, brightness and the progress window' },
+  'bar.value': { part: 'ovBar', label: 'Level', def: 'accent', shared: 'volume, brightness and the progress window' },
   'bar.valueAlpha': { part: 'ovBar', label: 'Level opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
-  'osk.fill': { part: 'ovKeyboard', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'osk.fill': { part: 'ovKeyboard', label: 'Fill', def: 'background' },
   'osk.fillAlpha': { part: 'ovKeyboard', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'osk.border': { part: 'ovKeyboard', label: 'Border', link: 'Background, lines', from: (t) => lineOf(t) },
+  'osk.border': { part: 'ovKeyboard', label: 'Border', def: 'line' },
   'osk.borderAlpha': { part: 'ovKeyboard', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'osk.text': { part: 'ovKeyboard', label: 'Key text', link: 'Text', from: (t) => t.colors.text },
-  'osk.textFocus': { part: 'ovKeyboard', label: 'Focused key text', link: 'Focused text', from: (t) => t.colors.focusText },
-  'osk.key': { part: 'ovKeyboard', label: 'Key', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'osk.text': { part: 'ovKeyboard', label: 'Key text', def: 'text' },
+  'osk.textFocus': { part: 'ovKeyboard', label: 'Focused key text', def: 'focusText' },
+  'osk.key': { part: 'ovKeyboard', label: 'Key', def: 'surface' },
   'osk.keyAlpha': { part: 'ovKeyboard', label: 'Key opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'osk.keyFocus': { part: 'ovKeyboard', label: 'Focused key', link: 'Focused item', from: (t) => t.colors.focus },
+  'osk.keyFocus': { part: 'ovKeyboard', label: 'Focused key', def: 'focus' },
   'osk.keyFocusAlpha': { part: 'ovKeyboard', label: 'Focused key opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'osk.keyBorder': { part: 'ovKeyboard', label: 'Key border', link: 'Background, lines', from: (t) => lineOf(t) },
+  'osk.keyBorder': { part: 'ovKeyboard', label: 'Key border', def: 'line' },
   'osk.keyBorderAlpha': { part: 'ovKeyboard', label: 'Key border opacity', link: 'none', alpha: true, from: () => 0 },
-  'osk.keyBorderFocus': { part: 'ovKeyboard', label: 'Focused key border', link: 'Accent', from: (t) => t.colors.accent },
+  'osk.keyBorderFocus': { part: 'ovKeyboard', label: 'Focused key border', def: 'accent' },
   'osk.keyBorderFocusAlpha': { part: 'ovKeyboard', label: 'Focused key border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'load.fill': { part: 'ovLoading', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'load.fill': { part: 'ovLoading', label: 'Fill', def: 'background' },
   'load.fillAlpha': { part: 'ovLoading', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'load.text': { part: 'ovLoading', label: 'Text', link: 'Text', from: (t) => t.colors.text },
-  'charge.fill': { part: 'ovCharging', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'load.text': { part: 'ovLoading', label: 'Text', def: 'text' },
+  'charge.fill': { part: 'ovCharging', label: 'Fill', def: 'background' },
   'charge.fillAlpha': { part: 'ovCharging', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'charge.text': { part: 'ovCharging', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'charge.text': { part: 'ovCharging', label: 'Text', def: 'text' },
+  // Colours of screens the preview does not draw.
+  'footer.text': { part: 'other', label: 'Video player text (FOOTER_TEXT)', def: 'text' },
+  'roll.text': { part: 'other', label: 'Passcode digits', def: 'muted' },
+  'roll.fill': { part: 'other', label: 'Passcode fill', def: 'surface' },
+  'roll.selectText': { part: 'other', label: 'Passcode chosen digit', def: 'focusText' },
+  'roll.selectFill': { part: 'other', label: 'Passcode chosen fill', def: 'focus' },
+  'roll.border': { part: 'other', label: 'Passcode border', def: 'line' },
+  'terminal.text': { part: 'other', label: 'Terminal text', def: 'text' },
+  'terminal.background': { part: 'other', label: 'Terminal background', def: 'background' },
 };
 for (const b of HINT_BUTTONS) {
-  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, link: 'Button icons', from: (t) => col(t, 'hint.glyph') };
-  SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, link: 'Button text', from: (t) => col(t, 'hint.text') };
+  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' } };
+  SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
+}
+
+// Where a colour slot gets its colour: { link: colour id } or { value }.
+// Explicit choices first; otherwise the slot's default (`def`): a link to the
+// named colour with that id when the theme has it, a computed colour of its
+// own, or whatever another slot has.
+function namedValue(t, id) {
+  const c = Array.isArray(t.colors) && t.colors.find((x) => x.id === id);
+  return c ? c.value : undefined;
+}
+
+const STARTER = Object.fromEntries(DEFAULT_THEME.colors.map((c) => [c.id, c.value]));
+
+export function slotState(t, id, depth = 0) {
+  const o = t.overrides && t.overrides[id];
+  if (o !== undefined) return { value: o };
+  const l = t.links && t.links[id];
+  if (l && namedValue(t, l) !== undefined) return { link: l };
+  const d = SLOTS[id].def;
+  if (typeof d === 'string') return namedValue(t, d) !== undefined ? { link: d } : { value: STARTER[d] };
+  if (d.slot && depth < 4) return slotState(t, d.slot, depth + 1);
+  return { value: d.value((rid) => namedValue(t, rid) ?? STARTER[rid]) };
 }
 
 // The colour (or opacity) a slot has in theme t.
-function surfaceOf(t) {
-  return mix(t.colors.background, t.colors.text, 0.1);
-}
-
-function lineOf(t) {
-  return mix(t.colors.background, t.colors.text, 0.28);
-}
-
 export function col(t, id) {
-  const o = t.overrides && t.overrides[id];
-  return o !== undefined ? o : SLOTS[id].from(t);
+  const slot = SLOTS[id];
+  if (slot.alpha) {
+    const o = t.overrides && t.overrides[id];
+    return o !== undefined ? o : slot.from(t);
+  }
+  const s = slotState(t, id);
+  return s.link !== undefined ? namedValue(t, s.link) : s.value;
+}
+
+// How many colour slots link to the named colour `cid`.
+export function slotsUsing(t, cid) {
+  return Object.keys(SLOTS).filter((id) => !SLOTS[id].alpha && slotState(t, id).link === cid);
 }
 
 function cleanOverrides(v) {
@@ -270,6 +316,106 @@ function cleanOverrides(v) {
   return out;
 }
 
+// The palette before named colours: fixed roles in an object. Each role
+// becomes a named colour with the same id, and the two shades musth used to
+// derive from background and text become colours of their own.
+const OLD_ROLE_NAMES = { background: 'Background', text: 'Text', muted: 'Muted text', accent: 'Accent', focus: 'Focused item', focusText: 'Focused text', panel: 'Item fill', header: 'Header bar', footer: 'Footer bar', icon: 'Icons', iconFocus: 'Focused icon' };
+
+export const MAX_COLORS = 64;
+const COLOR_ID = /^[A-Za-z0-9_-]{1,32}$/;
+
+function cleanColors(v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const role = (k) => hex(v[k], STARTER[k]);
+    const list = Object.keys(OLD_ROLE_NAMES).map((k) => ({ id: k, name: OLD_ROLE_NAMES[k], value: role(k) }));
+    list.push({ id: 'surface', name: 'Surface', value: mix(role('background'), role('text'), 0.1) });
+    list.push({ id: 'line', name: 'Lines', value: mix(role('background'), role('text'), 0.28) });
+    return list;
+  }
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  const seen = new Set();
+  for (const c of v) {
+    if (!c || typeof c !== 'object' || !COLOR_ID.test(String(c.id)) || seen.has(String(c.id))) continue;
+    seen.add(String(c.id));
+    const name = typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 32) : String(c.id);
+    out.push({ id: String(c.id), name, value: hex(c.value, '#808080') });
+    if (out.length >= MAX_COLORS) break;
+  }
+  return out;
+}
+
+// Every colour slot ends up either linked to a named colour or with a colour
+// of its own, so what a theme looks like never depends on hidden defaults.
+function settleSlots(t, givenLinks) {
+  const links = {};
+  if (givenLinks && typeof givenLinks === 'object') {
+    for (const [id, cid] of Object.entries(givenLinks)) {
+      if (SLOTS[id] && !SLOTS[id].alpha && t.overrides[id] === undefined && namedValue(t, cid) !== undefined) links[id] = cid;
+    }
+  }
+  t.links = links;
+  for (const id of Object.keys(SLOTS)) {
+    if (SLOTS[id].alpha || t.overrides[id] !== undefined || links[id]) continue;
+    const s = slotState(t, id);
+    if (s.link !== undefined) links[id] = s.link;
+    else t.overrides[id] = s.value;
+  }
+}
+
+// ---------------------------------------------------------------- named colours
+
+// Operations on the Colours list and on a slot's choice. Each returns a new
+// normalized theme and leaves `t` alone.
+export function addColor(t, name, value) {
+  const next = clone(t);
+  let n = next.colors.length + 1;
+  while (next.colors.some((c) => c.id === `c${n}`)) n++;
+  next.colors.push({ id: `c${n}`, name: (name || `Colour ${n}`).slice(0, 32), value: hex(value, '#808080') });
+  return normalize(next);
+}
+
+export function renameColor(t, id, name) {
+  const next = clone(t);
+  const c = next.colors.find((x) => x.id === id);
+  if (c && typeof name === 'string' && name.trim()) c.name = name.trim().slice(0, 32);
+  return normalize(next);
+}
+
+export function setColor(t, id, value) {
+  const next = clone(t);
+  const c = next.colors.find((x) => x.id === id);
+  if (c) c.value = hex(value, c.value);
+  return normalize(next);
+}
+
+// Parts that used the colour keep the value as their own.
+export function removeColor(t, id) {
+  const next = clone(t);
+  const value = namedValue(next, id);
+  for (const [slot, cid] of Object.entries(next.links)) {
+    if (cid !== id) continue;
+    delete next.links[slot];
+    next.overrides[slot] = value;
+  }
+  next.colors = next.colors.filter((c) => c.id !== id);
+  return normalize(next);
+}
+
+export function linkSlot(t, slot, id) {
+  const next = clone(t);
+  delete next.overrides[slot];
+  next.links[slot] = id;
+  return normalize(next);
+}
+
+export function ownSlot(t, slot, value) {
+  const next = clone(t);
+  delete next.links[slot];
+  next.overrides[slot] = hex(value, col(t, slot));
+  return normalize(next);
+}
+
 // INI colour: six hex digits, upper case, no '#'.
 const ini = (h) => hex(h).slice(1).toUpperCase();
 
@@ -285,16 +431,21 @@ export function normalize(input) {
   if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.trim().slice(0, 48);
   if (typeof src.author === 'string') out.author = src.author.trim().slice(0, 64);
   out.overrides = cleanOverrides(src.overrides);
+  const colors = cleanColors(src.colors);
+  if (colors) out.colors = colors;
+  // The old gradient end colour is the background's "Gradient to" now.
+  if (src.wallpaper && src.wallpaper.color2 !== undefined && out.overrides['screen.gradient'] === undefined && !(src.links && src.links['screen.gradient'])) {
+    out.overrides['screen.gradient'] = hex(src.wallpaper.color2, '#000000');
+  }
   for (const group of Object.keys(out)) {
     const def = out[group];
-    if (!def || typeof def !== 'object') continue;
+    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides') continue;
     const given = src[group] && typeof src[group] === 'object' ? src[group] : {};
     for (const key of Object.keys(def)) {
       const path = `${group}.${key}`;
       const v = given[key];
       if (v === undefined) continue;
-      if (group === 'colors' || key === 'color2') def[key] = hex(v, def[key]);
-      else if (ENUMS[path]) def[key] = ENUMS[path].includes(v) ? v : def[key];
+      if (ENUMS[path]) def[key] = ENUMS[path].includes(v) ? v : def[key];
       else if (RANGES[path]) {
         const n = Number(v);
         if (Number.isFinite(n)) {
@@ -318,6 +469,7 @@ export function normalize(input) {
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  settleSlots(out, src.links);
   return out;
 }
 
@@ -607,14 +759,6 @@ function section(name, pairs) {
   return lines.join('\n');
 }
 
-function palette(t) {
-  const c = t.colors;
-  return {
-    ...c,
-    surface: mix(c.background, c.text, 0.1),
-    line: mix(c.background, c.text, 0.28),
-  };
-}
 
 // A fill with a different bottom colour becomes a top-to-bottom gradient.
 export function gradientDir(t, part) {
@@ -622,7 +766,6 @@ export function gradientDir(t, part) {
 }
 
 function navPairs(t) {
-  const c = t.colors;
   const hidden = t.footer.hints === 'hidden';
   const pairs = [
     ['ALIGNMENT', NAV_ALIGN[t.footer.hints]],
@@ -641,7 +784,6 @@ function navPairs(t) {
 }
 
 export function defaultIni(t, motion = motionOn(t)) {
-  const c = palette(t);
   const L = layout(t);
   const wp = t.wallpaper;
   const gradient = wp.mode === 'gradient';
@@ -652,10 +794,10 @@ export function defaultIni(t, motion = motionOn(t)) {
 
   const s = [];
   s.push(section('background', [
-    ['BACKGROUND', ini(c.background)],
+    ['BACKGROUND', ini(col(t, 'screen.background'))],
     // A video plays underneath the screen, which must be see-through there.
     ['BACKGROUND_ALPHA', motion && t.wallpaper.motion.scope === 'all' ? 0 : 255],
-    ['BACKGROUND_GRADIENT_COLOR', ini(gradient ? wp.color2 : c.background)],
+    ['BACKGROUND_GRADIENT_COLOR', ini(gradient ? col(t, 'screen.gradient') : col(t, 'screen.background'))],
     ['BACKGROUND_GRADIENT_START', 0],
     ['BACKGROUND_GRADIENT_STOP', 255],
     ['BACKGROUND_GRADIENT_DIRECTION', gradient && !(motion && t.wallpaper.motion.scope === 'all') ? (wp.direction === 'horizontal' ? 2 : 1) : 0],
@@ -712,14 +854,14 @@ export function defaultIni(t, motion = motionOn(t)) {
   ]));
   s.push(section('footer', [
     ['FOOTER_HEIGHT', t.footer.height],
-    ['FOOTER_BACKGROUND', ini(c.footer)],
+    ['FOOTER_BACKGROUND', ini(col(t, 'footer.bar'))],
     ['FOOTER_BACKGROUND_ALPHA', t.footer.barAlpha],
-    ['FOOTER_TEXT', ini(c.text)],
+    ['FOOTER_TEXT', ini(col(t, 'footer.text'))],
     ['FOOTER_TEXT_ALPHA', 255],
   ]));
   s.push(section('header', [
     ['HEADER_HEIGHT', t.header.height],
-    ['HEADER_BACKGROUND', ini(c.header)],
+    ['HEADER_BACKGROUND', ini(col(t, 'header.bar'))],
     ['HEADER_BACKGROUND_ALPHA', t.header.barAlpha],
     ['HEADER_TEXT', ini(col(t, 'header.title'))],
     ['HEADER_TEXT_ALPHA', 255],
@@ -749,7 +891,7 @@ export function defaultIni(t, motion = motionOn(t)) {
   s.push(section('grid', [
     // Grids are only switched on for the main menu, in muxlaunch.ini.
     ['NAVIGATION_TYPE', 2],
-    ['BACKGROUND', ini(c.background)], ['BACKGROUND_ALPHA', 0],
+    ['BACKGROUND', ini(col(t, 'screen.background'))], ['BACKGROUND_ALPHA', 0],
     ['COLUMN_COUNT', 0], ['ROW_COUNT', 0],
   ]));
   s.push(section('list', [
@@ -795,7 +937,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['IMAGE_LIST_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_LIST_RECOLOUR_ALPHA', col(t, 'boxart.tintAlpha')],
     ['IMAGE_LIST_PAD_TOP', 0], ['IMAGE_LIST_PAD_BOTTOM', 0], ['IMAGE_LIST_PAD_LEFT', 0], ['IMAGE_LIST_PAD_RIGHT', 0],
     ['IMAGE_PREVIEW_ALPHA', 255], ['IMAGE_PREVIEW_RADIUS', Math.min(t.list.radius, 12)],
-    ['IMAGE_PREVIEW_RECOLOUR', ini(c.text)], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
+    ['IMAGE_PREVIEW_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
   ]));
   s.push(section('charging', [
     ['CHARGER_BACKGROUND', ini(col(t, 'charge.fill'))], ['CHARGER_BACKGROUND_ALPHA', col(t, 'charge.fillAlpha')],
@@ -839,12 +981,12 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['BAR_ICON', ini(col(t, 'bar.icon'))], ['BAR_ICON_ALPHA', col(t, 'bar.iconAlpha')],
   ]));
   s.push(section('roll', [
-    ['ROLL_TEXT', ini(c.muted)], ['ROLL_TEXT_ALPHA', 255],
-    ['ROLL_BACKGROUND', ini(c.surface)], ['ROLL_BACKGROUND_ALPHA', 255], ['ROLL_RADIUS', Math.min(t.list.radius, 12)],
-    ['ROLL_SELECT_TEXT', ini(c.focusText)], ['ROLL_SELECT_TEXT_ALPHA', 255],
-    ['ROLL_SELECT_BACKGROUND', ini(c.focus)], ['ROLL_SELECT_BACKGROUND_ALPHA', 255],
+    ['ROLL_TEXT', ini(col(t, 'roll.text'))], ['ROLL_TEXT_ALPHA', 255],
+    ['ROLL_BACKGROUND', ini(col(t, 'roll.fill'))], ['ROLL_BACKGROUND_ALPHA', 255], ['ROLL_RADIUS', Math.min(t.list.radius, 12)],
+    ['ROLL_SELECT_TEXT', ini(col(t, 'roll.selectText'))], ['ROLL_SELECT_TEXT_ALPHA', 255],
+    ['ROLL_SELECT_BACKGROUND', ini(col(t, 'roll.selectFill'))], ['ROLL_SELECT_BACKGROUND_ALPHA', 255],
     ['ROLL_SELECT_RADIUS', Math.min(t.list.radius, 12)],
-    ['ROLL_BORDER_COLOUR', ini(c.line)], ['ROLL_BORDER_ALPHA', 255], ['ROLL_BORDER_RADIUS', Math.min(t.list.radius, 12)],
+    ['ROLL_BORDER_COLOUR', ini(col(t, 'roll.border'))], ['ROLL_BORDER_ALPHA', 255], ['ROLL_BORDER_RADIUS', Math.min(t.list.radius, 12)],
   ]));
   s.push(section('counter', [
     ['COUNTER_ALIGNMENT', { left: 0, center: 1, right: 2 }[L.counter.align]],
@@ -874,7 +1016,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['ANTIALIASING', 1],
   ]));
   s.push(section('terminal', [
-    ['FOREGROUND', ini(c.text)], ['BACKGROUND', ini(c.background)], ['FONT_SIZE', 15],
+    ['FOREGROUND', ini(col(t, 'terminal.text'))], ['BACKGROUND', ini(col(t, 'terminal.background'))], ['FONT_SIZE', 15],
   ]));
   s.push(section('glyph', [
     ['LIST', t.geo.listIconSize], ['FOOTER', t.geo.hintIconSize], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],
@@ -894,13 +1036,12 @@ export function launchIni(t, motion = motionOn(t)) {
   const L = layout(t);
   const g = L.grid;
   if (!g) return bg + section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
-  const c = palette(t);
   const mark = t.list.mark;
   const border = g.border;
   const below = g.labelsBelow;
   const pairs = [
     ['NAVIGATION_TYPE', 2],
-    ['BACKGROUND', ini(c.background)], ['BACKGROUND_ALPHA', 0],
+    ['BACKGROUND', ini(col(t, 'screen.background'))], ['BACKGROUND_ALPHA', 0],
     ['ALIGNMENT', 0], ['ALIGNMENT_X_OFFSET', 0], ['ALIGNMENT_Y_OFFSET', 0],
     ['LOCATION_X', g.x], ['LOCATION_Y', g.y],
     ['COLUMN_COUNT', g.cols], ['COLUMN_WIDTH', g.colW], ['COLUMN_PADDING', 0],

@@ -106,24 +106,24 @@ for (const { file, theme } of await variants()) {
     const files = unzip(await exportTheme(theme));
     const def = parseIni(files.get('640x480/scheme/default.ini').toString());
     const up = (h) => h.slice(1).toUpperCase();
-    assert.equal(def.background.BACKGROUND, up(t.colors.background));
+    assert.equal(def.background.BACKGROUND, up(col(t, 'screen.background')));
     if (t.wallpaper.mode === 'gradient') {
-      assert.equal(def.background.BACKGROUND_GRADIENT_COLOR, up(t.wallpaper.color2));
+      assert.equal(def.background.BACKGROUND_GRADIENT_COLOR, up(col(t, 'screen.gradient')));
       assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, t.wallpaper.direction === 'vertical' ? '1' : '2');
     } else {
       assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '0');
     }
-    assert.equal(def.list.LIST_DEFAULT_TEXT, up(t.colors.text));
-    assert.equal(def.list.LIST_FOCUS_TEXT, up(t.colors.focusText));
-    assert.equal(def.list.LIST_FOCUS_BACKGROUND, up(t.colors.focus));
+    assert.equal(def.list.LIST_DEFAULT_TEXT, up(col(t, 'item.text')));
+    assert.equal(def.list.LIST_FOCUS_TEXT, up(col(t, 'focusItem.text')));
+    assert.equal(def.list.LIST_FOCUS_BACKGROUND, up(col(t, 'focusItem.fill')));
     assert.equal(def.list.LIST_FOCUS_BACKGROUND_ALPHA, String(t.list.focusFill));
     assert.equal(def.list.LIST_DEFAULT_BACKGROUND_ALPHA, String(t.list.panelAlpha));
-    assert.equal(def.list.LIST_DISABLED_TEXT, up(t.colors.muted));
-    assert.equal(def.list.LIST_FOCUS_INDICATOR, up(t.colors.accent));
+    assert.equal(def.list.LIST_DISABLED_TEXT, up(col(t, 'item.disabled')));
+    assert.equal(def.list.LIST_FOCUS_INDICATOR, up(col(t, 'focusItem.mark')));
     assert.equal(def.list.LIST_FOCUS_INDICATOR_ALPHA, t.list.mark === 'none' ? '0' : '255');
     assert.equal(def.list.LIST_FOCUS_BORDER_SIDE, { none: '0', bottom: '1', left: '4', frame: '15' }[t.list.mark]);
-    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR, up(t.colors.icon));
-    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR, up(t.colors.iconFocus));
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR, up(col(t, 'listIcon.normal')));
+    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR, up(col(t, 'listIcon.focus')));
     assert.equal(def.list.LIST_DEFAULT_GLYPH_ALPHA, t.list.glyphs ? '255' : '0');
     assert.equal(def.list.LIST_DEFAULT_GLYPH_PAD_LEFT, String(t.list.padLeft));
     assert.equal(def.list.LIST_DEFAULT_RADIUS, String(L.list.radius));
@@ -132,14 +132,14 @@ for (const { file, theme } of await variants()) {
     assert.equal(def.font.FONT_FOOTER_SIZE, String(t.font.footer));
     assert.equal(def.font.FONT_PANEL_SIZE, String(t.font.panel));
     assert.equal(def.header.HEADER_HEIGHT, String(t.header.height));
-    assert.equal(def.header.HEADER_BACKGROUND, up(t.colors.header));
+    assert.equal(def.header.HEADER_BACKGROUND, up(col(t, 'header.bar')));
     assert.equal(def.header.HEADER_BACKGROUND_ALPHA, String(t.header.barAlpha));
     assert.equal(def.footer.FOOTER_HEIGHT, String(t.footer.height));
-    assert.equal(def.footer.FOOTER_BACKGROUND, up(t.colors.footer));
+    assert.equal(def.footer.FOOTER_BACKGROUND, up(col(t, 'footer.bar')));
     assert.equal(def.date.DATETIME_ALPHA, t.header.clock === 'hidden' ? '0' : '255');
     assert.equal(def.battery.BATTERY_NORMAL_ALPHA, t.header.battery ? '255' : '0');
     assert.equal(def.navigation.NAV_A_TEXT_ALPHA, t.footer.hints === 'hidden' ? '0' : '255');
-    assert.equal(def.navigation.NAV_A_GLYPH, up(t.colors.accent));
+    assert.equal(def.navigation.NAV_A_GLYPH, up(col(t, 'hint.a.glyph')));
     assert.equal(def.misc.CONTENT_ITEM_COUNT, String(t.list.items));
     assert.equal(def.misc.CONTENT_HEIGHT, String(480 - t.header.height - t.footer.height - 4));
     assert.equal(def.misc.CONTENT_PADDING_LEFT, String(t.list.margin));
@@ -157,9 +157,9 @@ for (const { file, theme } of await variants()) {
       assert.equal(launch.grid.COLUMN_COUNT, String(shape[0]));
       assert.equal(launch.grid.ROW_COUNT, String(shape[1]));
       assert.equal(launch.grid.CURRENT_ITEM_LABEL_ALIGNMENT, t.launcher.layout === 'rail' ? '7' : '5');
-      assert.equal(launch.grid.CELL_FOCUS_BACKGROUND, up(t.colors.focus));
-      assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR, up(t.colors.icon));
-      assert.equal(launch.grid.CELL_FOCUS_IMAGE_RECOLOUR, up(t.colors.iconFocus));
+      assert.equal(launch.grid.CELL_FOCUS_BACKGROUND, up(col(t, 'cellFocus.fill')));
+      assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR, up(col(t, 'menuIcon.normal')));
+      assert.equal(launch.grid.CELL_FOCUS_IMAGE_RECOLOUR, up(col(t, 'menuIcon.focus')));
       assert.equal(launch.grid.CELL_DEFAULT_BACKGROUND_ALPHA, String(t.launcher.cellAlpha));
       assert.equal(launch.grid.CELL_DEFAULT_TEXT_ALPHA, t.launcher.labels === 'below' ? '255' : '0');
       assert.equal(launch.grid.CURRENT_ITEM_LABEL_TEXT_ALPHA, t.launcher.labels === 'current' ? '255' : '0');
@@ -200,8 +200,9 @@ test('an edited value reaches the scheme', () => {
 test('normalize clamps and rejects bad input', () => {
   const t = normalize({ name: '  x  ', colors: { text: 'red', accent: '#ABC' }, list: { items: 99, mark: 'zigzag' }, font: { id: 'nope' }, launcher: { columns: 4 } });
   assert.equal(t.name, 'x');
-  assert.equal(t.colors.text, normalize({}).colors.text);
-  assert.equal(t.colors.accent, '#aabbcc');
+  const named = (id) => t.colors.find((c) => c.id === id).value;
+  assert.equal(named('text'), normalize({}).colors.find((c) => c.id === 'text').value);
+  assert.equal(named('accent'), '#aabbcc');
   assert.equal(t.list.items, 12);
   assert.equal(t.list.mark, 'none');
   assert.equal(t.font.id, 'atkinson');
@@ -432,15 +433,29 @@ const SLOT_KEYS = {
   'charge.fill': ['default', 'charging', 'CHARGER_BACKGROUND'],
   'charge.fillAlpha': ['default', 'charging', 'CHARGER_BACKGROUND_ALPHA'],
   'charge.text': ['default', 'charging', 'CHARGER_TEXT'],
+  'screen.background': ['default', 'background', 'BACKGROUND'],
+  'screen.gradient': ['default', 'background', 'BACKGROUND_GRADIENT_COLOR'],
+  'header.bar': ['default', 'header', 'HEADER_BACKGROUND'],
+  'footer.bar': ['default', 'footer', 'FOOTER_BACKGROUND'],
+  'footer.text': ['default', 'footer', 'FOOTER_TEXT'],
+  'roll.text': ['default', 'roll', 'ROLL_TEXT'],
+  'roll.fill': ['default', 'roll', 'ROLL_BACKGROUND'],
+  'roll.selectText': ['default', 'roll', 'ROLL_SELECT_TEXT'],
+  'roll.selectFill': ['default', 'roll', 'ROLL_SELECT_BACKGROUND'],
+  'roll.border': ['default', 'roll', 'ROLL_BORDER_COLOUR'],
+  'terminal.text': ['default', 'terminal', 'FOREGROUND'],
+  'terminal.background': ['default', 'terminal', 'BACKGROUND'],
 };
+// Colours with no scheme key of their own: they paint the moving background.
+const MOTION_SLOTS = ['motion.colour', 'motion.light'];
 for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
   SLOT_KEYS[`hint.${b}.glyph`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_GLYPH`];
   SLOT_KEYS[`hint.${b}.text`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_TEXT`];
 }
 
 test('every per-part colour reaches its own scheme key, and only that part', async () => {
-  assert.deepEqual(Object.keys(SLOT_KEYS).sort(), Object.keys(SLOTS).sort());
-  const base = { launcher: { layout: 'grid', labels: 'current' } };
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).sort());
+  const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
     const value = SLOTS[id].alpha ? 77 : '#123abc';
@@ -457,6 +472,7 @@ test('every per-part colour reaches its own scheme key, and only that part', asy
     const allowed = new Set([key]);
     if (id.endsWith('.fill') || id.endsWith('.fillEnd')) for (const k of changed) if (k.endsWith('GRADIENT_DIRECTION') || k.endsWith('GRADIENT_COLOR')) allowed.add(k);
     if (id === 'hint.glyph' || id === 'hint.text') for (const k of changed) if (/^NAV_[A-Z]+_(GLYPH|TEXT)$/.test(k)) allowed.add(k);
+    if (id === 'boxart.tint') allowed.add('IMAGE_PREVIEW_RECOLOUR'); // shared, at opacity 0
     if (id === 'status.active' || id === 'status.normal') for (const k of changed) if (/^(NETWORK|BLUETOOTH)_/.test(k)) allowed.add(k);
     assert.deepEqual(changed.filter((k) => !allowed.has(k)), [], id);
   }
@@ -477,10 +493,22 @@ test('overrides stay put when the palette changes, linked colours follow it', ()
 
 test('old saved themes without overrides load, and bad overrides are dropped', async () => {
   const old = JSON.parse(await readFile(join(root, 'variants', '1-paper.json'), 'utf8'));
+  old.colors = { background: '#f3eee4', text: '#24211c', accent: '#b4492c' };
   delete old.overrides;
-  assert.deepEqual(normalize(old).overrides, {});
-  const t = normalize({ overrides: { 'cellFocus.mark': 'red', 'nope': '#ffffff', 'counter.fillAlpha': 999, 'item.text': '#ABC' } });
-  assert.deepEqual(t.overrides, { 'counter.fillAlpha': 255, 'item.text': '#aabbcc' });
+  delete old.links;
+  const t = normalize(old);
+  // Roles become named colours and the parts that followed them link to them.
+  assert.deepEqual(t.colors.slice(0, 2).map((c) => [c.id, c.name, c.value]), [['background', 'Background', '#f3eee4'], ['text', 'Text', '#24211c']]);
+  assert.equal(t.links['item.text'], 'text');
+  assert.equal(t.links['screen.background'], 'background');
+  assert.equal(t.links['msg.fill'], 'surface');
+  // Only colours that were worked out from others become a part's own.
+  assert.deepEqual(Object.keys(t.overrides).sort(), ['battery.low', 'motion.colour', 'motion.light', 'msg.error', 'msg.success', 'msg.warning', 'screen.gradient']);
+  const b = normalize({ overrides: { 'cellFocus.mark': 'red', 'nope': '#ffffff', 'counter.fillAlpha': 999, 'item.text': '#ABC' } });
+  assert.equal(b.overrides['counter.fillAlpha'], 255);
+  assert.equal(b.overrides['item.text'], '#aabbcc');
+  assert.equal(b.overrides.nope, undefined);
+  assert.equal(b.links['cellFocus.mark'], 'accent');
 });
 
 test('exported archive carries the overrides in musth.json and the scheme', async () => {
@@ -677,4 +705,45 @@ test('footer hints spread evenly: every icon and every text is its own flex chil
   assert.equal(a.glyphX, Math.floor(gap));
   assert.equal(a.textX, Math.floor(gap + 36 + gap));
   assert.equal(b.textX, Math.floor(4 * gap + 36 + 50 + 36));
+});
+
+test('named colours: links resolve to plain values at export and follow changes', async () => {
+  const { addColor, setColor, renameColor, removeColor, linkSlot, ownSlot, slotsUsing } = await import('../web/scheme.js');
+  let t = addColor(normalize({}), 'Sky', '#3399ff');
+  const sky = t.colors[t.colors.length - 1].id;
+  for (const id of ['item.text', 'msg.border', 'header.bar']) t = linkSlot(t, id, sky);
+  const keys = () => {
+    const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+    return [d.list.LIST_DEFAULT_TEXT, d.notification.MSG_BORDER, d.header.HEADER_BACKGROUND];
+  };
+  assert.deepEqual(keys(), ['3399FF', '3399FF', '3399FF']);
+  t = setColor(t, sky, '#123456');
+  assert.deepEqual(keys(), ['123456', '123456', '123456']);
+  // Renaming keeps the links; an own colour stays put.
+  t = renameColor(t, sky, 'Deep sky');
+  t = ownSlot(t, 'msg.border', '#ff0000');
+  assert.equal(t.colors.find((c) => c.id === sky).name, 'Deep sky');
+  assert.deepEqual(slotsUsing(t, sky).sort(), ['header.bar', 'item.text']);
+  t = setColor(t, sky, '#00ff00');
+  assert.deepEqual(keys(), ['00FF00', 'FF0000', '00FF00']);
+  // Removing it leaves those parts with the colour they had, as their own.
+  t = removeColor(t, sky);
+  assert.equal(t.colors.some((c) => c.id === sky), false);
+  assert.deepEqual(keys(), ['00FF00', 'FF0000', '00FF00']);
+  assert.equal(t.overrides['item.text'], '#00ff00');
+  assert.equal(t.links['item.text'], undefined);
+  // The saved theme reloads to the same thing.
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(t))), t);
+});
+
+test('variants ship their own named colours and use them', async () => {
+  const lists = new Set();
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const raw = JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8'));
+    assert.ok(Array.isArray(raw.colors) && raw.colors.length >= 5, f);
+    const t = normalize(raw);
+    for (const c of t.colors) assert.ok(Object.values(t.links).includes(c.id), `${f}: ${c.name} is used`);
+    lists.add(t.colors.map((c) => c.name).join());
+  }
+  assert.equal(lists.size, 4);
 });

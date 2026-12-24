@@ -105,21 +105,32 @@ to its internal icon set) with the theme's colours.
 - Moving backgrounds play only when the console's Customisation has Video
   Wallpaper on; otherwise the first frame shows.
 
-## Per-part colours
+## Colours
 
-Every colour a part draws that 2606.0 lets a theme set on its own can be
-changed in that part's quick editor. Until then it follows the palette
-(shown as "= Accent" and so on); a changed colour shows "Link to …" to
-follow the palette again, and "Link all back" in the left panel resets
-them all. Saved JSON, variants and exports keep them under `overrides`.
+The Colours tab is a list you manage: add a colour, name it, change it,
+remove it. These named colours work as variables. Every part colour, in the
+quick editors and the side panel, either uses one of them (pick it by name;
+changing that colour then changes every part that uses it) or is the part's
+own colour, set with the picker or a hex value. Renaming keeps the links.
+Removing a colour that parts use says how many first; they keep the colour
+as their own.
+
+Opacity stays per part, where the format has it. The export resolves every
+link to a plain value, so the muOS files are the same as with own colours.
+In the saved JSON the list is `colors` (`id`, `name`, `value`), links are
+`links` (part colour to colour id) and own colours are `overrides`. Files
+saved with the earlier fixed palette still open: its roles become named
+colours with the same names, and earlier per-part colours become own
+colours. Each variant ships its own list, named for its look; loading a
+variant replaces the list.
 
 | Part | Own colours | Not separate in the format |
 | --- | --- | --- |
-| Background | colour, gradient end (palette) | per-screen colours |
+| Background | colour, gradient end, the two colours of a moving background | per-screen colours |
 | Header bar | bar colour and opacity, title text | border, gradient |
 | Clock | text | its own background |
 | Battery | normal, charging, low; Wi-Fi/Bluetooth on and off | the percentage text (uses the battery colour); Wi-Fi and Bluetooth are set together here |
-| Footer bar | bar colour and opacity | `FOOTER_TEXT` exists but 2606.0 does not use it |
+| Footer bar | bar colour and opacity | `FOOTER_TEXT` only colours the video player's labels; it is under Colours, "Screens the preview does not draw", with the passcode and terminal colours |
 | Button hints | icon and text for all, and per button | the Start hint shares Menu's colours |
 | List items | text, fill and opacity, unavailable text, mark and its opacity | fill gradient end (always the screen background); the mark width and side are shared with the focused item |
 | Focused item | fill and opacity, text, mark | its own mark width or side |
@@ -207,7 +218,7 @@ the side panel.
 | Charging screen | fill, text | text band offset from centre | full screen, band a quarter tall |
 
 The `[roll]` keys colour the passcode roller, a screen rather than an
-overlay; they follow the palette and are not previewed.
+overlay; they are under Colours, "Screens the preview does not draw".
 
 ## Animations
 
