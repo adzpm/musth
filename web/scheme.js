@@ -1492,7 +1492,9 @@ export function themeEntries(input, assets = {}) {
   // (the frontend falls back to image/wall/default.png for the others).
   for (const slot of ownSlots(t)) {
     const own = t.wallpaper.screens[slot];
-    const bytes = walls[slot] || (own.kind === 'image' && !own.decor ? dataBytes(own.image) : null);
+    // Always the page's PNG (a fill or gradient it drew, or your picture it
+    // drew again): a stored picture is never passed on as it is.
+    const bytes = walls[slot];
     if (!bytes) throw new Error(`The ${WALL_SLOTS[slot].label} wallpaper is drawn by the page (export from the builder page).`);
     for (const module of WALL_SLOTS[slot].modules) add(`${RES}/image/wall/${module}.png`, bytes);
   }

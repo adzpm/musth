@@ -1435,6 +1435,13 @@ test('media: a failed load is retried, pictures that cannot be decoded are dropp
   assert.equal(back.wallpaper.image, SCREEN_PNG_URL);
   // Nothing to drop: the same theme comes back.
   assert.equal((await checkPictures(back, decode)).theme, back);
+  // A screen's own wallpaper picture is checked the same way.
+  const w = normalize({ wallpaper: { screens: { apps: { kind: 'image', image: bad }, info: { kind: 'image', image: SCREEN_PNG_URL } } } });
+  const r = await checkPictures(w, decode);
+  assert.deepEqual(r.dropped, ['the apps wallpaper picture']);
+  const wb = normalize(r.theme);
+  assert.equal(wb.wallpaper.screens.apps.kind, 'same', 'without its picture the screen falls back to every screen\'s');
+  assert.equal(wb.wallpaper.screens.info.image, SCREEN_PNG_URL);
 });
 
 test('the command line writes own PNG icons only when the user accepts them; SVG icons need no flag', async () => {
@@ -1475,9 +1482,13 @@ test('each screen slot writes image/wall/<module>.png for exactly its modules; "
       for (const m of modules) assert.ok(files.get(`640x480/image/wall/${m}.png`).equals(Buffer.from(marker)));
     }
   }
-  // An own picture without decoration needs nothing from the page.
-  const own = unzip(await exportTheme({ wallpaper: { screens: { settings: { kind: 'image', image: SCREEN_PNG_URL } } } }));
-  assert.ok(own.get('640x480/image/wall/muxconfig.png').equals(Buffer.from(SCREEN_PNG)));
+  // An own picture is drawn again by the page too: the command line refuses
+  // it rather than passing the stored bytes on (here a valid PNG header
+  // followed by a shell script).
+  const evil = 'data:image/png;base64,' + Buffer.concat([Buffer.from(SCREEN_PNG).subarray(0, 33), Buffer.from('#!/bin/sh\necho owned\n')]).toString('base64');
+  assert.equal(normalize({ wallpaper: { screens: { settings: { kind: 'image', image: evil } } } }).wallpaper.screens.settings.kind, 'image', 'the header check alone keeps it');
+  await assert.rejects(exportTheme({ wallpaper: { screens: { settings: { kind: 'image', image: evil } } } }), /Settings wallpaper is drawn by the page/);
+  await assert.rejects(exportTheme({ wallpaper: { screens: { settings: { kind: 'image', image: SCREEN_PNG_URL } } } }), /drawn by the page/);
   // A fill, a gradient or a decoration is drawn by the page.
   await assert.rejects(exportTheme({ wallpaper: { screens: { info: { kind: 'flat' } } } }), /drawn by the page/);
   await assert.rejects(exportTheme({ wallpaper: { decor: true } }), /drawn by the page/);

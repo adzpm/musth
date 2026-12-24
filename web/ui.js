@@ -336,7 +336,11 @@ async function wallpaperCanvas(t) {
 // Own wallpaper pictures per screen, decoded for drawing.
 async function wallImageMap(t) {
   const out = {};
-  for (const [k, sl] of Object.entries(t.wallpaper.screens)) if (sl.kind === 'image' && sl.image) out[k] = await image(sl.image);
+  for (const [k, sl] of Object.entries(t.wallpaper.screens)) {
+    if (sl.kind !== 'image' || !sl.image) continue;
+    const img = await safeImage(sl.image);
+    if (img) out[k] = img;
+  }
   return out;
 }
 

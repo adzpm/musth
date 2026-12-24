@@ -516,7 +516,9 @@ can have its own instead:
   the list. Each is a part ("Parts on this screen", or click it in the
   preview) with its own named-colour slots. Decorations and fills are drawn
   by the page at export and never stored as pictures; changing a named
-  colour redraws them. `tools/export.mjs` refuses a theme that needs them.
+  colour redraws them. Your own picture is drawn again by the page at export
+  too, so `tools/export.mjs` refuses any screen with a wallpaper of its own
+  (fill, gradient, picture or decoration) rather than pass stored bytes on.
 - **Lookup.** muOS 2606.0 (`get_wallpaper_path` in `common/ui/image.c`)
   takes `image/wall/<module>.png` first and falls back to
   `image/wall/default.png`, then to the theme's background colour. On
