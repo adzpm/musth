@@ -309,7 +309,10 @@ to its internal icon set) with the theme's colours.
 
 ## Limits
 
-- One resolution, 640×480. Other screen sizes scale the theme.
+- One resolution, 640×480. Other screen sizes scale the theme, except the
+  boot, charge, reboot and shutdown pictures: those are written for 640×480
+  only (the console looks for them under its own screen size first), so on
+  other screen sizes the console shows its own.
 - The console's Glyph Sizes (Configuration › Customisation) win over the
   theme's icon sizes unless left at Default; the page reads them and says
   when they make the console's icons differ from the preview.
@@ -625,7 +628,9 @@ The page always writes a 640×480 PNG it drew or encoded itself (your own
 picture is drawn again through a canvas when chosen and at export); the
 command-line export refuses these pictures. ImageMagick keeps the size of the
 PNG it is given, so an exact 640×480 keeps the BMP the size the bootloader
-expects. musth never writes a BMP.
+expects. musth never writes a BMP. The pictures are written for 640×480
+screens only: `theme.sh` looks under `<theme>/<width>x<height>/image` and then
+`<theme>/image`, and musth writes only the first for 640×480.
 
 ## Sounds
 
@@ -638,6 +643,16 @@ Hz, stereo); the page accepts PCM 8, 16, 24 or 32-bit and 32-bit float, mono or
 stereo, 8000 to 96000 Hz, at most 5 seconds (the console waits at most that
 long for the reboot and shutdown sounds) and 1 MB, and says why a file is
 refused. musth bundles no sounds.
+
+Every sound is rebuilt by the page, whether it was picked with the file
+chooser or came in an opened theme file: the console gets a canonical WAV
+this page wrote (one format chunk and one data chunk, 16-bit PCM at the
+file's own rate and channels, nothing before or after the data), never the
+bytes it was given. A file with two format chunks, a compressed format or a
+sound that cannot be rebuilt within the limits is refused with the reason.
+WAVs are stored in the archive without compression; nothing in an archive
+musth writes is packed past 100:1, so neither muOS's own install check
+(1000:1, `script/var/zip.sh`) nor musth's (200:1) can refuse it.
 
 ## Fonts and icons
 
@@ -662,6 +677,29 @@ written as `font/default.ttf` with the list copy renamed `musth panel own`,
 and named in `credits.txt` as the theme author's own; its licence is the
 author's business and musth does not bundle it. It is kept once in the theme
 and shared by undo steps, and counts towards what the browser keeps.
+
+**Fonts are passed through.** Pictures and sounds are drawn or rebuilt by the
+page, but a font cannot be: it reaches the console byte for byte, and the
+console runs it through stb_truetype, which says of itself "no security
+guarantee, do not use on untrusted font files". So:
+
+- every own font must pass a strict check of everything stb_truetype reads:
+  no duplicate or overlapping tables, table checksums (head excepted: many
+  shipping fonts carry a head checksum no tool agrees with), head, hhea,
+  maxp, hmtx, loca and every glyph (contours, flags, coordinates, composites
+  without cycles), or the CFF indexes (CID-keyed CFF fonts are refused),
+  the character map stb_truetype picks (every glyph it can return exists),
+  kern and GPOS offsets and counts, `numberOfHMetrics` within the glyph
+  count, and a sane line height for the em size;
+- a font picked in the page with the file chooser is taken after the check;
+- a font inside an opened theme file, or in the draft the browser kept, is
+  not taken silently: the page asks, naming the font, and leaving it out is
+  the default (keep it only if you trust where the file came from);
+- `tools/export.mjs` refuses an own font unless given `--accept-own-font`.
+
+A theme that fails to draw does not lock the page: if the kept draft throws,
+takes more than 5 seconds to draw, or froze the page the last time, the page
+starts from a built-in theme and offers the draft as a file.
 
 **Charging screen font.** `font/muxcharge.ttf`: the charging screen draws its
 lines with the sectionless font lookup, which asks for the module's name
@@ -690,6 +728,8 @@ python3 -m unittest tests.test_server
 ```
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
-preview image). It cannot draw pictures again the way the page does, so it
-refuses own menu pictures, and writes your own PNG icons as they are only
-with `--accept-own-icons`.
+preview image). It cannot draw or re-encode pictures, so it refuses a theme
+with own pictures, drawn pictures, own wallpapers or boot pictures. Two kinds
+of media it can only pass on as they are need a flag that says you accept
+them: a font of the theme's own (`--accept-own-font`, see Fonts and icons)
+and your own PNG icons (`--accept-own-icons`; the page draws those again).

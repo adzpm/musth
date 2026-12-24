@@ -1838,7 +1838,9 @@ test('own font: exported as the theme font with the renamed list copy; anything 
   assert.equal(fontInfo(lato).family, 'Lato');
   const t = { font: { id: 'own', own: url, list: 24 } };
   assert.equal(normalize(t).font.id, 'own');
-  const files = unzip(await exportTheme(t));
+  // The command line exports it only when the user accepts it.
+  await assert.rejects(exportTheme(t), /font of its own.*--accept-own-font/);
+  const files = unzip(await exportTheme(t, {}, { acceptOwnFont: true }));
   assert.deepEqual([...files.get('font/default.ttf')], [...lato]);
   assert.ok(!files.has('font/OFL.txt'), 'no licence file is made up for a font of your own');
   const credits = new TextDecoder().decode(files.get('credits.txt'));
@@ -1850,11 +1852,8 @@ test('own font: exported as the theme font with the renamed list copy; anything 
   // Not fonts, or fonts the console cannot use.
   const woff = lato.slice();
   woff.set([0x77, 0x4f, 0x46, 0x46], 0);
-  const glyphs = lato.slice();
-  const dv = new DataView(glyphs.buffer);
-  const n = dv.getUint16(4);
-  for (let i = 0; i < n; i++) if (String.fromCharCode(...glyphs.subarray(12 + i * 16, 16 + i * 16)) === 'maxp') dv.setUint16(dv.getUint32(12 + i * 16 + 8) + 4, MAX_FONT_GLYPHS + 1);
-  for (const [bytes, why] of [[new TextEncoder().encode('hello, not a font at all'), /not a TrueType or OpenType font/], [woff, /web font/], [glyphs, /glyphs; fonts are limited/], [lato.subarray(0, 400), /runs past the end/]]) {
+  const glyphs = edit(lato, { maxp: (d) => d.setUint16(4, MAX_FONT_GLYPHS + 1) });
+  for (const [bytes, why] of [[new TextEncoder().encode('hello, not a font at all'), /not a TrueType or OpenType font/], [woff, /web font/], [glyphs, /glyphs; fonts are limited/], [lato.subarray(0, 400), /runs outside the file/]]) {
     assert.throws(() => fontInfo(bytes), why);
     const back = normalize({ font: { id: 'own', own: fontUrl(bytes) } });
     assert.equal(back.font.own, '');
@@ -1868,7 +1867,7 @@ test('charging screen font: written as font/muxcharge.ttf, bundled or your own',
   assert.ok(files.has('font/muxcharge-OFL.txt'));
   assert.match(new TextDecoder().decode(files.get('credits.txt')), /Charging screen font \(font\/muxcharge\.ttf\): Space Mono/);
   const lato = await fontBytes();
-  const own = unzip(await exportTheme({ font: { id: 'atkinson', own: fontUrl(lato), charge: 'own' } }));
+  const own = unzip(await exportTheme({ font: { id: 'atkinson', own: fontUrl(lato), charge: 'own' } }, {}, { acceptOwnFont: true }));
   assert.deepEqual([...own.get('font/muxcharge.ttf')], [...lato]);
   assert.ok(own.has('font/OFL.txt') && !own.has('font/muxcharge-OFL.txt'));
   assert.ok(!unzip(await exportTheme({})).has('font/muxcharge.ttf'));
@@ -1888,4 +1887,328 @@ test('new media are counted for storage and undo, and shared between undo steps'
   step.sounds.back = s1;
   const before = new Set(S.mediaOf(t));
   assert.equal(S.mediaOf(normalize(step)).filter((m) => !before.has(m)).length, 0);
+});
+
+// ---------------------------------------------------------------- strict font check, rebuilt sounds (review of #3-#5)
+
+// A small sfnt toolkit for crafted fonts: tables in directory order, rebuilt
+// with correct checksums, so each case fails on the rule it is about.
+function sfntTables(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = [];
+  for (let i = 0; i < v.getUint16(4); i++) {
+    const o = 12 + i * 16;
+    out.push({ tag: String.fromCharCode(...bytes.subarray(o, o + 4)), data: bytes.slice(v.getUint32(o + 8), v.getUint32(o + 8) + v.getUint32(o + 12)) });
+  }
+  return { flavor: v.getUint32(0), tables: out };
+}
+function sfntSum(d) {
+  const p = new Uint8Array((d.length + 3) & ~3);
+  p.set(d);
+  const v = new DataView(p.buffer);
+  let s = 0;
+  for (let i = 0; i < p.length; i += 4) s = (s + v.getUint32(i)) >>> 0;
+  return s;
+}
+function sfntBuild({ flavor, tables }) {
+  let size = 12 + 16 * tables.length;
+  const at = tables.map((t) => {
+    const a = size;
+    size += (t.data.length + 3) & ~3;
+    return a;
+  });
+  const out = new Uint8Array(size);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, flavor);
+  v.setUint16(4, tables.length);
+  tables.forEach((t, i) => {
+    const o = 12 + i * 16;
+    for (let k = 0; k < 4; k++) out[o + k] = t.tag.charCodeAt(k);
+    v.setUint32(o + 4, sfntSum(t.data));
+    v.setUint32(o + 8, at[i]);
+    v.setUint32(o + 12, t.data.length);
+    out.set(t.data, at[i]);
+  });
+  return out;
+}
+// edits: { tag: (DataView, bytes) => void | Uint8Array (a new table) }
+function edit(bytes, edits) {
+  const f = sfntTables(bytes);
+  for (const t of f.tables) {
+    if (!edits[t.tag.trim()]) continue;
+    const d = t.data.slice();
+    const r = edits[t.tag.trim()](new DataView(d.buffer), d);
+    t.data = r instanceof Uint8Array ? r : d;
+  }
+  for (const [tag, fn] of Object.entries(edits)) {
+    if (!f.tables.some((t) => t.tag.trim() === tag) && typeof fn === 'function' && fn.length === 0) f.tables.push({ tag: tag.padEnd(4), data: fn() });
+  }
+  return sfntBuild(f);
+}
+const u16s = (...xs) => {
+  const b = new Uint8Array(xs.length * 2);
+  const v = new DataView(b.buffer);
+  xs.forEach((x, i) => v.setUint16(i * 2, x & 0xffff));
+  return b;
+};
+// A format 4 cmap (platform 3, encoding `enc`) mapping one code point to `gid`.
+function cmap4(cp, gid, { enc = 1, searchRange = 4 } = {}) {
+  const head = u16s(0, 1, 3, enc, 0, 12);
+  const sub = u16s(4, 32, 0, 4, searchRange, 1, 0, cp, 0xffff, 0, cp, 0xffff, (gid - cp) & 0xffff, 1, 0, 0);
+  return new Uint8Array([...head, ...sub]);
+}
+// Replace glyph `g` of a TrueType font by `glyph` (loca updated).
+function replaceGlyph(bytes, g, glyph) {
+  const f = sfntTables(bytes);
+  const get = (tag) => f.tables.find((t) => t.tag === tag);
+  const long = new DataView(get('head').data.buffer).getInt16(50) === 1;
+  const loca = get('loca');
+  const lv = new DataView(loca.data.buffer);
+  const off = (i) => (long ? lv.getUint32(i * 4) : lv.getUint16(i * 2) * 2);
+  const n = loca.data.length / (long ? 4 : 2);
+  const offs = Array.from({ length: n }, (_, i) => off(i));
+  const padded = new Uint8Array((glyph.length + 3) & ~3);
+  padded.set(glyph);
+  const glyf = get('glyf');
+  glyf.data = new Uint8Array([...glyf.data.subarray(0, offs[g]), ...padded, ...glyf.data.subarray(offs[g + 1])]);
+  const delta = padded.length - (offs[g + 1] - offs[g]);
+  const nl = new Uint8Array(loca.data.length);
+  const nv = new DataView(nl.buffer);
+  for (let i = 0; i < n; i++) {
+    const x = i > g ? offs[i] + delta : offs[i];
+    if (long) nv.setUint32(i * 4, x);
+    else nv.setUint16(i * 2, x / 2);
+  }
+  loca.data = nl;
+  return sfntBuild(f);
+}
+// A minimal CFF (OpenType) font with `glyphs` glyphs, for the CFF rules.
+function cffFont({ charstrings = 2, glyphs = 2, cid = false, lastOffset = null } = {}) {
+  const top = [28, 0, 0, 17, ...(cid ? [28, 0, 30, 28, 0, 40, 12, 36] : [])];
+  const nameIdx = [0, 1, 1, 1, 5, ...'Test'.split('').map((c) => c.charCodeAt(0))];
+  const topIdx = [0, 1, 1, 1, 1 + top.length, ...top];
+  const head = [1, 0, 4, 1];
+  const csAt = head.length + nameIdx.length + topIdx.length + 4;
+  top[1] = csAt >> 8;
+  top[2] = csAt & 0xff;
+  const topIdx2 = [0, 1, 1, 1, 1 + top.length, ...top];
+  const offs = Array.from({ length: charstrings + 1 }, (_, i) => i + 1);
+  if (lastOffset !== null) offs[charstrings] = lastOffset;
+  const cs = [0, charstrings, 1, ...offs, ...Array(charstrings).fill(14)];
+  const cff = new Uint8Array([...head, ...nameIdx, ...topIdx2, 0, 0, 0, 0, ...cs]);
+  const headT = new Uint8Array(54);
+  const hv = new DataView(headT.buffer);
+  hv.setUint32(0, 0x10000);
+  hv.setUint32(12, 0x5f0f3cf5);
+  hv.setUint16(18, 1000);
+  const hhea = new Uint8Array(36);
+  const hh = new DataView(hhea.buffer);
+  hh.setUint32(0, 0x10000);
+  hh.setInt16(4, 800);
+  hh.setInt16(6, -200);
+  hh.setUint16(34, glyphs);
+  const name = new Uint8Array([...u16s(0, 1, 18, 3, 1, 0x409, 1, 8, 0), 0, 84, 0, 101, 0, 115, 0, 116]);
+  return sfntBuild({ flavor: 0x4f54544f, tables: [
+    { tag: 'CFF ', data: cff }, { tag: 'cmap', data: cmap4(0x41, 1) }, { tag: 'head', data: headT }, { tag: 'hhea', data: hhea },
+    { tag: 'hmtx', data: new Uint8Array(glyphs * 4) }, { tag: 'maxp', data: new Uint8Array([0, 0, 0x50, 0, glyphs >> 8, glyphs & 0xff]) }, { tag: 'name', data: name },
+  ] });
+}
+
+test('strict font check: every bundled font passes, and the CFF path reads a real CFF font', async () => {
+  for (const dir of await readdir(join(root, 'web', 'fonts'))) {
+    for (const f of (await readdir(join(root, 'web', 'fonts', dir))).filter((x) => x.endsWith('.ttf'))) assert.equal(fontInfo(await readFile(join(root, 'web', 'fonts', dir, f))).kind, 'TrueType', f);
+  }
+  assert.equal(fontInfo(cffFont()).kind, 'OpenType (CFF)');
+  assert.equal(fontInfo(cffFont()).family, 'Test');
+});
+
+test('strict font check: each fault stb_truetype would trip on is refused with its reason', async () => {
+  const lato = await fontBytes();
+  const L = sfntTables(lato);
+  const glyphs = new DataView(L.tables.find((t) => t.tag === 'maxp').data.buffer).getUint16(4);
+  // Directory faults, written straight into the table directory.
+  const dir = (fn) => {
+    const b = sfntBuild(sfntTables(lato));
+    fn(new DataView(b.buffer), b);
+    return b;
+  };
+  const entry = (b, tag) => {
+    const v = new DataView(b.buffer);
+    for (let i = 0; i < v.getUint16(4); i++) if (String.fromCharCode(...b.subarray(12 + i * 16, 16 + i * 16)) === tag) return 12 + i * 16;
+    return -1;
+  };
+  const cases = [
+    ['a table listed twice', dir((v, b) => b.set([0x63, 0x6d, 0x61, 0x70], entry(b, 'post'))), /lists its cmap table twice/],
+    ['overlapping tables', dir((v, b) => v.setUint32(entry(b, 'post') + 8, v.getUint32(entry(b, 'glyf') + 8) + 4)), /tables overlap/],
+    ['a table past the end', dir((v, b) => v.setUint32(entry(b, 'post') + 12, b.length)), /runs outside the file/],
+    ['a wrong checksum', dir((v, b) => (b[v.getUint32(entry(b, 'post') + 8)] ^= 1)), /checksum of its post table is wrong/],
+    ['hhea cut to 0 bytes', edit(lato, { hhea: () => new Uint8Array(0) }), /hhea table is broken/],
+    ['hhea cut to 20 bytes', edit(lato, { hhea: (d, b) => b.slice(0, 20) }), /hhea table is broken/],
+    ['ascent 32767, descent -32768', edit(lato, { hhea: (d) => (d.setInt16(4, 32767), d.setInt16(6, -32768)) }), /line height/],
+    ['unitsPerEm 16, ascent 3000, descent -3000', edit(lato, { head: (d) => d.setUint16(18, 16), hhea: (d) => (d.setInt16(4, 3000), d.setInt16(6, -3000)) }), /line height/],
+    ['more metrics than glyphs', edit(lato, { hhea: (d) => d.setUint16(34, glyphs + 1) }), /more metrics than glyphs/],
+    ['hmtx too short', edit(lato, { hmtx: (d, b) => b.slice(0, 10) }), /hmtx table is broken/],
+    ['loca pointing past glyf', edit(lato, { loca: (d, b) => (b.length === (glyphs + 1) * 4 ? d.setUint32(b.length - 4, 0x7fffffff) : d.setUint16(b.length - 2, 0xffff)) }), /loca table points outside/],
+    ['a contour of one off-curve point', replaceGlyph(lato, 1, new Uint8Array([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), /glyph 1 of its glyf table is broken/],
+    ['a composite made of itself', replaceGlyph(lato, 1, new Uint8Array([0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0])), /made of itself/],
+    ['a composite placed by matched points', replaceGlyph(lato, 1, new Uint8Array([0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0])), /matched points/],
+    ['a character map pointing past the glyphs', edit(lato, { cmap: () => cmap4(0x41, glyphs + 5) }), /points at glyphs the font does not have/],
+    ['no Unicode character map', edit(lato, { cmap: () => cmap4(0x41, 1, { enc: 0 }) }), /no Unicode character map/],
+    ['a character map search range that lies', edit(lato, { cmap: () => cmap4(0x41, 1, { searchRange: 8 }) }), /cmap table is broken/],
+    ['kern counting more pairs than it holds', edit(lato, { kern: () => u16s(0, 1, 0, 32, 1, 1000, 0, 0, 0) }), /kern table is broken/],
+    ['GPOS lookups outside the table', edit(lato, { GPOS: () => u16s(1, 0, 0, 0, 10, 1, 500) }), /GPOS table is broken/],
+    ['CFF outlines that do not match the glyph count', cffFont({ charstrings: 3 }), /do not match its glyph count/],
+    ['a CFF INDEX running past the table', cffFont({ lastOffset: 200 }), /CFF table is broken/],
+    ['a CID-keyed CFF font', cffFont({ cid: true }), /CID-keyed/],
+  ];
+  for (const [what, bytes, why] of cases) {
+    assert.throws(() => fontInfo(bytes), why, what);
+    const back = normalize({ font: { id: 'own', own: fontUrl(bytes) } });
+    assert.equal(back.font.own, '', `${what}: dropped from an opened theme`);
+  }
+});
+
+test('font metrics in the preview are bounded whatever the font says', async () => {
+  const { fontMetrics, lineBox } = await import('../web/render.js');
+  const lato = await fontBytes();
+  const crafted = edit(lato, { head: (d) => d.setUint16(18, 16), hhea: (d) => (d.setInt16(4, 32767), d.setInt16(6, -32768)) });
+  const m = fontMetrics(crafted);
+  assert.ok(lineBox(m, 22).height <= 4 * 22, 'the text canvas stays small');
+  assert.doesNotThrow(() => fontMetrics(edit(lato, { hhea: () => new Uint8Array(0) })));
+  assert.deepEqual(fontMetrics(lato), { upm: 2000, asc: 1974, desc: -426, gap: 0 }, 'ordinary fonts are read as before');
+  assert.ok(lineBox({ upm: 16, asc: 32767, desc: -32768, gap: 0 }, 30).height <= 120);
+});
+
+test('a modified font copy is never much larger than the font', async () => {
+  const { scaleEm, renameFont } = await import('../web/ttf.js');
+  // 64 directory entries over one 64 KB table: fontInfo refuses it, and the
+  // copy (one table per entry) is refused too instead of growing to 4 MB.
+  const lato = await fontBytes();
+  const f = sfntTables(lato);
+  const big = new Uint8Array(65536);
+  const tables = [...f.tables.filter((t) => ['head', 'name'].includes(t.tag)), ...Array.from({ length: 62 }, (_, i) => ({ tag: `X${String(i).padStart(3, '0')}`, data: big }))];
+  const built = sfntBuild({ flavor: f.flavor, tables });
+  // Point every X table at the same bytes (overlapping entries).
+  const v = new DataView(built.buffer);
+  const first = v.getUint32(12 + 2 * 16 + 8);
+  for (let i = 2; i < 64; i++) v.setUint32(12 + i * 16 + 8, first);
+  const small = built.slice(0, first + 65536);
+  assert.throws(() => fontInfo(small), /overlap/);
+  assert.throws(() => scaleEm(small, 0.8), /too large/);
+  assert.throws(() => renameFont(small, 'x'), /too large/);
+  assert.ok(scaleEm(lato, 0.8).length <= lato.length + 64);
+});
+
+test('sounds are rebuilt as canonical 16-bit PCM, from the page or an opened file', async () => {
+  const { wavRebuild } = await import('../web/wav.js');
+  const tone = wav({ rate: 22050, seconds: 0.1 });
+  // Junk after the data never reaches the archive.
+  const junk = new Uint8Array([...tone, ...new Uint8Array(4000).fill(0x41)]);
+  const r = wavRebuild(junk);
+  assert.equal(r.bytes.length, tone.length);
+  assert.deepEqual([...r.bytes], [...tone], 'a canonical 16-bit file is rebuilt to the same bytes');
+  // Two fmt chunks (the first one IMA ADPCM, the second PCM) are refused.
+  const fmtIma = new Uint8Array([0x66, 0x6d, 0x74, 0x20, 16, 0, 0, 0, 0x11, 0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xac, 0, 0, 2, 0, 16, 0]);
+  const two = new Uint8Array([...tone.subarray(0, 12), ...fmtIma, ...tone.subarray(12)]);
+  new DataView(two.buffer).setUint32(4, two.length - 8, true);
+  assert.throws(() => wavRebuild(two), /two format chunks/);
+  // Other formats become 16-bit PCM with the same samples.
+  const pcm = (bits, float = false) => {
+    const n = 100;
+    const align = bits / 8;
+    const b = new Uint8Array(44 + n * align);
+    const v = new DataView(b.buffer);
+    b.set([0x52, 0x49, 0x46, 0x46], 0);
+    v.setUint32(4, 36 + n * align, true);
+    b.set([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20], 8);
+    v.setUint32(16, 16, true);
+    v.setUint16(20, float ? 3 : 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true);
+    v.setUint32(28, 8000 * align, true);
+    v.setUint16(32, align, true);
+    v.setUint16(34, bits, true);
+    b.set([0x64, 0x61, 0x74, 0x61], 36);
+    v.setUint32(40, n * align, true);
+    for (let i = 0; i < n; i++) {
+      const s = ((i * 997) % 65536) - 32768; // a 16-bit value
+      const o = 44 + i * align;
+      if (bits === 8) b[o] = (s >> 8) + 128;
+      else if (bits === 24) (v.setUint8(o, 0x7f), v.setInt16(o + 1, s, true));
+      else if (float) v.setFloat32(o, s / 32767, true);
+      else if (bits === 32) v.setInt32(o, s * 65536 + 0x7fff, true);
+      else v.setInt16(o, s, true);
+    }
+    return b;
+  };
+  const want = (i) => ((i * 997) % 65536) - 32768;
+  for (const [bits, float, tol] of [[8, false, 255], [24, false, 0], [32, false, 0], [32, true, 1]]) {
+    const out = wavRebuild(pcm(bits, float)).bytes;
+    const v = new DataView(out.buffer);
+    assert.equal(v.getUint16(34, true), 16, `${bits}-bit${float ? ' float' : ''}: rebuilt as 16-bit`);
+    assert.equal(out.length, 44 + 200, 'one fmt chunk, one data chunk, nothing else');
+    for (let i = 0; i < 100; i++) assert.ok(Math.abs(v.getInt16(44 + i * 2, true) - (float ? Math.max(-32767, want(i)) : want(i))) <= tol, `${bits}-bit sample ${i}`);
+  }
+  // In a theme the stored sound is the rebuilt one, and so is the file.
+  const url = 'data:audio/wav;base64,' + Buffer.from(junk).toString('base64');
+  const t = normalize({ sounds: { back: url } });
+  assert.notEqual(t.sounds.back, url);
+  assert.deepEqual([...Buffer.from(t.sounds.back.split(',')[1], 'base64')], [...tone]);
+  assert.equal(normalize(t).sounds.back, t.sounds.back, 'rebuilding is stable');
+  const files = unzip(await exportTheme({ sounds: { back: url } }));
+  assert.deepEqual([...files.get('sound/back.wav')], [...tone]);
+  assert.deepEqual(normalize({ sounds: { back: 'data:audio/wav;base64,' + Buffer.from(two).toString('base64') } }).sounds, {});
+});
+
+test('nothing in an archive is packed past 100:1, so neither muOS (1000) nor musth (200) refuses it; WAVs are stored', async () => {
+  const silence = wav({ rate: 48000, channels: 2, seconds: 4.9 }).map((x, i) => (i < 44 ? x : 0));
+  const url = 'data:audio/wav;base64,' + Buffer.from(silence).toString('base64');
+  const zip = await exportTheme({ sounds: { startup: url } });
+  const b = Buffer.from(zip);
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let p = b.readUInt32LE(end + 16);
+  for (let i = 0; i < b.readUInt16LE(end + 10); i++) {
+    const method = b.readUInt16LE(p + 10);
+    const csize = b.readUInt32LE(p + 20);
+    const size = b.readUInt32LE(p + 24);
+    const name = b.toString('utf8', p + 46, p + 46 + b.readUInt16LE(p + 28));
+    if (name.endsWith('.wav')) assert.equal(method, 0, `${name} is stored`);
+    if (csize) assert.ok(size / csize <= 100, `${name}: ${size}/${csize}`);
+    p += 46 + b.readUInt16LE(p + 28) + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
+  }
+  const { checkArchive } = await import('../web/zipcheck.js');
+  const rules = JSON.parse(await readFile(join(root, 'web', 'console-rules.json'), 'utf8'));
+  assert.doesNotThrow(() => checkArchive(zip, rules.archive));
+});
+
+test('the checked-media cache keeps only what the caller still holds; history lists what it holds', async () => {
+  const S2 = await import('../web/scheme.js');
+  const { createHistory } = await import('../web/history.js');
+  const a = wavUrl({ seconds: 0.05 });
+  const b = wavUrl({ seconds: 0.06 });
+  normalize({ sounds: { back: a, confirm: b } });
+  assert.ok(S2.checkedCount() >= 2);
+  S2.keepChecked(new Set([a]));
+  assert.equal(S2.checkedCount(), 1);
+  S2.keepChecked(new Set());
+  assert.equal(S2.checkedCount(), 0);
+  const h = createHistory('a', { limit: 2 });
+  h.commit('b');
+  h.commit('c');
+  h.commit('d');
+  h.undo();
+  assert.deepEqual(h.held(), ['b', 'c', 'd'], 'undo steps, the present and redo steps; the dropped step is gone');
+});
+
+test('boot pictures are checked like every other picture when a file is opened', async () => {
+  const { pictureSlots, checkPictures } = await import('../web/media.js');
+  const bad = 'data:image/png;base64,' + Buffer.concat([Buffer.from(SCREEN_PNG).subarray(0, 33), Buffer.from('junk')]).toString('base64');
+  const t = normalize({ boot: { reboot: { kind: 'image', image: bad }, shutdown: { kind: 'image', image: SCREEN_PNG_URL } } });
+  assert.deepEqual(pictureSlots(t).map((s) => s.label), ['the reboot picture', 'the shutdown picture']);
+  const r = await checkPictures(t, async (u) => {
+    if (u === bad) throw new Error('no');
+  });
+  assert.deepEqual(r.dropped, ['the reboot picture']);
+  assert.equal(normalize(r.theme).boot.reboot.kind, 'console');
+  assert.equal(normalize(r.theme).boot.shutdown.kind, 'image');
 });

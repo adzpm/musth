@@ -15,15 +15,22 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // `extra`: assets only the page can make, such as the drawn menu pictures
 // of the Pictures layout ({ menuPictures: { item: PNG bytes } }); without
 // them such a theme cannot be exported from the command line.
+// `acceptOwnFont`: a font of the theme's own is exported only when the user
+// says so (--accept-own-font): it reaches the console as it is and runs
+// there, and nothing here can re-encode it. It must pass the strict check in
+// any case (normalize drops a font that does not).
 // `acceptOwnIcons`: the page draws your own PNG icons again before they go
 // to the console; this export cannot, so it writes them as they are only
 // when the user says so (--accept-own-icons). SVG icons are cleaned the same
 // way on both paths (normalize keeps only elements plutosvg draws).
-export async function exportTheme(theme, extra = {}, { acceptOwnIcons = false } = {}) {
+export async function exportTheme(theme, extra = {}, { acceptOwnFont = false, acceptOwnIcons = false } = {}) {
   const t = normalize(theme);
   const pngIcons = Object.keys(t.icons.custom).filter((k) => t.icons.custom[k].startsWith('data:image/png'));
   if (pngIcons.length && !acceptOwnIcons) {
     throw new Error(`the theme has icons of its own as PNG (${pngIcons.join(', ')}), which only the page can draw again; export them as they are only if you trust where the theme came from, with --accept-own-icons`);
+  }
+  if ((t.font.id === 'own' || t.font.charge === 'own') && !acceptOwnFont) {
+    throw new Error('the theme has a font of its own, which reaches the console as it is and runs there; export it only if you trust where the theme came from, with --accept-own-font');
   }
   // A bundled font from web/fonts, or the user's own from the theme file.
   const load = async (id) => {
@@ -44,12 +51,12 @@ export async function exportTheme(theme, extra = {}, { acceptOwnIcons = false } 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const FLAGS = ['--accept-own-icons'];
+  const FLAGS = ['--accept-own-font', '--accept-own-icons'];
   const args = process.argv.slice(2);
   const [src, dest] = args.filter((a) => !FLAGS.includes(a));
-  const options = { acceptOwnIcons: args.includes('--accept-own-icons') };
+  const options = { acceptOwnFont: args.includes('--accept-own-font'), acceptOwnIcons: args.includes('--accept-own-icons') };
   if (!src || !dest) {
-    console.error('usage: node tools/export.mjs [--accept-own-icons] <theme.json> <out.muxthm>');
+    console.error('usage: node tools/export.mjs [--accept-own-font] [--accept-own-icons] <theme.json> <out.muxthm>');
     process.exit(2);
   }
   let zip;

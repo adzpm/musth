@@ -26,6 +26,9 @@ export function pictureSlots(t) {
   for (const [slot, sl] of Object.entries((t.wallpaper && t.wallpaper.screens) || {})) {
     if (sl && sl.image) out.push({ label: `the ${slot} wallpaper picture`, path: ['wallpaper', 'screens', slot, 'image'], url: sl.image });
   }
+  for (const [role, bt] of Object.entries(t.boot || {})) {
+    if (bt && bt.image) out.push({ label: `the ${role} picture`, path: ['boot', role, 'image'], url: bt.image });
+  }
   for (const [key, url] of Object.entries((t.icons && t.icons.custom) || {})) out.push({ label: `the icon ${key}`, path: ['icons', 'custom', key], url, entry: true });
   return out;
 }

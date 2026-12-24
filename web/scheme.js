@@ -9,7 +9,7 @@ import { ICONS, iconSvg, replaceableIcons } from './icons.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
-import { wavInfo, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
+import { wavRebuild, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
 import { FONTS } from './fonts.js';
 import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
@@ -57,8 +57,11 @@ function cleanBoot(v) {
 }
 
 // Checked media are remembered by their data URL (strings are shared
-// between undo steps, so the same string comes back on every commit).
+// between undo steps, so the same string comes back on every commit). The
+// page calls keepChecked() with the media its undo history still holds, so
+// the cache never keeps a picture, font or sound the history has dropped.
 const checked = new Map();
+const MAX_CHECKED = 64;
 function checkOnce(url, fn) {
   if (checked.has(url)) return checked.get(url);
   let r;
@@ -67,21 +70,43 @@ function checkOnce(url, fn) {
   } catch (e) {
     r = e instanceof Error ? e : new Error(String(e));
   }
-  if (checked.size > 64) checked.delete(checked.keys().next().value);
+  while (checked.size >= MAX_CHECKED) checked.delete(checked.keys().next().value);
   checked.set(url, r);
+  // A rebuilt sound is checked already: its own URL gives the same answer.
+  if (r && !(r instanceof Error) && r.url && r.url !== url) checked.set(r.url, { ...r, url: r.url });
   return r;
+}
+export function keepChecked(urls) {
+  for (const k of [...checked.keys()]) if (!urls.has(k)) checked.delete(k);
+}
+export function checkedCount() {
+  return checked.size;
 }
 
 // Theme sounds: { name: WAV data URL } for the names audio.c loads (wav.js).
 const SOUND_URL = /^data:audio\/(wav|x-wav|wave|vnd\.wave);base64,[A-Za-z0-9+/=]+$/;
+// { info, url } with `url` the rebuilt canonical WAV (wav.js wavRebuild;
+// the same string when the file was canonical already), or an Error.
 export function soundCheck(url) {
   if (typeof url !== 'string' || !SOUND_URL.test(url) || url.length > MAX_SOUND_BYTES * 1.4) return new Error('it is not a WAV file');
-  return checkOnce(url, wavInfo);
+  return checkOnce(url, (bytes) => {
+    const { bytes: out, info } = wavRebuild(bytes);
+    const same = out.length === bytes.length && out.every((x, i) => x === bytes[i]);
+    return { info, url: same ? url : `data:audio/wav;base64,${bytesBase64(out)}` };
+  });
+}
+function bytesBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 function cleanSounds(v) {
   const out = {};
   if (!v || typeof v !== 'object') return out;
-  for (const n of SOUND_NAMES) if (typeof v[n] === 'string' && !(soundCheck(v[n]) instanceof Error)) out[n] = v[n];
+  for (const n of SOUND_NAMES) {
+    const r = typeof v[n] === 'string' ? soundCheck(v[n]) : null;
+    if (r && !(r instanceof Error)) out[n] = r.url;
+  }
   return out;
 }
 

@@ -100,28 +100,40 @@ export function itemCount(screen) {
 
 // Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
 // where LVGL's tiny_ttf puts it (line height = ascent - descent + lineGap).
+// Whatever a font says, the preview gets usable numbers: a font whose head or
+// hhea is missing, cut short or absurd is drawn with ordinary metrics.
+const PLAIN_METRICS = { upm: 1000, asc: 800, desc: -200, gap: 0 };
 export function fontMetrics(bytes) {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const n = v.getUint16(4);
-  const tables = {};
-  for (let i = 0; i < n; i++) {
-    const o = 12 + i * 16;
-    const tag = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
-    tables[tag] = v.getUint32(o + 8);
+  try {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const n = v.getUint16(4);
+    const tables = {};
+    for (let i = 0; i < n; i++) {
+      const o = 12 + i * 16;
+      const tag = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+      tables[tag] = { at: v.getUint32(o + 8), len: v.getUint32(o + 12) };
+    }
+    if (!tables.head || !tables.hhea || tables.head.len < 54 || tables.hhea.len < 36) return PLAIN_METRICS;
+    const upm = v.getUint16(tables.head.at + 18);
+    const asc = v.getInt16(tables.hhea.at + 4);
+    const desc = v.getInt16(tables.hhea.at + 6);
+    const gap = v.getInt16(tables.hhea.at + 8);
+    const perEm = (asc - desc + Math.max(0, gap)) / upm;
+    if (upm < 16 || asc <= desc || !(perEm >= 0.5 && perEm <= 4)) return PLAIN_METRICS;
+    return { upm, asc, desc, gap };
+  } catch {
+    return PLAIN_METRICS;
   }
-  const upm = v.getUint16(tables.head + 18);
-  const asc = v.getInt16(tables.hhea + 4);
-  const desc = v.getInt16(tables.hhea + 6);
-  const gap = v.getInt16(tables.hhea + 8);
-  return { upm, asc, desc, gap };
 }
 
 // tiny_ttf: line_height = scale * (asc - desc + gap), base_line = scale *
 // (gap - desc), both truncated; the baseline sits base_line above the bottom.
-function lineBox(m, size) {
+// The line box is kept between 1 px and four times the text size whatever
+// the metrics say, so a text canvas never grows past a few hundred pixels.
+export function lineBox(m, size) {
   const s = size / m.upm;
-  const height = Math.floor(s * (m.asc - m.desc + m.gap));
-  const base = Math.floor(s * (m.gap - m.desc));
+  const height = Math.max(1, Math.min(4 * size, Math.floor(s * (m.asc - m.desc + m.gap)) || 1));
+  const base = Math.max(0, Math.min(height, Math.floor(s * (m.gap - m.desc)) || 0));
   return { height, ascent: height - base };
 }
 
@@ -258,7 +270,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   ctx.save();
   ctx.font = `${size}px "${env.family}"`;
   const shown = fitText(ctx, text, maxW);
-  const w = Math.ceil(ctx.measureText(shown).width) + 4;
+  const w = Math.min(2048, Math.ceil(ctx.measureText(shown).width) + 4);
   // Measured against console captures: the console puts text 1 px higher.
   const y0 = top + Math.floor((h - box.height) / 2) - 1;
   const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2 + 2; // text starts 2 px into the strip

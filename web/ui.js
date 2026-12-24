@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, soundCheck, themeFont } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, soundCheck, themeFont, keepChecked } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper, drawSplashOps, SPLASH_OVERLAYS } from './render.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES, splashOps } from './scene.js';
 import { SOUNDS, wavSummary } from './wav.js';
@@ -81,6 +81,8 @@ export function on(fn) {
   return () => listeners.delete(fn);
 }
 export function emit(what = 'theme') {
+  // The checked-media cache keeps only what the undo history still holds.
+  if (what === 'theme') keepChecked(new Set(hist.held().flatMap((e) => [...mediaOf(e.theme), ...mediaOf(e.base)])));
   for (const fn of listeners) fn(what);
   saveSoon();
 }
@@ -210,9 +212,31 @@ export function restore() {
   }
   // Untrusted: other pages of the origin can write it (saved.js).
   const saved = readSaved(raw, { overlays: OVERLAYS.map(([o]) => o) });
-  if (saved.theme) {
+  // A draft whose last load never finished drawing (the page froze and was
+  // reloaded) is not opened again: the page starts from a built-in theme and
+  // offers the draft as a file.
+  let stuck = false;
+  try {
+    stuck = localStorage.getItem(LOADING_KEY) === '1';
+  } catch {
+    stuck = false;
+  }
+  if (saved.theme && stuck) {
+    pendingDraft = { theme: saved.theme, why: 'The page stopped while drawing it the last time' };
+    try {
+      localStorage.removeItem(LOADING_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  } else if (saved.theme) {
     hist.reset(entry(saved.theme, saved.base, saved.baseName), saved.dirty);
     restored = true;
+    draftCheck = true;
+    try {
+      localStorage.setItem(LOADING_KEY, '1');
+    } catch {
+      /* storage unavailable */
+    }
   }
   if (saved.screen) state.screen = saved.screen;
   if (saved.overlay && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
@@ -224,6 +248,41 @@ export function restore() {
     if (saved.ui.group) state.ui.group = saved.ui.group;
   }
 }
+const LOADING_KEY = `musth.loading.v1:${location.pathname}`;
+const DRAFT_SLOW_MS = 5000;
+let draftCheck = false;
+let pendingDraft = null;
+
+// The page's first draw of a restored draft: when it failed or took too long
+// the page starts from a built-in theme and offers the draft as a file.
+export function firstDraw(ok, ms) {
+  if (!draftCheck) return;
+  draftCheck = false;
+  try {
+    localStorage.removeItem(LOADING_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+  if (ok && ms < DRAFT_SLOW_MS) return;
+  pendingDraft = { theme: state.theme, why: ok ? `It took ${Math.round(ms / 1000)} s to draw` : 'It could not be drawn' };
+  restored = false;
+  hist.reset(entry(state.variants.length ? state.variants[0].theme : normalize(DEFAULT_THEME)));
+  emit('theme');
+  offerDraft();
+}
+export async function offerDraft() {
+  if (!pendingDraft) return;
+  const { theme, why } = pendingDraft;
+  pendingDraft = null;
+  const yes = await askDialog({
+    title: 'Your kept draft was not opened',
+    text: `${why}, so the page started from a built-in theme. Save the draft as a file to keep it; opening that file later checks it again.`,
+    discard: 'Save the draft as a file',
+    cancel: 'Discard it',
+  });
+  if (yes) download(`${(theme.name || 'draft').replace(/[^A-Za-z0-9 ._()+-]/g, '').trim() || 'draft'} (draft).json`, JSON.stringify(theme, null, 2) + '\n', 'application/json');
+}
+
 export function setUi(key, value) {
   state.ui[key] = value;
   saveSoon();
@@ -234,24 +293,30 @@ export function setUi(key, value) {
 const fontCache = new Map();
 // The theme's font (or the charging screen's): a bundled one by id, or the
 // user's own from its data URL.
-export function loadThemeFont(t, which = 'main') {
+// The preview falls back to a bundled font when the browser cannot load the
+// user's own (the note says so); the export (`strict`) fails instead of
+// shipping a different font.
+export async function loadThemeFont(t, which = 'main', { strict = false } = {}) {
   const id = which === 'charge' ? t.font.charge || t.font.id : t.font.id;
-  return id === 'own' && t.font.own ? loadOwnFont(t.font.own) : loadFont(id === 'own' ? '' : id);
+  if (id !== 'own' || !t.font.own) return loadFont(id === 'own' ? '' : id);
+  try {
+    return await loadOwnFont(t.font.own);
+  } catch (e) {
+    if (strict) throw new Error('Your font cannot be loaded by the browser, so it is not exported.');
+    return loadFont('');
+  }
 }
 
 let ownFonts = 0;
 function loadOwnFont(url) {
-  if (fontCache.has(url)) return fontCache.get(url);
-  const p = (async () => {
+  return memoRetry(fontCache, url, async () => {
     const bytes = dataUrlBytes(url);
     const family = `musth-own-${++ownFonts}`;
     const face = new FontFace(family, bytes);
     await face.load();
     document.fonts.add(face);
     return { family, bytes, license: '', metrics: fontMetrics(bytes), own: true };
-  })();
-  fontCache.set(url, p);
-  return p;
+  });
 }
 
 export function loadFont(id) {
@@ -299,7 +364,11 @@ export async function customIconMap(t = state.theme) {
 // Boot, charge, reboot and shutdown pictures of the user's own, decoded.
 async function bootImageMap(t) {
   const out = {};
-  for (const [role, b] of Object.entries(t.boot)) if (b.kind === 'image' && b.image) out[role] = await image(b.image);
+  for (const [role, b] of Object.entries(t.boot)) {
+    if (b.kind !== 'image' || !b.image) continue;
+    const img = await safeImage(b.image);
+    if (img) out[role] = img;
+  }
   return out;
 }
 
@@ -322,8 +391,29 @@ async function withoutBadPictures(t) {
   return dropped.length ? normalize(theme) : t;
 }
 export async function checkRestoredPictures() {
-  const t = await withoutBadPictures(state.theme);
+  if (!restored) return;
+  let t = await withoutBadPictures(state.theme);
+  t = await confirmOwnFont(t, 'the kept draft', 'Pages on the same site can write the kept draft, so the font is asked about again.');
   if (t !== state.theme) commit(t);
+}
+
+// A font of the user's own that came in a file (or the kept draft) is not
+// taken silently: musth cannot re-encode fonts, so the font reaches the
+// console as it is and the console runs it. The default is to leave it out.
+async function confirmOwnFont(t, where, extra = '') {
+  if (!t.font.own) return t;
+  const info = ownFontInfo(t.font.own);
+  const name = info instanceof Error ? 'your font' : info.family;
+  const keep = await askDialog({
+    title: `Keep the font “${name}” from ${where}?`,
+    text: `A font is passed to the console as it is and the console runs it; musth cannot re-encode fonts. Keep it only if you trust where the file came from; otherwise the theme uses a built-in font.${extra ? ' ' + extra : ''}`,
+    discard: 'Keep the font',
+    cancel: 'Leave it out',
+  });
+  if (keep) return t;
+  const next = copy(t);
+  next.font.own = '';
+  return normalize(next);
 }
 
 // One menu picture alone (no header or footer), at `scale`. `backdrop`
@@ -1466,7 +1556,7 @@ export function variantSelect() {
 // Esc; resolves to true only for the discard button.
 let dialogOpen = false;
 export const isDialogOpen = () => dialogOpen;
-export function askDialog({ title, text, discard }) {
+export function askDialog({ title, text, discard, cancel: cancelText = 'Cancel' }) {
   return new Promise((resolve) => {
     closePop();
     dialogOpen = true;
@@ -1479,7 +1569,7 @@ export function askDialog({ title, text, discard }) {
     box.setAttribute('aria-labelledby', h.id);
     const p = el('p', '', text);
     const row = el('div', 'modal-buttons');
-    const cancel = el('button', 'mini', 'Cancel');
+    const cancel = el('button', 'mini', cancelText);
     const yes = el('button', 'mini danger-solid', discard);
     cancel.type = yes.type = 'button';
     row.append(cancel, yes);
@@ -1545,7 +1635,9 @@ export async function openJson() {
     toast(`${file.name} is not a musth theme file.`, true);
     return;
   }
-  loadTheme(await withoutBadPictures(t), file.name);
+  t = await withoutBadPictures(t);
+  t = await confirmOwnFont(t, 'this file');
+  loadTheme(t, file.name);
   toast(`Opened ${file.name}.`);
 }
 
@@ -1613,8 +1705,8 @@ export async function buildArchive() {
       }
     }
   }
-  const font = await loadThemeFont(t);
-  const chargeFont = t.font.charge ? await loadThemeFont(t, 'charge') : null;
+  const font = await loadThemeFont(t, 'main', { strict: true });
+  const chargeFont = t.font.charge ? await loadThemeFont(t, 'charge', { strict: true }) : null;
   const shot = document.createElement('canvas');
   await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
   const wp = await wallpaperCanvas(t);
@@ -2373,6 +2465,9 @@ function bootSlotRow(role, withShow = false) {
   if (role === 'bootlogo' || role === 'charge') {
     row.append(el('div', 'ctl-warn', `${role === 'bootlogo' ? 'Shown before the system starts' : 'Shown by the bootloader, before the system starts'}. ${BOOT_PARTITION_LINE}`));
   }
+  // theme.sh looks in <theme>/<width>x<height>/image first and then in
+  // <theme>/image, which musth does not write.
+  row.append(el('div', 'ctl-note', 'Written for 640×480 screens only; on other screen sizes the console shows its own.'));
   return track(row, () => {
     const b = state.theme.boot[role];
     kind.value = b.kind;
@@ -2439,7 +2534,7 @@ function soundRow(name, title, when) {
   return track(row, () => {
     const url = state.theme.sounds[name];
     const r = url ? soundCheck(url) : null;
-    info.textContent = r && !(r instanceof Error) ? wavSummary(r) : 'none';
+    info.textContent = r && !(r instanceof Error) ? wavSummary(r.info) : 'none';
     play.disabled = !url;
     del.disabled = !url;
     row.classList.toggle('changed', Boolean(url));
@@ -2455,9 +2550,9 @@ async function chooseSound(name, title) {
     const r = soundCheck(url);
     if (r instanceof Error) throw new Error(`${file.name} cannot be used: ${r.message}.`);
     const next = copy(state.theme);
-    next.sounds[name] = url;
+    next.sounds[name] = r.url;
     commit(next);
-    toast(`${title}: ${file.name} (${wavSummary(r)}).`);
+    toast(`${title}: ${file.name} (${wavSummary(r.info)}; rebuilt as 16-bit PCM).`);
   } catch (e) {
     fail(e);
   }
