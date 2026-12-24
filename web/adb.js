@@ -174,7 +174,11 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-export const TIMEOUTS = { connect: 10000, open: 10000, okay: 15000, read: 30000 };
+export const TIMEOUTS = { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 };
+// What a stream may hold unread before the device is taken to be flooding it.
+export const MAX_QUEUE = 16 << 20;
+// The oldest protocol version adbd speaks (adb.h A_VERSION_MIN).
+export const A_VERSION_MIN = 0x01000000;
 
 export class AdbConnection {
   constructor(io, { timeouts = {} } = {}) {
@@ -187,6 +191,9 @@ export class AdbConnection {
     this.banner = '';
     this.closed = deferred();
     this.onclose = null;
+    // Writes go out one packet at a time, header and payload together, so
+    // an OKAY from the read loop cannot land between them.
+    this.writes = Promise.resolve();
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
@@ -217,11 +224,18 @@ export class AdbConnection {
     return Promise.race([promise, t, this.closed.promise]).finally(() => clearTimeout(timer));
   }
 
+  // One packet out, with a time limit: a device that stops reading its OUT
+  // endpoint ends the connection instead of hanging the page.
   async send(command, arg0, arg1, data = new Uint8Array(0)) {
     if (this.error) throw this.error;
-    try {
+    const job = this.writes.then(async () => {
+      if (this.error) throw this.error;
       await this.io.write(encodePacket(command, arg0, arg1, data));
       if (data.length) await this.io.write(data);
+    });
+    this.writes = job.catch(() => {});
+    try {
+      await this.limit(job, this.timeouts.write, 'sending to the console');
     } catch (e) {
       const err = e instanceof AdbError ? e : new AdbError('closed', `the console was disconnected (${e && e.message ? e.message : e})`);
       this.fail(err);
@@ -259,6 +273,7 @@ export class AdbConnection {
           throw new AdbError('auth', 'the console asked this page for an adb key; this page does not sign in to adb. Use the local server (python3 server.py) with the desktop adb instead');
         }
         if (p.command === A_CNXN) {
+          if (p.arg0 < A_VERSION_MIN) throw new AdbError('protocol', `the console speaks an adb protocol too old for this page (${p.arg0.toString(16)})`);
           this.version = p.arg0;
           this.maxPayload = Math.min(p.arg1 || MAX_PAYLOAD_V1, MAX_PAYLOAD);
           this.banner = dec.decode(p.data);
@@ -289,11 +304,10 @@ export class AdbConnection {
         if (p.command === A_OKAY) {
           if (s) s._okay(p.arg0);
         } else if (p.command === A_WRTE) {
+          // Data for a stream that is gone is ignored (protocol.txt).
           if (s) {
             s._data(p.data);
             await this.send(A_OKAY, s.local, s.remote);
-          } else {
-            await this.send(A_CLSE, p.arg1, p.arg0);
           }
         } else if (p.command === A_CLSE) {
           if (s) {
@@ -302,6 +316,9 @@ export class AdbConnection {
           }
         } else if (p.command === A_AUTH || p.command === A_CNXN) {
           throw new AdbError('closed', 'the console restarted its adb side; connect again');
+        } else {
+          // protocol.txt: an unknown command must close the connection.
+          throw new AdbError('protocol', `the console sent an unknown command (${p.command.toString(16)})`);
         }
       }
     } catch (e) {
@@ -388,6 +405,10 @@ class AdbStream {
   _data(bytes) {
     this.queue.push(bytes);
     this.queued += bytes.length;
+    if (this.queued > MAX_QUEUE) {
+      this.conn.fail(new AdbError('protocol', 'the console sent far more data than asked for'));
+      return;
+    }
     this._wake();
   }
 

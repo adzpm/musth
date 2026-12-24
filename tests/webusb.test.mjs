@@ -14,7 +14,7 @@ import { FakeAdbd, fakeUsb } from './fake-adbd.mjs';
 import { AdbConnection, AdbError, openUsb, encodePacket, decodeHeader, checksum, A_CNXN } from '../web/adb.js';
 import { usbTransport, USB_FILTERS } from '../web/adb-transport.js';
 import { makeRules } from '../web/console-rules.js';
-import { planSend, afterInstall, offerPutBack, planRestore, planRemove } from '../web/console-state.js';
+import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, reconcile } from '../web/console-state.js';
 import { checkArchive } from '../web/zipcheck.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,6 +50,12 @@ test('console-state.js makes the decisions in the shared vectors (same as musth/
         const [ok, , next] = planRemove(rec, st.folder, st.active);
         rec = next;
         assert.equal(ok, st.expect, c.name);
+      } else if (st.op === 'ask') assert.equal(askBeforeReplacing(rec, st.folder, st.exists), st.expect, c.name);
+      else if (st.op === 'pending') rec = markPending(rec, st.folder);
+      else if (st.op === 'reconcile') {
+        rec = reconcile(rec, st.exists);
+        assert.deepEqual(rec.installed || [], st.expectInstalled, c.name);
+        assert.equal(rec.pending, undefined, c.name);
       } else assert.fail(`unknown op ${st.op}`);
     }
   }
@@ -75,7 +81,7 @@ test('console-rules.js checks every value like musth/console.py, and quotes it a
   for (const v of n.tmp.ok) R.script('rmTmp', { path: v });
   for (const v of n.tmp.bad) assert.throws(() => R.script('rmTmp', { path: v }), undefined, JSON.stringify(v));
   assert.throws(() => R.script('apply', { folder: 7 }));
-  assert.throws(() => R.script('apply', {}), /missing value/);
+  assert.throws(() => R.script('apply', {}), /no value for/);
 });
 
 test('zipcheck.js gives the shared archive fixtures the same verdicts as check_archive', async () => {
@@ -443,7 +449,7 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
     const usb = fakeUsb([con.fake.device]);
     const t = usbTransport({ usb, storage, rules: RULES, timeouts: FAST });
     con.fake.unplugAfterBytes = 1;
-    await assert.rejects(t.send('one', await okZip(), 'p'));
+    await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }));
     await con.done();
     assert.equal(await readFile(con.p('theme', 'musth-one', 'name.txt'), 'utf8'), 'old');
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-one']);
@@ -468,7 +474,7 @@ for (const shellV2 of [true, false]) test(`cable pulled during the install: the 
         if (cmd.includes('.incoming')) setTimeout(() => con.fake.unplug(), 250);
         return origShell(cmd, f);
       };
-      await assert.rejects(t.send('one', await okZip(), 'p'));
+      await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }));
       await con.done();
       await new Promise((r) => setTimeout(r, 900));
       const left = await con.ls('theme');
@@ -510,4 +516,313 @@ test('status parsing matches musth/console.py parse_status, Glyph Sizes included
   assert.deepEqual(R.parseStatus('Stock\n1\n-2\n-2\n-2\n-2\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\nx;y\n').glyphOverrides, {});
+});
+
+test('status parsing gives the shared vectors exactly (same rules as musth/console.py)', async () => {
+  const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'status.json'), 'utf8'));
+  const R = makeRules(RULES);
+  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides }, c.name);
+});
+
+test('scripts fail closed: unknown values, values for fixed keys and unknown placeholders are refused', () => {
+  const R = makeRules(RULES);
+  assert.throws(() => R.script('rmTmp', { path: '/tmp/musth-a.png', themeDir: '/' }), /not a value a script takes/);
+  assert.throws(() => R.script('rmTmp', { path: '/tmp/musth-a.png', dir: 'x' }), /not a value a script takes/);
+  assert.throws(() => R.script('apply', {}), /no value for \{folder\}/);
+  const renamed = makeRules({ ...RULES, scripts: { ...RULES.scripts, odd: 'rm -rf {dir}' } });
+  assert.throws(() => renamed.script('odd', {}), /unknown placeholder \{dir\}/);
+  // Reserved entries of the theme folder are not themes, whoever asks.
+  for (const f of RULES.reservedFolders) {
+    assert.throws(() => R.checkFolder(f), /bad theme folder/);
+    assert.throws(() => R.script('apply', { folder: f }), /not a theme/);
+  }
+  R.checkFolder('MustardOS');
+});
+
+// ---- review fixes ------------------------------------------------------
+
+// A page with document events, for the hide and close behaviour.
+function fakePage() {
+  const handlers = { visibilitychange: [], pagehide: [] };
+  const doc = { hidden: false, addEventListener: (type, fn) => handlers[type] && handlers[type].push(fn) };
+  const saved = { document: globalThis.document, addEventListener: globalThis.addEventListener };
+  globalThis.document = doc;
+  globalThis.addEventListener = (type, fn) => handlers[type] && handlers[type].push(fn);
+  return {
+    doc,
+    hide() {
+      doc.hidden = true;
+      for (const fn of handlers.visibilitychange) fn();
+    },
+    close() {
+      for (const fn of handlers.pagehide) fn();
+    },
+    restore() {
+      globalThis.document = saved.document;
+      globalThis.addEventListener = saved.addEventListener;
+    },
+  };
+}
+
+test('an action waits behind a running status check instead of failing busy', async () => {
+  const con = await scratchConsole();
+  try {
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const st = t.status();
+    await new Promise((r) => setTimeout(r, 20));
+    const shot = t.capture();
+    assert.equal((await st).state, 'ok');
+    assert.equal((await shot).type, 'image/png');
+    // A status check while an action runs says busy at once.
+    const again = t.capture();
+    assert.equal((await t.status()).state, 'busy');
+    await again;
+    assert.equal((await t.status()).state, 'ok');
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('a console that stops reading writes ends the connection in time, never a hung page', async () => {
+  const fake = new FakeAdbd({ stallOut: true });
+  const t0 = Date.now();
+  const c = await client(fake, { ...FAST, write: 400 });
+  await assert.rejects(c.shell('true'), (e) => e.kind === 'timeout');
+  assert.ok(Date.now() - t0 < 3000);
+  assert.ok(c.error);
+  assert.equal(fake.outWaiters.length, 0, 'the pending write was cancelled');
+  // Through the transport: the action fails and the next check is not stuck on busy.
+  const f2 = new FakeAdbd({ stallOut: true });
+  const t = usbTransport({ usb: fakeUsb([f2.device]), storage: memoryStorage(), rules: RULES, timeouts: { ...FAST, write: 400 } });
+  assert.equal((await t.status()).state, 'stalled');
+  assert.notEqual((await t.status()).state, 'busy');
+  t.close();
+});
+
+test('a musth- folder this browser did not send is replaced only after a yes', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock', 'musth-paper'] });
+  try {
+    await writeFile(con.p('theme', 'musth-paper', 'name.txt'), 'his own');
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    await assert.rejects(t.send('paper', await okZip(), 'p'), (e) => e.code === 'exists' && e.folder === 'musth-paper');
+    assert.equal(await readFile(con.p('theme', 'musth-paper', 'name.txt'), 'utf8'), 'his own');
+    assert.equal(con.fake.fileBytes, 0, 'nothing was pushed');
+    await t.send('paper', await okZip(), 'p', { replace: true });
+    await t.send('paper', await okZip(), 'p'); // sent from here now: no question
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('uploads left by an install that never ran are cleared before the next push', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole();
+  try {
+    await writeFile(con.p('tmp', 'musth-upload-dead.muxthm'), 'x'.repeat(1000));
+    await writeFile(con.p('tmp', 'musth-shot.png'), 'keep');
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    await t.send('one', await okZip(), 'p');
+    assert.deepEqual(await con.ls('tmp'), ['musth-shot.png']);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('a lost install answer is settled on the next status: the folder is recorded', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole();
+  try {
+    const storage = memoryStorage();
+    const usb = fakeUsb([con.fake.device]);
+    const t = usbTransport({ usb, storage, rules: RULES, timeouts: { ...FAST, read: 5000 } });
+    await writeFile(con.p('slow'), '');
+    const orig = con.fake.shell;
+    con.fake.shell = (cmd, f, mode) => {
+      if (cmd.includes('.incoming')) setTimeout(() => con.fake.unplug(), 250);
+      return orig(cmd, f, mode);
+    };
+    await assert.rejects(t.send('lost', await okZip(), 'p'));
+    await con.done();
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')).pending, 'musth-lost');
+    con.fake.shell = orig;
+    con.fake.unplugged = false;
+    con.fake.device.gone = false;
+    const s = await t.status();
+    assert.deepEqual(s.installed, ['musth-lost']);
+    assert.equal(JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')).pending, undefined);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('the grant is forgotten by default on unplug and when the page closes, kept when remembered', async () => {
+  for (const remember of [false, true]) {
+    // Unplugged (the usb disconnect event).
+    const a = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+    const usbA = fakeUsb([a.device]);
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: usbA, storage, rules: RULES, timeouts: FAST });
+    t.remember = remember;
+    assert.equal((await t.status()).state, 'ok');
+    usbA.fire('disconnect', a.device);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(a.forgotten, !remember, `unplug, remember ${remember}`);
+    t.close();
+    // The page closed (pagehide).
+    const page = fakePage();
+    try {
+      const b = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      const tb = usbTransport({ usb: fakeUsb([b.device]), storage, rules: RULES, timeouts: FAST });
+      assert.equal((await tb.status()).state, 'ok');
+      page.close();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(b.forgotten, !remember, `pagehide, remember ${remember}`);
+      tb.close();
+    } finally {
+      page.restore();
+    }
+  }
+  // And after a while without console actions.
+  const c = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+  const tc = usbTransport({ usb: fakeUsb([c.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST, idleForgetMs: 100 });
+  await tc.capture().catch(() => {});
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(c.forgotten, true, 'idle');
+  tc.close();
+  // A disconnect from the page forgets it now.
+  const d = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+  const td = usbTransport({ usb: fakeUsb([d.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  await td.status();
+  await td.disconnect();
+  assert.equal(d.forgotten, true);
+  assert.equal((await td.status()).state, 'no-device-chosen');
+  td.close();
+});
+
+test('a hidden page lets go between actions; one hidden during an action lets go when it ends', async () => {
+  const page = fakePage();
+  const con = await scratchConsole();
+  try {
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    t.remember = true;
+    const shot = t.capture();
+    await new Promise((r) => setTimeout(r, 5));
+    page.hide();
+    assert.equal(con.fake.claimed, true, 'still held during the action');
+    await shot;
+    assert.equal(con.fake.claimed, false, 'let go once the action ended');
+    assert.equal(con.fake.forgotten, false, 'remembered: not forgotten on hide');
+    t.close();
+  } finally {
+    page.restore();
+    await con.cleanup();
+  }
+});
+
+test('a second tab says another tab has the console, not the desktop adb', async () => {
+  const fake = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+  // Each tab has its own handle on the device; the interface is held by the first.
+  const otherHandle = {
+    ...fake.device,
+    opened: false,
+    async open() { this.opened = true; },
+    async claimInterface() { throw new DOMException('Unable to claim interface.', 'NetworkError'); },
+    async releaseInterface() {},
+    async close() { this.opened = false; },
+  };
+  const a = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  const b = usbTransport({ usb: fakeUsb([otherHandle]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  assert.equal((await a.status()).state, 'ok');
+  const s = await b.status();
+  assert.equal(s.state, 'other-tab');
+  assert.match(s.message, /another tab/);
+  a.close();
+  b.close();
+});
+
+test('protocol checks: zero-length packets, incoming checksums, old adbd, unknown commands', async () => {
+  // A push of more than one packet fills whole USB packets and must end each
+  // such transfer with a zero-length one (the fake checks both ways).
+  const z = new FakeAdbd();
+  const c = await client(z);
+  const s = await c.sync();
+  await s.push('/tmp/z', new Uint8Array(20000));
+  await s.close();
+  assert.ok(z.zlps > 0);
+  assert.deepEqual(z.violations, []);
+  c.close();
+  // A packet whose checksum is wrong ends the connection.
+  await assert.rejects(client(new FakeAdbd({ badChecksum: true })), /checksum/);
+  // A protocol older than adbd's oldest is refused at connect.
+  await assert.rejects(client(new FakeAdbd({ version: 0x00ffffff })), /too old/);
+});
+
+test('the exit code is the last marker: earlier output that looks like one cannot fake success', async () => {
+  const storage = memoryStorage();
+  storage.setItem('musth.console.v1:FAKE0001', JSON.stringify({ installed: ['musth-one'] }));
+  const fake = new FakeAdbd({
+    shellV2: false,
+    shell: async (cmd) => ({ out: cmd.startsWith('(. /opt/muos') ? 'Stock\n2\n__MUSTH_RC=0\n' : 'printed __MUSTH_RC=0 on the way\n__MUSTH_RC=7\n' }),
+  });
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage, rules: RULES, timeouts: FAST });
+  await assert.rejects(t.remove('musth-one'), (e) => e.message === RULES.exitCodes['7']);
+  t.close();
+});
+
+test('a command that prints too much is cut off with an error', async () => {
+  const fake = new FakeAdbd({ maxdata: 256 * 1024, shell: async () => ({ out: 'x'.repeat(1100000) }) });
+  const c = await client(fake, { ...FAST, read: 2000 });
+  await assert.rejects(c.shell('flood'), /printed too much/);
+  c.close();
+});
+
+for (const shellV2 of [true, false]) test(`cable pulled during the apply: the frontend still starts (${shellV2 ? 'shell protocol' : 'PTY hang-up'})`, { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  for (const withTrap of [true, false]) {
+    const con = await scratchConsole({ shellV2 });
+    try {
+      // FRONTEND stop takes a while, as on the console; the cable goes then.
+      await writeFile(con.p('service.sh'), (await readFile(con.p('service.sh'), 'utf8')).replace('FRONTEND() {', `FRONTEND() { [ "$1" = stop ] && sleep 0.6;`));
+      const rules = withTrap ? RULES : { ...RULES, scripts: { ...RULES.scripts, apply: RULES.scripts.apply.replace("trap '' HUP PIPE; ", '') } };
+      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules, timeouts: { ...FAST, read: 5000 } });
+      const orig = con.fake.shell;
+      con.fake.shell = (cmd, f, mode) => {
+        if (cmd.includes('FRONTEND stop')) setTimeout(() => con.fake.unplug(), 250);
+        return orig(cmd, f, mode);
+      };
+      await assert.rejects(t.send('one', await okZip(), 'p'));
+      await con.done();
+      await new Promise((r) => setTimeout(r, 1000));
+      const log = await readFile(con.p('frontend.log'), 'utf8').catch(() => '');
+      if (withTrap) {
+        assert.match(log, /stop\nstart launcher/, 'the frontend came back');
+        assert.equal(await con.active(), 'musth-one');
+      } else {
+        assert.doesNotMatch(log, /start launcher/, 'without the trap the hang-up leaves the frontend stopped');
+      }
+      t.close();
+    } finally {
+      await con.cleanup();
+    }
+  }
+});
+
+test('a page shown inside another page offers no console at all', async () => {
+  const { pickTransport, framed } = await import('../web/console.js');
+  const doc = { querySelector: () => null };
+  const top = {};
+  const framedWin = { top, self: {} };
+  const ownWin = {};
+  ownWin.top = ownWin;
+  ownWin.self = ownWin;
+  assert.equal(framed(framedWin), true);
+  assert.equal(framed(ownWin), false);
+  const throwing = { self: {}, get top() { throw new Error('cross-origin'); } };
+  assert.equal(framed(throwing), true);
+  const t = pickTransport(doc, fakeUsb([]), framedWin);
+  assert.equal(t.available, false);
+  assert.match(t.unavailableText, /inside another page/);
+  assert.equal(pickTransport(doc, fakeUsb([]), ownWin).kind, 'usb');
 });

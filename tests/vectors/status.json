@@ -1,0 +1,87 @@
+{
+  "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
+  "cases": [
+    {
+      "name": "measured on the console (PTY line ends)",
+      "input": "Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n",
+      "active": "Night Owl - Deep Blue",
+      "font": "2",
+      "glyphOverrides": {
+        "list": 12,
+        "header": 0,
+        "footer": -1,
+        "grid": 0
+      }
+    },
+    {
+      "name": "line separator inside a folder name stays in the name",
+      "input": "Foo\u2028Bar\n2\n",
+      "active": "Foo\u2028Bar",
+      "font": "2",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "next line (U+0085) stays in the name",
+      "input": "Odd\u0085Name\n2\n",
+      "active": "Odd\u0085Name",
+      "font": "2",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "byte order mark is kept",
+      "input": "\ufeffStock\n1\n",
+      "active": "\ufeffStock",
+      "font": "1",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "folder names may end in spaces",
+      "input": "My Theme \n2\n",
+      "active": "My Theme ",
+      "font": "2",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "only ASCII digits count",
+      "input": "Stock\n1\n\u0661\u0662\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "Default (-2) is not reported; padding around numbers goes",
+      "input": "Stock\n 1 \n-2\n\t-2\n-2\n-2\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "garbage is ignored",
+      "input": "Stock\n1\nx;y\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "more than four digits is not a size",
+      "input": "Stock\n1\n12345\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "several carriage returns",
+      "input": "A\r\r\nB\n",
+      "active": "A",
+      "font": "B",
+      "glyphOverrides": {}
+    },
+    {
+      "name": "nothing at all",
+      "input": "",
+      "active": "",
+      "font": "",
+      "glyphOverrides": {}
+    }
+  ]
+}

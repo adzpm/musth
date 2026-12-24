@@ -15,7 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .console import Console, ConsoleError, check_archive, folder_for
+from .console import Console, ConsoleError, ConsoleTimeout, check_archive, folder_for
 from . import rules
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -217,6 +217,17 @@ def make_handler(token, console, state, port_holder, static=False):
                 s = {**(last["status"] or {"adb": True, "connected": False}), "state": "busy"}
             s = dict(s)
             rec = state.device(s.get("serial")) if s.get("connected") else {}
+            if rec.get("pending") and s.get("state") == "ok" and adb_lock.acquire(blocking=False):
+                # An install whose answer was lost: record the folder if it
+                # is there, drop the note either way.
+                try:
+                    rec = rules.reconcile(rec, console.exists(rec["pending"]))
+                    state.set_device(s.get("serial"), rec)
+                    state.save()
+                except Exception:
+                    pass
+                finally:
+                    adb_lock.release()
             s["previous"] = rules.offer_put_back(rec, s.get("active"))
             s["installed"] = rec.get("installed", [])
             return self._send(HTTPStatus.OK, s)
@@ -233,9 +244,24 @@ def make_handler(token, console, state, port_holder, static=False):
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
             serial = before.get("serial")
-            # Worked out first, kept only once the install has succeeded.
-            planned = rules.plan_send(state.device(serial), before, session)
-            folder = console.install(slug, body)
+            rec = state.device(serial)
+            folder = folder_for(slug)
+            replace = (query.get("replace") or [""])[0] == "1"
+            if not replace and folder not in rec.get("installed", []) and rules.ask_before_replacing(rec, folder, console.exists(folder)):
+                return self._send(HTTPStatus.CONFLICT, {"error": f"{folder} is already on the console and was not sent from here", "exists": folder})
+            # Worked out first, kept only once the install has succeeded. The
+            # pending note settles a lost answer on the next status.
+            planned = rules.plan_send(rec, before, session)
+            state.set_device(serial, rules.mark_pending(rec, folder))
+            state.save()
+            try:
+                folder = console.install(slug, body)
+            except ConsoleTimeout:
+                raise
+            except Exception:
+                state.set_device(serial, rec)
+                state.save()
+                raise
             state.set_device(serial, rules.after_install(planned, folder))
             state.save()
             console.apply(folder)

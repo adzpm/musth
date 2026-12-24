@@ -16,16 +16,24 @@
 //   - what to put back is remembered per console (adb serial), in this
 //     browser's storage.
 //
-// The browser asks for a device only when Connect is clicked; later visits
-// reuse that permission (navigator.usb.getDevices) without asking again.
+// The browser asks for a device only when Connect is clicked. The USB grant
+// belongs to the page's origin, which other pages may share (any page on
+// adzpm.github.io), so by default the page forgets the console when it is
+// done with it (USBDevice.forget): when it is unplugged, when the page is
+// closed, and after a while without console actions. "Remember this console
+// in this browser" keeps the grant; it is off unless the user turns it on.
+// Everything read from storage is treated as untrusted input.
 
 import { AdbConnection, AdbError, openUsb, findAdbInterface, ADB_CLASS, ADB_SUBCLASS, ADB_PROTOCOL } from './adb.js';
 import { makeRules } from './console-rules.js';
-import { planSend, afterInstall, offerPutBack, planRestore, planRemove } from './console-state.js';
+import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, reconcile } from './console-state.js';
 import { checkArchive } from './zipcheck.js';
 
 export const USB_FILTERS = [{ classCode: ADB_CLASS, subclassCode: ADB_SUBCLASS, protocolCode: ADB_PROTOCOL }];
 const STORE = 'musth.console.v1:';
+// Without console actions for this long, an unremembered console is let go
+// and forgotten; the next action asks through Connect again.
+export const IDLE_FORGET_MS = 10 * 60 * 1000;
 
 // A failure with the state the status line shows for it.
 class StateError extends Error {
@@ -52,11 +60,14 @@ function cleanRecord(r) {
   if (typeof r.applied === 'string') out.applied = r.applied;
   if (typeof r.session === 'string') out.session = r.session;
   if (Array.isArray(r.installed)) out.installed = r.installed.filter((f) => typeof f === 'string').slice(0, 200);
+  if (typeof r.pending === 'string') out.pending = r.pending;
   return out;
 }
 
-export function usbTransport({ usb = globalThis.navigator && globalThis.navigator.usb, storage = globalThis.localStorage, rules = null, timeouts = {} } = {}) {
+export function usbTransport({ usb = globalThis.navigator && globalThis.navigator.usb, storage = globalThis.localStorage, rules = null, timeouts = {}, channel = globalThis.BroadcastChannel ? new globalThis.BroadcastChannel('musth-console') : null, idleForgetMs = IDLE_FORGET_MS } = {}) {
   let R = rules ? makeRules(rules) : null;
+  // Neither the channel nor the idle timer may keep Node (the tests) alive.
+  if (channel && channel.unref) channel.unref();
   const loadRules = async () => {
     if (!R) {
       const res = await fetch(new URL('console-rules.json', import.meta.url));
@@ -69,28 +80,99 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   let conn = null;
   let device = null;
   let preferred = null;
-  let running = false;
+  let running = false; // an action or a status check is using the cable
+  let actions = 0; // actions running or waiting
+  let chain = Promise.resolve();
+  let statusRun = null;
   let last = null;
+  let releaseWhenIdle = false;
+  let idleTimer = null;
+
+  const remembered = () => {
+    try {
+      return storage.getItem(STORE + 'remember') === '1';
+    } catch {
+      return false;
+    }
+  };
+  const canForget = (d) => Boolean(d && typeof d.forget === 'function');
+
+  // Drop the connection; unless the console is remembered, also forget the
+  // grant so other pages of the origin cannot reach it.
+  async function letGo({ forget = !remembered() } = {}) {
+    const d = device;
+    if (conn) conn.close();
+    conn = null;
+    if (forget && d) {
+      device = null;
+      preferred = null;
+      if (canForget(d)) {
+        try {
+          await d.forget();
+        } catch {
+          // already gone
+        }
+      }
+    }
+  }
+  const touch = () => {
+    clearTimeout(idleTimer);
+    if (idleForgetMs > 0) {
+      idleTimer = setTimeout(() => {
+        if (!running && !remembered()) letGo();
+      }, idleForgetMs);
+      if (idleTimer.unref) idleTimer.unref();
+    }
+  };
 
   if (usb) {
     usb.addEventListener('disconnect', (e) => {
-      if (e.device === device && conn) conn.fail(new AdbError('closed', 'the console was unplugged'));
+      if (e.device !== device && e.device !== preferred) return;
+      if (conn) conn.fail(new AdbError('closed', 'the console was unplugged'));
+      conn = null;
+      if (!remembered() && canForget(e.device)) e.device.forget().catch(() => {});
+      device = null;
     });
   }
-  // A hidden page lets go of the console (between actions), so the desktop
-  // adb or another tab can have it; the next check takes it back if free.
-  if (globalThis.document && globalThis.addEventListener) {
-    const release = () => {
-      if (!running && conn) {
-        conn.close();
-        conn = null;
-      }
+
+  // Another tab of this page holding the console answers when asked, so a
+  // second tab can say so instead of blaming the desktop adb.
+  if (channel) {
+    channel.onmessage = (e) => {
+      if (e.data === 'who' && conn && !conn.error) channel.postMessage('mine');
     };
-    document.addEventListener('visibilitychange', () => document.hidden && release());
-    addEventListener('pagehide', release);
+  }
+  const otherTabHolds = () => new Promise((resolve) => {
+    if (!channel) return resolve(false);
+    const probe = new globalThis.BroadcastChannel('musth-console');
+    if (probe.unref) probe.unref();
+    const done = (v) => {
+      clearTimeout(timer);
+      probe.close();
+      resolve(v);
+    };
+    probe.onmessage = (e) => e.data === 'mine' && done(true);
+    const timer = setTimeout(() => done(false), 300);
+    probe.postMessage('who');
+  });
+
+  // A hidden page lets go of the console between actions (retried when a
+  // running one ends), so the desktop adb or another tab can have it; a page
+  // that is closed also forgets it unless remembered.
+  if (globalThis.document && globalThis.addEventListener) {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      if (running) releaseWhenIdle = true;
+      else letGo({ forget: false });
+    });
+    addEventListener('pagehide', () => letGo());
   }
 
+  // Storage is shared with every page of the origin: what is read from it is
+  // checked, and a record is kept only for a console with a USB serial (two
+  // consoles without one would otherwise share a record).
   const record = (serial) => {
+    if (!serial) return {};
     try {
       return cleanRecord(JSON.parse(storage.getItem(STORE + serial) || '{}'));
     } catch {
@@ -98,6 +180,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     }
   };
   const keep = (serial, rec) => {
+    if (!serial) return;
     try {
       storage.setItem(STORE + serial, JSON.stringify(rec));
     } catch {
@@ -113,8 +196,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     if (!d && all.length === 1) d = all[0];
     if (!d) {
       if (all.length > 1) throw new StateError('several', 'more than one adb device is allowed and plugged in; unplug the others or press Connect and pick one');
-      const chosenBefore = storage.getItem(STORE + 'chosen') === '1';
-      throw new StateError(chosenBefore ? 'no-device' : 'no-device-chosen', chosenBefore ? 'no console connected' : 'no console chosen yet');
+      throw new StateError('no-device-chosen', 'no console chosen; press Connect');
     }
     try {
       const io = await openUsb(d);
@@ -124,16 +206,20 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       conn = c;
       return c;
     } catch (e) {
+      if (e instanceof AdbError && e.kind === 'busy' && (await otherTabHolds())) {
+        throw new StateError('other-tab', 'another tab of this page is using the console; use that tab or close it');
+      }
       if (e instanceof AdbError && KIND_STATE[e.kind]) throw new StateError(KIND_STATE[e.kind], e.message);
       throw e;
     }
   }
 
-  const serialOf = (d) => d.serialNumber || `usb-${d.vendorId.toString(16)}-${d.productId.toString(16)}`;
+  // A real USB serial, or null (records are then not kept).
+  const serialOf = (d) => (d && typeof d.serialNumber === 'string' && d.serialNumber ? d.serialNumber : null);
 
   // Run a rules script. The exit code comes from the shell protocol when
   // the console offers it; otherwise (muOS 2606.0's adbd offers no
-  // features at all) from a marker line, as the local server does.
+  // features at all) from the last marker line, as the local server does.
   async function run(c, name, values, timeout = 60000) {
     const cmd = R.script(name, values);
     let body;
@@ -149,6 +235,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       const at = text.lastIndexOf(RC);
       if (at < 0) throw new Error('the console did not finish the command (was the cable pulled?)');
       rc = Number.parseInt(text.slice(at + RC.length), 10);
+      if (!Number.isInteger(rc)) throw new Error('the console did not finish the command (was the cable pulled?)');
       body = text.slice(0, at);
     }
     if (rc !== 0) throw new Error(R.exitText(rc) || body.trim() || `the command failed (exit ${rc})`);
@@ -159,11 +246,13 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     return { connected: true, serial: serialOf(device), ...R.parseStatus(await run(c, 'status', {}, T.status)) };
   }
 
+  async function exists(c, folder) {
+    return (await run(c, 'exists', { folder })).trim() === 'yes';
+  }
 
-  // One thing at a time over the cable; a status check during an action
-  // reports "busy" instead of waiting.
-  async function exclusive(fn) {
-    if (running) throw new StateError('busy', 'busy with the last action');
+  // One thing at a time over the cable. Actions queue behind whatever runs
+  // (a status check included); a status check during an action says busy.
+  async function onCable(fn) {
     running = true;
     try {
       await loadRules();
@@ -174,7 +263,26 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       throw e;
     } finally {
       running = false;
+      if (!actions) idle();
     }
+  }
+  // Nothing on the cable: a page hidden meanwhile lets go now.
+  function idle() {
+    if (releaseWhenIdle && globalThis.document && document.hidden) {
+      releaseWhenIdle = false;
+      letGo({ forget: false });
+    }
+  }
+  function action(fn) {
+    actions++;
+    touch();
+    const job = chain.then(() => onCable(fn)).finally(() => {
+      actions--;
+      touch();
+      if (!actions && !running) idle();
+    });
+    chain = job.catch(() => {});
+    return job;
   }
 
   return {
@@ -184,38 +292,74 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     unavailableText: 'This browser cannot reach USB devices (no WebUSB). Use desktop Chrome, Edge, Opera or another Chromium browser; Firefox and Safari do not have it. Or run python3 server.py and open the page it serves.',
     needsConnect: true,
 
+    // Whether the console's grant is kept in this browser between sessions.
+    get remember() {
+      return remembered();
+    },
+    set remember(on) {
+      try {
+        if (on) storage.setItem(STORE + 'remember', '1');
+        else storage.removeItem(STORE + 'remember');
+      } catch {
+        // not kept; the default (forget) applies
+      }
+    },
+    // Whether this browser can forget a grant by itself (Chrome 101 and later).
+    get canForget() {
+      return Boolean(globalThis.USBDevice && globalThis.USBDevice.prototype && typeof globalThis.USBDevice.prototype.forget === 'function') || canForget(device || preferred);
+    },
+    forgetHelp: 'This browser cannot forget the console by itself: remove it in the site settings (the icon left of the address, Site settings, USB devices).',
+
     // Only ever called from a click on Connect: it opens the browser's own
     // device chooser, so requestDevice is the first thing it does.
     async connect() {
       const d = await usb.requestDevice({ filters: USB_FILTERS });
-      preferred = d;
-      try {
-        storage.setItem(STORE + 'chosen', '1');
-      } catch {
-        // not remembered; harmless
-      }
       if (conn && device !== d) {
         conn.close();
         conn = null;
       }
+      preferred = d;
+      touch();
       return d;
+    },
+
+    // Let go of the console and forget it now (unless remembered).
+    async disconnect() {
+      await chain;
+      await letGo({ forget: true });
     },
 
     async status() {
       if (!usb) return { state: 'no-webusb', connected: false };
-      if (running) return { ...(last || { connected: false }), state: 'busy' };
-      try {
-        const s = await exclusive(readStatus);
-        const rec = record(s.serial);
-        last = { state: 'ok', ...s, previous: offerPutBack(rec, s.active), installed: rec.installed || [] };
-        return last;
-      } catch (e) {
-        last = null;
-        return { state: e.state || 'error', connected: false, message: e.message };
-      }
+      if (actions) return { ...(last || { connected: false }), state: 'busy' };
+      if (statusRun) return statusRun;
+      statusRun = (async () => {
+        try {
+          const s = await onCable(async (c) => {
+            const st = await readStatus(c);
+            let rec = record(st.serial);
+            if (rec.pending) {
+              rec = reconcile(rec, await exists(c, rec.pending));
+              keep(st.serial, rec);
+            }
+            return { ...st, rec };
+          });
+          const { rec, ...st } = s;
+          last = { state: 'ok', ...st, previous: offerPutBack(rec, st.active), installed: rec.installed || [], records: Boolean(st.serial) };
+          return last;
+        } catch (e) {
+          last = null;
+          return { state: e.state || 'error', connected: false, message: e.message };
+        } finally {
+          statusRun = null;
+        }
+      })();
+      return statusRun;
     },
 
-    send: (name, zip, session) => exclusive(async (c) => {
+    // { replace: true } after the user said yes to replacing a musth- folder
+    // this browser did not send (the error has code 'exists' otherwise).
+    send: (name, zip, session, { replace = false } = {}) => action(async (c) => {
       const folder = R.folderFor(name);
       const bytes = new Uint8Array(zip instanceof Uint8Array ? zip : await new Response(zip).arrayBuffer());
       try {
@@ -225,10 +369,20 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       }
       const before = await readStatus(c);
       const serial = before.serial;
-      // Worked out first, kept only once the install has succeeded.
-      const planned = planSend(record(serial), before, typeof session === 'string' ? session.slice(0, 64) : '');
+      const rec = record(serial);
+      if (!replace && askBeforeReplacing(rec, folder, await exists(c, folder))) {
+        const err = new Error(`${folder} is already on the console and was not sent from this browser`);
+        err.code = 'exists';
+        err.folder = folder;
+        throw err;
+      }
+      // Worked out first, kept only once the install has succeeded; the
+      // pending note settles a lost answer on the next status.
+      const planned = planSend(rec, before, typeof session === 'string' ? session.slice(0, 64) : '');
       const upload = `/tmp/musth-upload-${hex(4)}.muxthm`;
       R.script('rmTmp', { path: upload });
+      // Uploads left by an install that never ran sit in the console's RAM.
+      await run(c, 'clearUploads', {});
       try {
         const sync = await c.sync();
         try {
@@ -240,13 +394,21 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         await run(c, 'rmTmp', { path: upload }).catch(() => {});
         throw e;
       }
-      await run(c, 'install', { folder, upload }, T.install);
+      keep(serial, markPending(rec, folder));
+      try {
+        await run(c, 'install', { folder, upload }, T.install);
+      } catch (e) {
+        // A refusal from the script changes nothing on the console; a lost
+        // answer (the connection failed) is settled on the next status.
+        if (!c.error) keep(serial, rec);
+        throw e;
+      }
       keep(serial, afterInstall(planned, folder));
       await run(c, 'apply', { folder }, T.apply);
       return { installed: folder };
     }),
 
-    capture: () => exclusive(async (c) => {
+    capture: () => action(async (c) => {
       await run(c, 'shot', { shot: R.shotFile }, T.shot);
       const sync = await c.sync();
       let png;
@@ -259,8 +421,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       return new Blob([png], { type: 'image/png' });
     }),
 
-    putBack: () => exclusive(async (c) => {
+    putBack: () => action(async (c) => {
       const now = await readStatus(c);
+      if (!now.serial) throw new Error('this console reports no USB serial, so nothing was remembered to put back');
       const [verdict, info, rec] = planRestore(record(now.serial), now.active);
       if (verdict === 'refuse') {
         keep(now.serial, rec);
@@ -272,7 +435,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       return { active: info.active };
     }),
 
-    remove: (folder) => exclusive(async (c) => {
+    remove: (folder) => action(async (c) => {
       if (typeof folder !== 'string' || !folder.startsWith(R.prefix)) throw new Error('only musth- themes can be removed');
       const now = await readStatus(c);
       const [ok, message, rec] = planRemove(record(now.serial), folder, now.active);
@@ -285,8 +448,10 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
     // For tests and the page's unload: drop the connection.
     close() {
+      clearTimeout(idleTimer);
       if (conn) conn.close();
       conn = null;
+      if (channel) channel.onmessage = null;
     },
   };
 }

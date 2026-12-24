@@ -44,8 +44,12 @@ function concat(a, b) {
 const disconnected = () => new DOMException('The device was disconnected.', 'NetworkError');
 
 export class FakeAdbd {
-  constructor({ auth = false, busy = false, maxdata = 4096, serial = 'FAKE0001', shell = async () => ({ out: '' }), files = new Map(), stall = null, unplugAfterBytes = null, failPush = null, packetSize = 512, shellV2 = true } = {}) {
-    Object.assign(this, { auth, busy, maxdata, serial, shell, files, stall, unplugAfterBytes, failPush, packetSize, shellV2 });
+  constructor({ auth = false, busy = false, maxdata = 4096, serial = 'FAKE0001', shell = async () => ({ out: '' }), files = new Map(), stall = null, unplugAfterBytes = null, failPush = null, packetSize = 512, shellV2 = true, stallOut = false, badChecksum = false, version = 0x01000000 } = {}) {
+    Object.assign(this, { auth, busy, maxdata, serial, shell, files, stall, unplugAfterBytes, failPush, packetSize, shellV2, stallOut, badChecksum, version });
+    this.forgotten = false;
+    this.zlps = 0;
+    this.pendingZlp = false;
+    this.outWaiters = [];
     this.violations = [];
     this.log = [];
     this.unplugged = false;
@@ -77,8 +81,15 @@ export class FakeAdbd {
         this.configuration = conf;
       },
       async claimInterface() {
-        if (fake.busy) throw new DOMException('Unable to claim interface.', 'NetworkError');
+        // Busy: the desktop adb, or another tab, holds the interface.
+        if (fake.busy || fake.claimed) throw new DOMException('Unable to claim interface.', 'NetworkError');
         fake.claimed = true;
+      },
+      // USBDevice.forget(): the page gives up its permission.
+      async forget() {
+        fake.forgotten = true;
+        fake.device.gone = true;
+        await this.close();
       },
       async releaseInterface() {
         fake.claimed = false;
@@ -89,11 +100,25 @@ export class FakeAdbd {
         fake.claimed = false;
         // Closing cancels pending transfers, as in Chrome.
         for (const r of fake.readers.splice(0)) r.reject(new DOMException('The transfer was cancelled.', 'AbortError'));
+        for (const r of fake.outWaiters.splice(0)) r(new DOMException('The transfer was cancelled.', 'AbortError'));
         fake._resetSession();
       },
       async transferOut(n, data) {
         if (fake.unplugged) throw disconnected();
         if (!this.opened || !fake.claimed) throw new DOMException('The device must be opened and claimed first.', 'InvalidStateError');
+        // A device that stops reading its OUT endpoint: the write never
+        // settles until the device is closed.
+        if (fake.stallOut && fake.connected) await new Promise((_, reject) => fake.outWaiters.push(reject));
+        // A transfer that fills whole packets must be ended by a zero-length
+        // one, as the adb host does; nothing else may be.
+        if (data.byteLength === 0) {
+          if (!fake.pendingZlp) fake._violation('zero-length packet after a transfer that did not fill whole packets');
+          fake.pendingZlp = false;
+          fake.zlps++;
+        } else {
+          if (fake.pendingZlp) fake._violation('transfer of whole packets not ended by a zero-length packet');
+          fake.pendingZlp = data.byteLength % fake.packetSize === 0;
+        }
         await fake._receive(new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data));
         return { status: 'ok', bytesWritten: data.byteLength };
       },
@@ -154,7 +179,7 @@ export class FakeAdbd {
     v.setUint32(4, arg0 >>> 0, true);
     v.setUint32(8, arg1 >>> 0, true);
     v.setUint32(12, data.length, true);
-    v.setUint32(16, sum(data), true);
+    v.setUint32(16, this.badChecksum && data.length && this.connected ? (sum(data) + 1) >>> 0 : sum(data), true);
     v.setUint32(20, (command ^ 0xffffffff) >>> 0, true);
     this.out.push(h);
     if (data.length) this.out.push(data.slice());
@@ -202,7 +227,7 @@ export class FakeAdbd {
       }
       this.connected = true;
       this.hostMax = p.arg1;
-      this._packet(A.CNXN, 0x01000000, this.maxdata, enc.encode(this.shellV2 ? 'device::ro.product.name=fake;features=cmd,shell_v2\0' : 'device::ro.product.name=fake;\0'));
+      this._packet(A.CNXN, this.version, this.maxdata, enc.encode(this.shellV2 ? 'device::ro.product.name=fake;features=cmd,shell_v2\0' : 'device::ro.product.name=fake;\0'));
       return;
     }
     if (!this.connected) {

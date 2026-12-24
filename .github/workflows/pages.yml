@@ -1,5 +1,7 @@
 # Publishes web/ as it is (no build step) to GitHub Pages on every push to
-# main. The page then reaches a console over WebUSB from the browser.
+# main, only after the node and python tests pass in the same run. The page
+# then reaches a console over WebUSB from the browser. web/classic/ (the old
+# page, which needs the local server) is left out.
 name: Pages
 
 on:
@@ -16,24 +18,41 @@ concurrency:
 
 jobs:
   build:
+    name: Test and package
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: unzip is present (the install tests skip without it)
+        run: command -v unzip
+      - name: Node tests
+        run: node --test tests/
+      - name: Python tests
+        run: python3 -m unittest tests.test_server
+      - name: The files to publish
+        run: |
+          mkdir _site
+          cp -R web/. _site/
+          rm -rf _site/classic
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: web
+          path: _site
 
   deploy:
+    name: Deploy
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Only the deploy job may publish: Pages write access and the OIDC token
+    # deploy-pages needs.
     permissions:
-      pages: write
-      id-token: write
+      pages: write # publish the site
+      id-token: write # the OIDC token deploy-pages uses
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

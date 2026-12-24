@@ -2,9 +2,13 @@
   "absolute.zip": false,
   "backslash.zip": false,
   "bomb.zip": false,
+  "count.zip": false,
+  "local-name.zip": false,
   "no-version.zip": false,
   "not-zip.zip": false,
+  "nul.zip": false,
   "ok.zip": true,
   "parent.zip": false,
+  "prefix.zip": true,
   "symlink.zip": false
 }

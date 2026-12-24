@@ -43,9 +43,14 @@ function buildTop() {
     const m = el('div', 'menu');
     const keys = el('div', 'menu-note');
     keys.textContent = 'Keys: 1–4 screens, 5 icons, arrows move the focus, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
-    const classic = el('a', 'menu-item', 'Open the classic page');
-    classic.href = 'classic/';
-    m.append(keys, classic);
+    m.append(keys);
+    // The classic page only works with the local server (and is not
+    // published on GitHub Pages).
+    if (K.transport.kind === 'server') {
+      const classic = el('a', 'menu-item', 'Open the classic page');
+      classic.href = 'classic/';
+      m.append(classic);
+    }
     K.popAt(menu, m);
   });
   const warn = el('span', 'storage-warn');

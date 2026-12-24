@@ -311,3 +311,5 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .thumb:disabled { opacity: 0.35; cursor: not-allowed; }
 .storage-warn.console-warn { border: 0; cursor: pointer; padding: 2px 9px; white-space: nowrap; }
 .storage-warn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }
+.menu-remember { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); max-width: 300px; }
+.menu-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }

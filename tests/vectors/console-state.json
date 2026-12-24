@@ -41,6 +41,23 @@
         { "op": "remove", "folder": "musth-one", "active": "Stock", "expect": true },
         { "op": "remove", "folder": "musth-one", "active": "Stock", "expect": false }
       ] },
+    { "name": "a folder this machine did not send needs a yes before it is replaced",
+      "steps": [
+        { "op": "ask", "folder": "musth-paper", "exists": true, "expect": true },
+        { "op": "ask", "folder": "musth-paper", "exists": false, "expect": false },
+        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-paper" },
+        { "op": "ask", "folder": "musth-paper", "exists": true, "expect": false }
+      ] },
+    { "name": "a lost install answer is settled on the next status",
+      "steps": [
+        { "op": "pending", "folder": "musth-lost" },
+        { "op": "reconcile", "exists": true, "expectInstalled": ["musth-lost"] },
+        { "op": "pending", "folder": "musth-gone" },
+        { "op": "reconcile", "exists": false, "expectInstalled": ["musth-lost"] },
+        { "op": "pending", "folder": "musth-one" },
+        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
+        { "op": "reconcile", "exists": false, "expectInstalled": ["musth-lost", "musth-one"] }
+      ] },
     { "name": "nothing to put back",
       "steps": [
         { "op": "restore", "active": "Stock", "expect": ["refuse"] }

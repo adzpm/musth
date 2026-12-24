@@ -1,5 +1,5 @@
-# Tests (node and python, no dependencies to install) and a Trivy scan of
-# the repository's files.
+# Tests (node and python, no dependencies to install), the workflows linted
+# (actionlint, zizmor) and a secret scan of the repository's files.
 name: CI
 
 on:
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   test:
+    name: Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -24,24 +25,56 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # The install and hang-up tests are skipped without unzip; here a skip
+      # must not pass quietly.
+      - name: unzip is present
+        run: command -v unzip
       - name: Node tests
         run: node --test tests/
       - name: Python tests
         run: python3 -m unittest -v tests.test_server
 
-  trivy:
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint (release archive checked against its published SHA-256)
+        run: |
+          curl -fsSLo actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          ./actionlint -color
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: '1.33.1'
+          online-audits: false
+          advanced-security: false
+
+  # What Trivy can look at here is secrets: the repository has no lockfiles
+  # or manifests (nothing for the vulnerability scanner) and no Dockerfile or
+  # infrastructure files (nothing for the misconfiguration scanner); the
+  # workflows are checked by the job above. Every severity counts, and a
+  # .trivyignore (which Trivy obeys) is not allowed.
+  secrets:
+    name: Secret scan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: No .trivyignore
+        run: test ! -e .trivyignore
       # v0.36.0 was released after the March 2026 tag compromise of this
       # action; pinned by commit, which a moved tag cannot change.
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
-          scanners: vuln,secret,misconfig
-          severity: HIGH,CRITICAL
+          scanners: secret
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           exit-code: '1'
