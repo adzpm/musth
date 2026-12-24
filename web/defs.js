@@ -1,0 +1,284 @@
+// Control definitions shared by the builder page and the layout concepts:
+// which theme paths each control edits, what a click on each part of the
+// preview edits, the text placement rows and the per-part notes. Pure data;
+// each page draws its own controls from these specs.
+
+import { FONTS } from './fonts.js';
+
+// Each control edits one path of the theme model.
+export const GROUPS = [
+  ['Colours', [
+    ['colors', 'palette', 'Colours', null, null,
+      'Your colours. Every part colour either uses one of these by name, so changing it here changes every part that uses it, or has a colour of its own.'],
+  ]],
+  ['Wallpaper', [
+    ['wallpaper.mode', 'seg', 'Kind', [['flat', 'Flat'], ['gradient', 'Gradient'], ['image', 'Image']]],
+    ['screen.background', 'slot', 'Background'],
+    ['screen.gradient', 'slot', 'Gradient to', null, (t) => t.wallpaper.mode === 'gradient'],
+    ['wallpaper.direction', 'seg', 'Direction', [['vertical', 'Down'], ['horizontal', 'Across']], (t) => t.wallpaper.mode === 'gradient'],
+    ['wallpaper.image', 'file', 'Image', null, (t) => t.wallpaper.mode === 'image'],
+    ['wallpaper.darken', 'range', 'Darken', [0, 200, 5], (t) => t.wallpaper.mode === 'image'],
+    ['wallpaper.motion.kind', 'seg', 'Moving', [['none', 'Off'], ['drift', 'Drift'], ['tide', 'Tide'], ['video', 'Own video']]],
+    ['wallpaper.motion.video', 'video', 'Video or frames', null, (t) => t.wallpaper.motion.kind === 'video',
+      'An H.264 MP4 (as the stock theme uses), or several pictures in order, which become one at 12 frames a second.'],
+    ['wallpaper.motion.seconds', 'range', 'Loop length, s', [3, 30, 1], (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind)],
+    ['motion.colour', 'slot', 'Moving colour', null, (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind) && t.wallpaper.mode !== 'gradient'],
+    ['motion.light', 'slot', 'Moving light', null, (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind)],
+    ['wallpaper.motion.scope', 'seg', 'Plays on', [['main', 'Main menu'], ['all', 'Every screen']], (t) => t.wallpaper.motion.kind !== 'none'],
+    ['wallpaper.motion.saver', 'check', 'Also as screensaver', null, (t) => t.wallpaper.motion.kind !== 'none',
+      'Used when the console\'s screensaver is set to play the theme video. Moving backgrounds need Video Wallpaper on in the console\'s Customisation; with it off the first frame shows.'],
+    ['preview.playMotion', 'check', 'Play in preview', null, (t) => t.wallpaper.motion.kind !== 'none'],
+  ]],
+  ['Font', [
+    ['font.id', 'select', 'Typeface', FONTS.map((f) => [f.id, f.name])],
+    ['font.list', 'range', 'List size', [12, 40, 1]],
+    ['font.header', 'range', 'Header size', [12, 36, 1]],
+    ['font.footer', 'range', 'Footer size', [12, 32, 1]],
+    ['font.panel', 'range', 'Menu label size', [12, 36, 1]],
+  ]],
+  ['Lists', [
+    ['list.items', 'range', 'Items per screen', [4, 12, 1]],
+    ['list.padLeft', 'range', 'Left padding', [4, 60, 1]],
+    ['list.radius', 'range', 'Corner radius', [0, 40, 1]],
+    ['list.focusFill', 'range', 'Focus fill', [0, 255, 5]],
+    ['list.mark', 'seg', 'Focus mark', [['none', 'None'], ['left', 'Left'], ['bottom', 'Under'], ['frame', 'Frame']]],
+    ['list.markWidth', 'range', 'Mark width', [1, 10, 1], (t) => t.list.mark !== 'none'],
+    ['list.panelAlpha', 'range', 'Item fill', [0, 255, 5]],
+    ['list.margin', 'range', 'Side margin', [0, 80, 2]],
+    ['list.glyphs', 'check', 'Icons in lists'],
+    ['list.longNames', 'seg', 'Long names', [['scroll', 'Scroll'], ['wrap', 'Wrap']], null,
+      'Scroll: a focused name that does not fit scrolls; how fast and whether at all are console settings (Interface Options). Wrap: it breaks onto a second line and never moves.'],
+    ['list.counterHide', 'range', 'Counter hides after, s', [0, 5, 0.5], null, '0 keeps the "3 / 12" counter shown; otherwise it disappears this long after each move.'],
+    ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
+  ]],
+  ['Main menu', [
+    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row'], ['rail', 'Rail']]],
+    ['launcher.columns', 'seg', 'Icons in row', [['3', '3'], ['5', '5']], (t) => t.launcher.layout === 'row'],
+    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => t.launcher.layout !== 'list' && t.launcher.layout !== 'rail'],
+    ['launcher.labels', 'seg', 'Name beside', [['current', 'On'], ['none', 'Off']], (t) => t.launcher.layout === 'rail'],
+    ['launcher.iconSize', 'range', 'Icon size', [24, 140, 2], (t) => t.launcher.layout !== 'list'],
+    ['launcher.cellRadius', 'range', 'Cell radius', [0, 80, 1], (t) => t.launcher.layout !== 'list'],
+    ['launcher.cellAlpha', 'range', 'Cell fill', [0, 255, 5], (t) => t.launcher.layout !== 'list'],
+  ]],
+  ['Header and footer', [
+    ['header.height', 'range', 'Header height', [24, 72, 1]],
+    ['header.bar', 'slot', 'Header bar colour'],
+    ['header.barAlpha', 'range', 'Header bar', [0, 255, 5]],
+    ['header.clock', 'seg', 'Clock', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['hidden', 'Off']]],
+    ['header.battery', 'check', 'Battery'],
+    ['footer.height', 'range', 'Footer height', [24, 72, 1]],
+    ['footer.bar', 'slot', 'Footer bar colour'],
+    ['footer.barAlpha', 'range', 'Footer bar', [0, 255, 5]],
+    ['footer.hints', 'select', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['around', 'Spread, space around'], ['between', 'Spread, space between'], ['evenly', 'Spread, even space'], ['hidden', 'Off']]],
+  ]],
+  ['Icons', [
+    ['icons.stroke', 'range', 'Line width', [1, 3, 0.05]],
+    ['icons.tint', 'check', 'Tint with theme colours', null, null,
+      'Off: your own icons keep their colours, built-in ones use the Icons colour, and focus no longer changes an icon\'s colour. Battery icons are always tinted.'],
+    ['icons.custom', 'resetIcons', 'Your icons', null, null, 'Click an icon in the preview to replace it with an SVG or PNG.'],
+  ]],
+  ['Preview only', [
+    ['preview.showTitle', 'check', 'Screen title', null, null,
+      'muOS shows the screen title only when Interface Options asks for it; a theme cannot switch it on.'],
+  ]],
+];
+
+export function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o ? o[k] : undefined), obj);
+}
+
+export function setPath(obj, path, value) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  const target = keys.reduce((o, k) => (o[k] = o[k] || {}), obj);
+  target[last] = value;
+}
+
+// What a click on each part of the preview edits. Paths point at the same
+// controls as the left panel, so both stay in sync.
+export const EDITORS = {
+  background: ['Background', ['wallpaper.mode', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope'],
+    'A background has no size, radius or padding of its own.'],
+  header: ['Header bar', ['header.barAlpha', 'header.height'],
+    'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
+  clock: ['Clock', ['font.header', 'font.id']],
+  battery: ['Battery', ['header.battery', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header.'],
+  footer: ['Footer bar', ['footer.barAlpha', 'footer.height'],
+    'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
+  hint: ['Button hints', ['font.footer', 'geo.hintIconSize'],
+    'The same hints appear in the help window and dialogs.'],
+  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.margin', 'geo.listTop', 'geo.itemMarkWidth', 'font.id'],
+    'Corner radius is one key for focused and other rows (LIST_DEFAULT_RADIUS). Row height comes from items per screen; rows are 2 px apart, fixed.'],
+  focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames'],
+    'Corner radius is shared with the other rows (LIST_DEFAULT_RADIUS). The mark width moves the text right by the same amount.'],
+  icon: ['List icons', ['list.glyphs', 'icons.stroke', 'geo.listIconSize', 'list.padLeft', 'geo.glyphGap'],
+    'Left padding also sets where text starts when icons are off (LIST_DEFAULT_GLYPH_PAD_LEFT).'],
+  counter: ['Counter', ['font.list', 'list.counterHide', 'geo.counterRadius', 'geo.counterBorder'],
+    'The badge uses the list font and is as big as its text plus padding and border.'],
+  boxart: ['Box art area', ['boxart.listWidth', 'geo.boxartRadius'], 'The picture itself, its size and where it sits are console settings; the theme sets where the list ends and the corner radius.'],
+  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'geo.cellSize', 'geo.cellGap', 'geo.gridOffsetX', 'geo.gridOffsetY', 'geo.cellBorder', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel'],
+    'Radius, size and frame width are shared by focused and other cells (CELL_RADIUS, CELL_WIDTH/HEIGHT, CELL_BORDER_WIDTH).'],
+  cellFocus: ['Focused cell', ['launcher.cellRadius', 'geo.cellSize', 'geo.cellBorder'],
+    'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
+  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke', 'geo.cellIconTop']],
+  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelRadius', 'geo.labelBorder']],
+  ovMessage: ['Message box', ['geo.msgRadius', 'font.list'],
+    'Notices and toasts, and the "saved" kind of message. The border takes the success, warning or error colour for notices of that level. Width (screen minus 25 px), place (5 px above the footer) and border width (2 px) are fixed in 2606.0; it uses the list font.'],
+  ovHelp: ['Help window', ['geo.helpRadius', 'font.list'],
+    'Opened with MENU. Size (90% of the screen), the dark veil behind it, inner padding and border widths are fixed in 2606.0. Its colours and radius also paint the progress window.'],
+  ovDialog: ['Confirm dialog', ['geo.dlgRadius', 'geo.dlgSelRadius'],
+    'Width (60% of the screen), padding and its 1 px border are fixed. Text shadows (DIALOGUE_SHADOW_*) exist in the format but are not offered.'],
+  ovBar: ['Volume and brightness bar', ['geo.barWidth', 'geo.barHeight', 'geo.barY', 'geo.barRadius', 'geo.barProgressWidth', 'geo.barProgressHeight', 'geo.barProgressRadius'],
+    'One set of keys draws both bars; the track, level and level radius also paint the progress window. The border is 2 px, fixed. The icon is the system\'s bar icon (replace it in the Icons tab); the preview only marks its place.'],
+  ovProgress: ['Progress window', ['geo.helpRadius', 'geo.barProgressRadius'],
+    'Shown while a theme or archive installs. It has no keys of its own: help window colours and radius, the bar track and level, and the confirm dialog\'s dimming.',
+    ['help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', 'help.title', 'help.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'dlg.dim']],
+  ovKeyboard: ['Keyboard', ['geo.oskRadius', 'geo.oskKeyRadius'],
+    'Its size (5/6 by 5/9 of the screen), key gaps and border widths (2 px, keys 1 px, focused key 3 px) are fixed in 2606.0. Key shadows exist but are not offered.'],
+  ovLoading: ['Loading screen', [],
+    'Shown by muxmessage while content starts and for other waits. It fills the screen; the text band is a third of the screen tall and this value moves it from the centre.'],
+  ovCharging: ['Charging screen', [],
+    'Shown when the console charges while switched off; the band is a quarter of the screen tall and this value moves it from the centre.'],
+  roll: ['Passcode digits', ['geo.rollRadius'],
+    'The passcode screen asks for the code before a protected action. Six rollers, 80 x 320 px each, spread evenly; their size, the 24 px line gap and the digits\' font (the console\'s own, 32 px) are fixed in 2606.0. The chosen row here is the one in columns without focus.'],
+  rollFocus: ['Focused column', ['geo.rollSelectRadius', 'geo.rollBorderRadius'],
+    'The outline is 2 px, 5 px outside the roller (fixed); its radius is ROLL_BORDER_RADIUS. The chosen digit\'s colour is shared with the other columns.'],
+  ovTerminal: ['Terminal', ['geo.terminalSize'],
+    'The terminal app and scripts that show their output. The font is the console\'s own monospace (a theme may ship font/muterm.ttf; musth does not). Colours and size set in the console\'s terminal options win over the theme.'],
+  ovVideo: ['Video player', [],
+    'The playtime badge and, for two seconds after a seek, the timeline. Their boxes are fixed black at 140 with 4 px corners; the text uses the footer font; the bar uses the bar track and level (shared). The badge icon is the system one unless replaced in the Icons tab (muxmedia/playtime). Games show the same kind of badge for playtime and FPS.',
+    ['footer.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'listIcon.normal']],
+};
+
+// Where each part's text sits: the controls 2606.0 offers for it (an
+// alignment switch where a key exists, paddings and offsets where keys
+// exist) and a short line on what the format does not allow. Shown as a
+// "Text" section in the quick editor and in the side panel's Text group.
+export const LIST_TEXT = ['geo.listAlign', 'geo.listTextPadTop', 'geo.listTextPadRight', 'list.padLeft', 'geo.glyphGap'];
+export const LIST_NOTE = 'Shared by focused and other rows. Main menu and settings names always start at the left. Content list rows can shrink to their names and line up centre or right of the whole screen, under the box art (CONTENT_ALIGNMENT). Padding top moves names down and cuts as much off their bottom. FONT_LIST_PAD_LEFT (replaced by the icon paddings) and FONT_LIST_PAD_BOTTOM (only trims option values) are not offered.';
+export const TEXT = {
+  header: [['geo.titleAlign', 'geo.titlePadLeft', 'geo.titlePadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The title: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT. Top and bottom padding (FONT_HEADER_PAD_*) is shared with the clock. There is no vertical alignment key.'],
+  clock: [['header.clock', 'geo.clockPadLeft', 'geo.clockPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'DATETIME_ALIGN inside [date] PADDING_LEFT/RIGHT. Top and bottom padding is shared with the title. There is no vertical alignment key.'],
+  hint: [['footer.hints', 'geo.hintSpacing', 'geo.footerTextPadTop', 'geo.footerTextPadBottom'],
+    'ALIGNMENT places the row. The spread choices spread every icon and every text on their own, so icons drift away from their text. Top and bottom padding (FONT_FOOTER_PAD_*) moves the text only.'],
+  item: [LIST_TEXT, LIST_NOTE],
+  focusItem: [LIST_TEXT, LIST_NOTE],
+  counter: [['geo.counterAlign', 'geo.counterSide', 'geo.counterTop', 'geo.counterPad'],
+    'The badge is as big as its text, so the text is always centred in it; these move the badge.'],
+  cell: [['geo.cellTextPadBottom', 'geo.cellTextPadSide'],
+    'Labels under icons are always centred at the bottom of the cell (fixed in 2606.0); these keep them off the bottom and sides. Shown when labels are under the icons.'],
+  nameLabel: [['geo.labelTextAlign', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom', 'geo.labelOffsetX', 'geo.labelOffsetY'],
+    'Across: CURRENT_ITEM_LABEL_TEXT_ALIGNMENT (Auto is what the layout uses). Up and down the text is always centred in the bar; top and bottom padding shift it.'],
+  ovMessage: [['geo.msgPadTop', 'geo.msgPadBottom'],
+    'The text is always left-aligned, 4 px from the sides (fixed); only the space above and below it changes.'],
+  ovHelp: [[], 'No key moves its text: the title is centred and the text left-aligned, with fixed padding.'],
+  ovDialog: [[], 'No key moves its text: title, message and options are centred, with fixed padding.'],
+  ovBar: [[], 'The bar has no text.'],
+  ovProgress: [[], 'No key moves its text: every line is centred.'],
+  ovKeyboard: [[], 'No key moves its text: typed text starts 6 px in from the field\'s top-left corner and key labels are centred, both fixed in 2606.0.'],
+  ovLoading: [['geo.loadY'], 'The text is centred across and starts at the top of its band, a third of the screen tall; only the band moves (VERBOSE_BOOT_Y_POS).'],
+  ovCharging: [['geo.chargeY'], 'The lines are centred; only their band moves (CHARGER_Y_POS).'],
+  roll: [[], 'Digits are centred in their roller; no key moves them.'],
+  rollFocus: [[], 'Digits are centred in their roller; no key moves them.'],
+  ovTerminal: [[], 'No key moves the text: it starts at the top-left corner.'],
+  ovVideo: [[], 'No key moves the labels: the badge sits 4 px from the bottom-right corner and the times at the ends of the timeline.'],
+};
+
+// The "Text" rows of a part, appended to `root`; returns the bindings.
+
+export function specsFor(path) {
+  const out = [];
+  for (const [, items] of GROUPS) for (const spec of items) if (spec[0] === path) out.push(spec);
+  for (const spec of GEO_SPECS) if (spec[0] === path) out.push(spec);
+  return out;
+}
+
+// Sizes, paddings and positions, shown only in the quick editors. Each maps
+// to a 2606.0 key the frontend applies; "shared" notes name keys that drive
+// more than one part.
+const DOUBLED = 'The frontend doubles this value and centres the text, so it moves by top minus bottom.';
+const grid = (t) => t.launcher.layout !== 'list';
+const below = (t) => grid(t) && t.launcher.labels === 'below';
+export const GEO_SPECS = [
+  ['geo.counterRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.counter.radius]],
+  ['geo.counterPad', 'range', 'Padding', [0, 24, 1], null, 'One value for all four sides (COUNTER_PADDING_AROUND).'],
+  ['geo.counterBorder', 'range', 'Border width', [0, 8, 1]],
+  ['geo.counterAlign', 'seg', 'Position', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
+  ['geo.counterSide', 'range', 'From the side', [0, 200, 1], (t) => t.geo.counterAlign !== 'center'],
+  ['geo.counterTop', 'auto', 'From the top', [0, 440, 1, (t, L) => L.counter.top]],
+  ['geo.titleAlign', 'seg', 'Title alignment', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], null, 'The title shows only when the console\'s Interface Options ask for it.'],
+  ['geo.titlePadLeft', 'range', 'Title padding left', [0, 300, 1]],
+  ['geo.titlePadRight', 'range', 'Title padding right', [0, 300, 1]],
+  ['geo.headerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'Shared by the clock, title and battery text. ' + DOUBLED],
+  ['geo.headerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
+  ['geo.clockPadLeft', 'range', 'Padding left', [0, 200, 1]],
+  ['geo.clockPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.statusPadLeft', 'range', 'Padding left', [0, 200, 1], null, 'Space between the screen edge and the status icons.'],
+  ['geo.statusPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.footerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'For the button hint text. ' + DOUBLED],
+  ['geo.footerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
+  ['geo.hintSpacing', 'range', 'Spacing', [0, 40, 1], null,
+    'Navigation SPACING goes before each button icon and after each text, so it also moves the first hint from the edge: 2606.0 has no separate edge key (the bar adds a fixed 12 px). Icon to text is a fixed 6 px.'],
+  ['geo.hintIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
+  ['geo.listTop', 'range', 'Top offset', [-40, 120, 1], null, 'Moves the whole list down from under the header (CONTENT_PADDING_TOP).'],
+  ['geo.listAlign', 'seg', 'Content list rows', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
+  ['geo.listTextPadTop', 'range', 'Text padding top', [0, 20, 1]],
+  ['geo.listTextPadRight', 'range', 'Text padding right', [0, 120, 1], null, 'Where long names stop or start scrolling.'],
+  ['geo.itemMarkWidth', 'auto', 'Mark width', [0, 10, 1, (t, L) => L.list.markItem], null, 'For rows without focus; it also moves their text right by the same amount.'],
+  ['geo.listIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
+  ['geo.glyphGap', 'range', 'Gap to text', [0, 40, 1]],
+  ['geo.boxartRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.boxart.radius], null,
+    'The theme\'s box art padding is ignored whenever the console sets a box art alignment, so it is not offered.'],
+  ['geo.cellSize', 'auto', 'Cell size', [32, 300, 2, (t, L) => (L.grid ? L.grid.cell : 0)], grid, 'Shared by all cells, focused or not (CELL_WIDTH and CELL_HEIGHT).'],
+  ['geo.cellGap', 'auto', 'Gap between cells', [0, 60, 1, (t, L) => (L.grid ? L.grid.gap : 0)], grid],
+  ['geo.gridOffsetX', 'range', 'Move across', [-320, 320, 1], grid],
+  ['geo.gridOffsetY', 'range', 'Move down', [-240, 240, 1], grid],
+  ['geo.cellBorder', 'auto', 'Frame width', [0, 10, 1, (t, L) => (L.grid ? L.grid.border : 0)], grid, 'Shared by focused and other cells (CELL_BORDER_WIDTH).'],
+  ['geo.cellIconTop', 'auto', 'Icon from top', [0, 200, 1, (t, L) => (L.grid ? L.grid.imagePadTop : 0)], below],
+  ['geo.cellTextPadBottom', 'range', 'Label from bottom', [0, 60, 1], below],
+  ['geo.cellTextPadSide', 'range', 'Label side padding', [0, 40, 1], below],
+  ['geo.labelWidth', 'auto', 'Width', [40, 640, 2, (t, L) => (L.grid && L.grid.label ? L.grid.label.w : 0)]],
+  ['geo.labelHeight', 'auto', 'Height', [16, 200, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.h : 0)]],
+  ['geo.labelOffsetX', 'range', 'Move across', [-320, 320, 1]],
+  ['geo.labelOffsetY', 'range', 'Move down', [-240, 240, 1]],
+  ['geo.labelRadius', 'auto', 'Corner radius', [0, 100, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.radius : 0)]],
+  ['geo.labelBorder', 'range', 'Border width', [0, 8, 1]],
+  ['geo.labelTextAlign', 'seg', 'Text alignment', [['', 'Auto'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
+  ['geo.labelPadLeft', 'auto', 'Padding left', [0, 200, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.padLeft : 0)]],
+  ['geo.labelPadRight', 'range', 'Padding right', [0, 200, 1]],
+  ['geo.labelPadTop', 'range', 'Padding top', [0, 60, 1]],
+  ['geo.labelPadBottom', 'range', 'Padding bottom', [0, 60, 1]],
+  ['geo.msgRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.overlay.msgRadius]],
+  ['geo.msgPadTop', 'range', 'Text padding top', [0, 40, 1], null, 'FONT_MESSAGE_PAD_TOP / _BOTTOM: space above and below the text.'],
+  ['geo.msgPadBottom', 'range', 'Text padding bottom', [0, 40, 1]],
+  ['geo.helpRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.overlay.helpRadius], null, 'Shared with the progress window (HELP_RADIUS).'],
+  ['geo.dlgRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.overlay.dlgRadius]],
+  ['geo.dlgSelRadius', 'auto', 'Chosen option radius', [0, 40, 1, (t, L) => L.overlay.dlgSelRadius]],
+  ['geo.barWidth', 'range', 'Width', [80, 640, 1], null, 'Volume and brightness share every bar key.'],
+  ['geo.barHeight', 'range', 'Height', [16, 160, 1]],
+  ['geo.barY', 'range', 'From the top', [0, 460, 1]],
+  ['geo.barRadius', 'auto', 'Corner radius', [0, 80, 1, (t, L) => L.overlay.barRadius]],
+  ['geo.barProgressWidth', 'range', 'Track width', [20, 620, 1]],
+  ['geo.barProgressHeight', 'range', 'Track height', [2, 60, 1]],
+  ['geo.barProgressRadius', 'auto', 'Track radius', [0, 30, 1, (t, L) => L.overlay.barProgressRadius], null, 'Shared with the progress window bar (BAR_PROGRESS_RADIUS).'],
+  ['geo.oskRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.overlay.oskRadius]],
+  ['geo.oskKeyRadius', 'auto', 'Key radius', [0, 30, 1, (t, L) => L.overlay.oskKeyRadius]],
+  ['geo.rollRadius', 'auto', 'Chosen row radius', [0, 40, 1, (t, L) => L.roll.radius]],
+  ['geo.rollSelectRadius', 'auto', 'Chosen row radius', [0, 40, 1, (t, L) => L.roll.selectRadius]],
+  ['geo.rollBorderRadius', 'auto', 'Outline radius', [0, 60, 1, (t, L) => L.roll.borderRadius]],
+  ['geo.terminalSize', 'range', 'Text size', [8, 32, 1], null, '[terminal] FONT_SIZE.'],
+  ['geo.loadY', 'range', 'Text band from centre', [-240, 240, 1]],
+  ['geo.chargeY', 'range', 'Text band from centre', [-240, 240, 1]],
+];
+
+// Colour rows for the part's own slots (see SLOTS in scheme.js). Each colour
+// either uses one of the theme's named colours (and follows it) or is the
+// part's own.
+export const SLOT_WHEN = {
+  'screen.gradient': (t) => t.wallpaper.mode === 'gradient',
+  'motion.colour': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind) && t.wallpaper.mode !== 'gradient',
+  'motion.light': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind),
+};

@@ -87,6 +87,15 @@ class ServerTest(unittest.TestCase):
         for p in ("/../server.py", "/%2e%2e/server.py", "/../../etc/passwd"):
             self.assertEqual(self.req("GET", p)[0], 404, p)
 
+    def test_classic_page(self):
+        status, body = self.req("GET", "/classic/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'content="t0k"', body)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/classic", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.getheader("Location")), (301, "/classic/"))
+
     def test_variants_listed(self):
         status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
         self.assertEqual(status, 200)

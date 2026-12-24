@@ -148,9 +148,17 @@ def make_handler(token, console, state, port_holder):
 
         # ------------------------------------------------------- handlers
         def _static(self, path):
-            if path in ("", "/"):
-                path = "/index.html"
+            if path in ("", "/") or path.endswith("/"):
+                path = path.rstrip("/") + "/index.html"
             full = os.path.realpath(os.path.join(WEB, path.lstrip("/")))
+            if full.startswith(WEB + os.sep) and os.path.isdir(full) and os.path.isfile(os.path.join(full, "index.html")):
+                # A folder without its slash: send the browser to it, so the
+                # page's relative links resolve inside the folder.
+                self.send_response(HTTPStatus.MOVED_PERMANENTLY)
+                self.send_header("Location", path + "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if not full.startswith(WEB + os.sep) or not os.path.isfile(full):
                 return self._error(HTTPStatus.NOT_FOUND, "not found")
             with open(full, "rb") as f:
@@ -158,7 +166,8 @@ def make_handler(token, console, state, port_holder):
             if full.endswith("index.html"):
                 data = data.replace(b"__MUSTH_TOKEN__", token.encode())
             ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
-            extra = {}
+            # Always revalidate: the page is edited while the server runs.
+            extra = {"Cache-Control": "no-cache"}
             if full.endswith(".html"):
                 extra["Content-Security-Policy"] = (
                     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
