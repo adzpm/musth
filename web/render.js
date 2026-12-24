@@ -1101,6 +1101,7 @@ function drawKeyboard(ctx, t, L, env) {
     hx += px + 7 + p.w + 23;
   }
   hit('ovKeyboard', x, ey, w, hy + hh - ey);
+  hit('ovKeyHints', Math.floor((SCREEN.w - rowW) / 2), hy, rowW, hh);
 }
 
 // Full-screen windows: muxmessage (content loading and other waits) and

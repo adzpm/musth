@@ -136,6 +136,9 @@ export const EDITORS = {
     ['help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', 'help.title', 'help.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'dlg.dim']],
   ovKeyboard: ['Keyboard', ['geo.oskRadius', 'geo.oskKeyRadius'],
     'Its size (5/6 by 5/9 of the screen), key gaps and border widths (2 px, keys 1 px, focused key 3 px) are fixed in 2606.0. Key shadows exist but are not offered.'],
+  ovKeyHints: ['Keyboard hints', [],
+    'The row under the keyboard (osk.c): footer icons in the button hint icon colours, shared with the footer, and text in the keyboard key colour, shared with the keys. Its place, size and gaps are fixed in 2606.0; the screen\'s own hints stay in the footer, dimmed by the veil.',
+    ['hint.a.glyph', 'hint.b.glyph', 'hint.x.glyph', 'hint.y.glyph', 'osk.text']],
   ovLoading: ['Loading screen', [],
     'Shown by muxmessage while content starts and for other waits. It fills the screen; the text band is a third of the screen tall and this value moves it from the centre.'],
   ovCharging: ['Charging screen', [],
@@ -179,6 +182,7 @@ export const TEXT = {
   ovBar: [[], 'The bar has no text.'],
   ovProgress: [[], 'No key moves its text: every line is centred.'],
   ovKeyboard: [[], 'No key moves its text: typed text starts 6 px in from the field\'s top-left corner and key labels are centred, both fixed in 2606.0.'],
+  ovKeyHints: [[], 'No key moves this row or its text: it sits 12 px under the keyboard, centred.'],
   ovLoading: [['geo.loadY'], 'The text is centred across and starts at the top of its band, a third of the screen tall; only the band moves (VERBOSE_BOOT_Y_POS).'],
   ovCharging: [['geo.chargeY'], 'The lines are centred; only their band moves (CHARGER_Y_POS).'],
   roll: [[], 'Digits are centred in their roller; no key moves them.'],
@@ -282,3 +286,22 @@ export const SLOT_WHEN = {
   'motion.colour': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind) && t.wallpaper.mode !== 'gradient',
   'motion.light': (t) => ['drift', 'tide'].includes(t.wallpaper.motion.kind),
 };
+
+// Which screens each window can appear over on the console (from the 2606.0
+// modules): the keyboard opens from list screens such as search or network
+// settings, the confirm dialog and help from menus and lists, the progress
+// window from installers (settings lists). The passcode screen has no help,
+// keyboard, dialog or progress, only toasts and the volume and brightness
+// bars. The full-screen ones replace whatever was showing.
+export const OVERLAY_SCREENS = {
+  keyboard: ['content', 'settings'],
+  dialog: ['main', 'content', 'settings'],
+  help: ['main', 'content', 'settings'],
+  progress: ['settings'],
+};
+export function overlayScreens(overlay) {
+  return OVERLAY_SCREENS[overlay] || ['main', 'content', 'settings', 'passcode'];
+}
+export function overlayAllowed(overlay, screen) {
+  return overlay === 'none' || !OVERLAY_SCREENS[overlay] || OVERLAY_SCREENS[overlay].includes(screen);
+}

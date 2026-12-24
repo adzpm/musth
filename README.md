@@ -23,11 +23,14 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
 
 One window in three columns:
 
-- **Left**: `Start from` shows the four variants as small live previews
-  (click one to start from it; undo goes back), `Screens` the main menu,
+- **Left**: `Start from` is a list of the four variants. Picking one when
+  the theme has changes (since it was last loaded, opened or saved) asks
+  first, in the page, and Cancel or Esc keeps everything; `Open…` asks the
+  same way. Undo goes back across the switch. `Screens` the main menu,
   content list, settings and passcode screens as live thumbnails plus the
   icon library, `Over the screen` every window muOS draws over a screen
-  (click again to hide), and `Parts on this screen` a list of the parts the
+  (click again to hide; a window the console never shows over the current
+  screen, such as the keyboard over the passcode screen, is greyed out), and `Parts on this screen` a list of the parts the
   current screen draws, so a part can be found without hunting for it.
   Each section folds and remembers whether it is open; the column scrolls on
   its own.
@@ -72,8 +75,10 @@ such as one with a long video, keeps only the page state and says so).
 the mouse wheel and trackpad pinch over the preview; keys `+`, `−` and `0`
 (100%). Above 100% the steps are whole numbers (200%, 300%, 400% … 800%) and
 the bitmap is scaled nearest-neighbour (`image-rendering: pixelated`), so
-every console pixel is a hard square; `Fit` may land between steps and is
-still unsmoothed above 100%. Below 100% (down to 25%) the browser's smooth
+every console pixel is a hard square; `Fit` may land between steps; it is
+unsmoothed above 100% too and is rounded down to a whole number of screen
+pixels per console pixel (on a 2× display 150%, 200%, 250% …), so the
+squares are even. Below 100% (down to 25%) the browser's smooth
 downscaling is used, which keeps thin lines readable. Wallpaper pictures and
 videos are drawn into the same 640×480 bitmap, so they scale the same way.
 A zoomed preview larger than its area scrolls; space + drag or the middle

@@ -298,3 +298,14 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 }
 .file-pick { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
 @media (max-width: 1360px) { .stage-bar > .dim { display: none; } }
+.start-from { display: flex; align-items: center; gap: 8px; padding: 8px 0 10px; font-weight: 700; border-bottom: 1px solid var(--line-soft); }
+.start-from select { flex: 1; min-width: 0; padding: 3px 4px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); font-weight: 400; }
+.left .start-from + details { border-top: 0; }
+.modal-back { position: fixed; inset: 0; z-index: 90; background: rgba(20, 24, 32, 0.32); display: grid; place-items: center; }
+.modal { width: min(440px, calc(100vw - 32px)); background: var(--raised); border-radius: var(--r-panel); padding: 18px 20px 16px; box-shadow: 0 18px 50px rgba(20, 24, 32, 0.28); }
+.modal h2 { font-size: var(--fs-l); margin-bottom: 8px; }
+.modal p { margin: 0 0 16px; color: var(--ink); line-height: 1.45; }
+.modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.danger-solid { background: var(--warn); border-color: var(--warn); color: #fff; }
+.danger-solid:hover { background: #973621; }
+.thumb:disabled { opacity: 0.35; cursor: not-allowed; }

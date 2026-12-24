@@ -12,10 +12,12 @@ import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { ICONS } from './icons.js';
 import { GLYPHS } from './glyphs.js';
-import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath } from './defs.js';
+import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens } from './defs.js';
+export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
 import { serverTransport, STATE_TEXT } from './console.js';
+import { confirmDiscard } from './discard.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
@@ -25,16 +27,25 @@ export const transport = serverTransport();
 export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
 export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
 
+
 // ---------------------------------------------------------------- state
 
-const hist = createHistory(normalize(DEFAULT_THEME), { now: () => performance.now() });
+// Each history step holds the theme and what it started from (the variant
+// or file loaded last), so undo across "Start from" brings both back.
+const entry = (theme, base = theme, baseName = theme.name) => ({ theme, base, baseName });
+const hist = createHistory(entry(normalize(DEFAULT_THEME), normalize(DEFAULT_THEME), 'Default'), { now: () => performance.now() });
 
 export const state = {
   get theme() {
-    return hist.present;
+    return hist.present.theme;
   },
-  base: normalize(DEFAULT_THEME), // the variant or file loaded last: "reset" goes back to it
-  baseName: 'Default',
+  // The variant or file loaded last: "reset" and "Start from" refer to it.
+  get base() {
+    return hist.present.base;
+  },
+  get baseName() {
+    return hist.present.baseName;
+  },
   screen: 'main',
   overlay: 'none',
   focus: { main: 0, content: 1, settings: 0, passcode: 0 },
@@ -58,7 +69,7 @@ export function emit(what = 'theme') {
 
 // Every edit of the theme goes through here.
 export function commit(next, key = '') {
-  hist.commit(normalize(next), key);
+  hist.commit(entry(normalize(next), state.base, state.baseName), key);
   emit('theme');
 }
 export const canUndo = () => hist.canUndo;
@@ -74,10 +85,14 @@ export function redo() {
   emit('theme');
 }
 
+// Changes since the theme was last loaded, opened or saved.
+export const isDirty = () => hist.dirty;
+
 export function loadTheme(obj, name) {
-  commit(obj);
-  state.base = state.theme;
-  state.baseName = name || state.theme.name;
+  const t = normalize(obj);
+  hist.commit(entry(t, t, name || t.name));
+  hist.markClean();
+  emit('theme');
   state.part = null;
   state.focus = { main: 0, content: 1, settings: 0, passcode: 0 };
   emit('select');
@@ -88,9 +103,7 @@ export async function loadVariants() {
   const files = await (await fetch('variants/index.json')).json();
   state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await (await fetch(`variants/${file}`)).json()) })));
   if (!restored && state.variants.length) {
-    hist.reset(state.variants[0].theme);
-    state.base = state.theme;
-    state.baseName = state.theme.name;
+    hist.reset(entry(state.variants[0].theme));
   }
   emit('theme');
 }
@@ -102,12 +115,14 @@ export function select(part) {
 
 export function setScreen(s) {
   state.screen = s;
+  if (!overlayAllowed(state.overlay, s)) state.overlay = 'none';
   state.part = null;
   state.lastMove = performance.now();
   emit('screen');
 }
 
 export function setOverlay(o) {
+  if (!overlayAllowed(o, state.screen)) state.screen = OVERLAY_SCREENS[o][0];
   state.overlay = o;
   state.part = null;
   emit('screen');
@@ -135,7 +150,7 @@ function saveSoon() {
   saveTimer = setTimeout(save, 400);
 }
 function save() {
-  const page = { screen: state.screen, overlay: state.overlay, focus: state.focus, preview: state.preview, ui: state.ui, baseName: state.baseName };
+  const page = { screen: state.screen, overlay: state.overlay, focus: state.focus, preview: state.preview, ui: state.ui, baseName: state.baseName, dirty: hist.dirty };
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...page, theme: state.theme, base: state.base }));
   } catch {
@@ -160,13 +175,12 @@ export function restore() {
   }
   if (!saved) return;
   if (saved.theme) {
-    hist.reset(normalize(saved.theme));
-    state.base = normalize(saved.base || saved.theme);
-    state.baseName = saved.baseName || state.theme.name;
+    const t = normalize(saved.theme);
+    hist.reset(entry(t, normalize(saved.base || saved.theme), saved.baseName || t.name), Boolean(saved.dirty));
     restored = true;
   }
   if (SCREENS.some(([s]) => s === saved.screen)) state.screen = saved.screen;
-  if (OVERLAYS.some(([o]) => o === saved.overlay)) state.overlay = saved.overlay;
+  if (OVERLAYS.some(([o]) => o === saved.overlay) && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
   if (saved.focus) Object.assign(state.focus, saved.focus);
   if (saved.preview) Object.assign(state.preview, saved.preview);
   if (saved.ui) Object.assign(state.ui, saved.ui);
@@ -321,8 +335,11 @@ export async function homeOf(id) {
   const has = async (screen, overlay) => (await draw(c, { screen, overlay, scale: 0.2 })).some((g) => g.id === id);
   if (await has(state.screen, state.overlay)) return { screen: state.screen, overlay: state.overlay };
   for (const [s] of SCREENS) if (await has(s, 'none')) return { screen: s, overlay: 'none' };
-  for (const [o] of OVERLAY_LIST) if (await has(state.screen, o)) return { screen: state.screen, overlay: o };
-  for (const [o] of OVERLAY_LIST) if (await has('main', o)) return { screen: 'main', overlay: o };
+  for (const [o] of OVERLAY_LIST) if (overlayAllowed(o, state.screen) && (await has(state.screen, o))) return { screen: state.screen, overlay: o };
+  for (const [o] of OVERLAY_LIST) {
+    const s = overlayAllowed(o, 'main') ? 'main' : OVERLAY_SCREENS[o][0];
+    if (await has(s, o)) return { screen: s, overlay: o };
+  }
   return null;
 }
 
@@ -938,25 +955,79 @@ export function findBox(go, { placeholder = 'Find a setting' } = {}) {
 
 // ---------------------------------------------------------------- variants
 
-export function variantGallery({ size = 0.25 } = {}) {
-  const wrap = el('div', 'variants');
-  const tiles = [];
-  for (const v of state.variants) {
-    const b = el('button', 'variant');
-    b.type = 'button';
-    const c = el('canvas');
-    b.append(c, el('span', '', v.theme.name));
-    b.title = `Start from ${v.theme.name}`;
-    b.addEventListener('click', () => {
-      loadTheme(v.theme, v.theme.name);
-      toast(`Started from ${v.theme.name}. Undo goes back.`);
-    });
-    draw(c, { t: v.theme, screen: 'main', overlay: 'none', focus: 0, scale: size });
-    wrap.append(b);
-    tiles.push({ b, v });
-  }
+// The bundled variants as a plain list. Picking one asks first when the
+// theme has changes; Cancel puts the list back.
+export function variantSelect() {
+  const wrap = el('label', 'start-from');
+  wrap.append(el('span', '', 'Start from'));
+  const s = el('select');
+  s.setAttribute('aria-label', 'Start from a variant');
+  const other = new Option('(your own theme)', '');
+  other.disabled = true;
+  s.append(other, ...state.variants.map((v) => new Option(v.theme.name, v.file)));
+  const current = () => (state.variants.find((v) => v.theme.name === state.baseName) || { file: '' }).file;
+  s.addEventListener('change', async () => {
+    const v = state.variants.find((x) => x.file === s.value);
+    if (!v) return;
+    const ok = await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: `Starting from ${v.theme.name}` });
+    if (!ok) {
+      s.value = current();
+      return;
+    }
+    loadTheme(v.theme, v.theme.name);
+    toast(`Started from ${v.theme.name}. Undo goes back.`);
+  });
+  wrap.append(s);
   return track(wrap, () => {
-    for (const { b, v } of tiles) b.setAttribute('aria-current', String(state.baseName === v.theme.name));
+    if (document.activeElement !== s) s.value = current();
+  });
+}
+
+// A question in the page (not window.confirm): Cancel is the default and
+// Esc; resolves to true only for the discard button.
+let dialogOpen = false;
+export const isDialogOpen = () => dialogOpen;
+export function askDialog({ title, text, discard }) {
+  return new Promise((resolve) => {
+    closePop();
+    dialogOpen = true;
+    const back = el('div', 'modal-back');
+    const box = el('div', 'modal');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    const h = el('h2', '', title);
+    h.id = nextId('dlg');
+    box.setAttribute('aria-labelledby', h.id);
+    const p = el('p', '', text);
+    const row = el('div', 'modal-buttons');
+    const cancel = el('button', 'mini', 'Cancel');
+    const yes = el('button', 'mini danger-solid', discard);
+    cancel.type = yes.type = 'button';
+    row.append(cancel, yes);
+    box.append(h, p, row);
+    back.append(box);
+    document.body.append(back);
+    const done = (v) => {
+      dialogOpen = false;
+      document.removeEventListener('keydown', key, true);
+      back.remove();
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        done(false);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        (document.activeElement === cancel ? yes : cancel).focus();
+      } else e.stopPropagation(); // the page's own keys wait
+    };
+    document.addEventListener('keydown', key, true);
+    cancel.addEventListener('click', () => done(false));
+    yes.addEventListener('click', () => done(true));
+    back.addEventListener('mousedown', (e) => e.target === back && done(false));
+    cancel.focus();
   });
 }
 
@@ -979,10 +1050,13 @@ function fileName(ext) {
 
 export function saveJson() {
   download(fileName('.json'), JSON.stringify(state.theme, null, 2) + '\n', 'application/json');
+  hist.markClean();
+  emit('saved');
   toast(`Saved ${fileName('.json')}.`);
 }
 
 export async function openJson() {
+  if (!(await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: 'Opening a file' }))) return;
   const [file] = await pickFiles('application/json,.json');
   if (!file) return;
   try {
@@ -1512,13 +1586,14 @@ export function wireKeys({ onEscape, onIcons, onArrows }) {
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest('input[type="text"], input[type="search"], select, textarea');
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 'z' && !typing) {
+    const editingText = e.target.closest('input[type="text"], input[type="search"], textarea');
+    if (mod && e.key.toLowerCase() === 'z' && !editingText) {
       e.preventDefault();
       if (e.shiftKey) redo();
       else undo();
       return;
     }
-    if (mod && e.key.toLowerCase() === 'y' && !typing) {
+    if (mod && e.key.toLowerCase() === 'y' && !editingText) {
       e.preventDefault();
       redo();
       return;

@@ -779,7 +779,9 @@ test('zoom: steps are whole numbers above 100% and stay in range', async () => {
   assert.equal(Z.step(8, 1), 8);
   assert.equal(Z.step(0.25, -1), 0.25);
   assert.equal(Z.fit(1280, 960), 2);
-  assert.ok(Z.fit(700, 500) < 1.1 && Z.fit(700, 500) > 1);
+  assert.equal(Z.fit(700, 500), 1, 'one device pixel per CSS pixel: whole steps only');
+  assert.equal(Z.fit(1126, 845, 640, 480, 2), 1.5, 'HiDPI: 3 device pixels per console pixel');
+  assert.equal(Z.fit(500, 400, 640, 480, 2), Math.min(500 / 640, 400 / 480), 'below 100% unchanged');
 });
 
 test('zoom: the bitmap pixel under the pointer stays put', async () => {
@@ -932,4 +934,50 @@ test('the scaled list font is renamed: no reserved font name, valid checksums, s
     assert.ok(files.get('font/default.ttf').equals(Buffer.from(bytes)));
   }
   assert.ok(['Lato', 'Varela', 'Varela Round'].every((n) => n), 'reserved names exist');
+});
+
+test('has changes: set by edits, cleared by load, open or save, and by undo back', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const h = createHistory('a', { now: () => 0 });
+  assert.equal(h.dirty, false);
+  h.commit('b');
+  assert.equal(h.dirty, true);
+  h.markClean(); // saved
+  assert.equal(h.dirty, false);
+  h.commit('c', 'x');
+  assert.equal(h.dirty, true);
+  h.undo();
+  assert.equal(h.dirty, false, 'undo back to the saved theme');
+  h.redo();
+  assert.equal(h.dirty, true);
+  h.reset('d', true); // a reload that kept unsaved changes
+  assert.equal(h.dirty, true);
+  h.reset('e');
+  assert.equal(h.dirty, false);
+});
+
+test('switching variants or opening a file asks only when there are changes; Cancel keeps the theme', async () => {
+  const { confirmDiscard } = await import('../web/discard.js');
+  let asked = 0;
+  const no = async () => (asked++, false);
+  const yes = async () => (asked++, true);
+  assert.equal(await confirmDiscard({ dirty: false, ask: no, what: 'Paper', loading: 'Starting from Noir' }), true);
+  assert.equal(asked, 0);
+  assert.equal(await confirmDiscard({ dirty: true, ask: no, what: 'Paper', loading: 'Starting from Noir' }), false);
+  assert.equal(await confirmDiscard({ dirty: true, ask: yes, what: 'Paper', loading: 'Opening a file' }), true);
+  let seen;
+  await confirmDiscard({ dirty: true, ask: async (q) => ((seen = q), false), what: 'My theme', loading: 'Starting from Rail' });
+  assert.match(seen.text, /Starting from Rail replaces “My theme”/);
+  assert.match(seen.text, /lost/);
+  assert.equal(seen.discard, 'Discard changes');
+});
+
+test('windows are offered only over screens the console shows them on', async () => {
+  const { overlayAllowed } = await import('../web/defs.js');
+  assert.equal(overlayAllowed('keyboard', 'passcode'), false);
+  assert.equal(overlayAllowed('keyboard', 'settings'), true);
+  assert.equal(overlayAllowed('dialog', 'passcode'), false);
+  assert.equal(overlayAllowed('help', 'passcode'), false);
+  assert.equal(overlayAllowed('progress', 'main'), false);
+  for (const o of ['message', 'volume', 'brightness', 'loading', 'charging', 'terminal', 'video', 'none']) assert.equal(overlayAllowed(o, 'passcode'), true, o);
 });

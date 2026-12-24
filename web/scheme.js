@@ -234,7 +234,7 @@ export const SLOTS = {
   'osk.fillAlpha': { part: 'ovKeyboard', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
   'osk.border': { part: 'ovKeyboard', label: 'Border', def: 'line' },
   'osk.borderAlpha': { part: 'ovKeyboard', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
-  'osk.text': { part: 'ovKeyboard', label: 'Key text', def: 'text' },
+  'osk.text': { part: 'ovKeyboard', label: 'Key text', def: 'text', shared: 'keys and the keyboard hints text' },
   'osk.textFocus': { part: 'ovKeyboard', label: 'Focused key text', def: 'focusText' },
   'osk.key': { part: 'ovKeyboard', label: 'Key', def: 'surface' },
   'osk.keyAlpha': { part: 'ovKeyboard', label: 'Key opacity', link: 'opaque', alpha: true, from: () => 255 },
@@ -268,7 +268,7 @@ export const SLOTS = {
   'footer.text': { part: 'ovVideo', label: 'Time and status text (FOOTER_TEXT)', def: 'text', shared: 'also the playtime and FPS labels in games' },
 };
 for (const b of HINT_BUTTONS) {
-  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' } };
+  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' }, ...(['a', 'b', 'x', 'y'].includes(b) ? { shared: 'footer and keyboard hints' } : {}) };
   SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
 }
 

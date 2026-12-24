@@ -18,9 +18,13 @@ export function step(z, dir) {
   return MIN;
 }
 
-// The largest zoom at which w x h fits the area.
-export function fit(availW, availH, w = 640, h = 480) {
-  return clamp(Math.min(availW / w, availH / h));
+// The largest zoom at which w x h fits the area. Above 100% it is rounded
+// down to a whole number of device pixels per console pixel (`dpr` device
+// pixels per CSS pixel), so every console pixel is an even square.
+export function fit(availW, availH, w = 640, h = 480, dpr = 1) {
+  const z = clamp(Math.min(availW / w, availH / h));
+  if (z < 1) return z;
+  return Math.max(1, Math.floor(z * dpr + 1e-9) / dpr);
 }
 
 // A point on screen (client coordinates) to the bitmap's 640x480 pixels,

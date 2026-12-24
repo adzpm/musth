@@ -85,8 +85,7 @@ function buildLeft() {
   const left = $('left');
   left.replaceChildren();
   thumbs.length = 0;
-  const vs = section('left', 'Start from');
-  vs.append(K.variantGallery({ size: 0.25 }));
+  const vs = K.variantSelect();
   const ss = section('left', 'Screens');
   const sg = el('div', 'screens');
   K.SCREENS.forEach(([id, name], i) => {
@@ -119,7 +118,7 @@ function buildLeft() {
       K.setOverlay(state.overlay === id ? 'none' : id);
     });
     og.append(b);
-    thumbs.push({ b, c, screen: null, overlay: id, kind: 'overlay' });
+    thumbs.push({ b, c, screen: null, overlay: id, kind: 'overlay', name });
   }
   os.append(og);
   const ps = section('left', 'Parts on this screen');
@@ -132,6 +131,11 @@ function syncLeft() {
   for (const t of thumbs) {
     const on = t.kind === 'screen' ? view === 'screen' && state.screen === t.screen : state.overlay === t.overlay;
     t.b.setAttribute('aria-current', String(on));
+    if (t.kind === 'overlay') {
+      const ok = K.overlayAllowed(t.overlay, state.screen);
+      t.b.disabled = !ok;
+      t.b.title = ok ? `Show ${t.name} over the screen (click again to hide)` : `${t.name} is not shown over the ${K.SCREENS.find(([s]) => s === state.screen)[1]} screen on the console`;
+    }
   }
   if (libBtn) libBtn.setAttribute('aria-current', String(view === 'icons'));
   partsList.replaceChildren(...K.partsOf(regions).map((p) => {
@@ -155,7 +159,10 @@ let thumbTimer = 0;
 function drawThumbs() {
   clearTimeout(thumbTimer);
   thumbTimer = setTimeout(async () => {
-    for (const t of thumbs) await K.draw(t.c, { screen: t.screen || state.screen, overlay: t.overlay, scale: t.kind === 'screen' ? 0.25 : 0.18 });
+    for (const t of thumbs) {
+      const under = t.screen || (K.overlayAllowed(t.overlay, state.screen) ? state.screen : K.overlayScreens(t.overlay)[0]);
+      await K.draw(t.c, { screen: under, overlay: t.overlay, scale: t.kind === 'screen' ? 0.25 : 0.18 });
+    }
   }, 250);
 }
 
@@ -241,7 +248,7 @@ function regionUnder(e) {
 function applyZoom(target, anchor) {
   const mode = target === 'fit' ? 'fit' : Z.clamp(Number(target) || 1);
   const pad = 2 * (24 + 14);
-  const next = mode === 'fit' ? Z.fit(viewport.clientWidth - pad, viewport.clientHeight - pad) : mode;
+  const next = mode === 'fit' ? Z.fit(viewport.clientWidth - pad, viewport.clientHeight - pad, 640, 480, window.devicePixelRatio || 1) : mode;
   const before = viewC.getBoundingClientRect();
   const z0 = z;
   z = next;
