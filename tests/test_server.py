@@ -330,8 +330,8 @@ class ArchiveCrossCheck(unittest.TestCase):
     """Python's own zip and INI readers accept what the exporter writes."""
 
     def test_variants_open_with_stdlib(self):
-        vdir = os.path.join(ROOT, "variants")
-        for name in sorted(os.listdir(vdir)):
+        vdir = os.path.join(ROOT, "web", "variants")
+        for name in sorted(n for n in os.listdir(vdir) if n != "index.json"):
             with tempfile.TemporaryDirectory() as tmp:
                 out = os.path.join(tmp, "t.muxthm")
                 subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), out],

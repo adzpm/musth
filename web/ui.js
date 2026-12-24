@@ -15,10 +15,12 @@ import { GLYPHS } from './glyphs.js';
 import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath } from './defs.js';
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
+import { serverTransport, STATE_TEXT } from './console.js';
 
-export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn };
+export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
-const TOKEN = document.querySelector('meta[name="musth-token"]').content;
+// The console transport (console.js): the local server's for now.
+export const transport = serverTransport();
 
 export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
 export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
@@ -82,7 +84,9 @@ export function loadTheme(obj, name) {
 }
 
 export async function loadVariants() {
-  state.variants = (await api('/api/variants')).map((v) => ({ file: v.file, theme: normalize(v.theme) }));
+  // Plain files next to the page, so they load with or without the server.
+  const files = await (await fetch('variants/index.json')).json();
+  state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await (await fetch(`variants/${file}`)).json()) })));
   if (!restored && state.variants.length) {
     hist.reset(state.variants[0].theme);
     state.base = state.theme;
@@ -1060,38 +1064,11 @@ export function schemeView() {
 
 // ---------------------------------------------------------------- console
 
-export async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'X-Musth-Token': TOKEN, ...(opts.headers || {}) } });
-  const type = res.headers.get('Content-Type') || '';
-  if (!res.ok) {
-    const body = type.includes('json') ? await res.json() : { error: res.statusText };
-    throw new Error(body.error || res.statusText);
-  }
-  return type.includes('json') ? res.json() : res.blob();
-}
-
-// Text for each state the server reports (Console.status in musth/console.py).
-export const STATE_TEXT = {
-  'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
-  'no-device': 'no console connected',
-  several: 'more than one device connected; unplug the others',
-  unauthorized: 'connected, but adb is not authorised on the console',
-  offline: 'the console is offline to adb; replug the cable',
-  slow: 'the console is slow to answer, trying again',
-  busy: 'busy with the last action',
-  error: 'adb error',
-  server: 'builder server not reachable: is python3 server.py running?',
-};
-
-export const consoleState = { status: { connected: false, state: 'checking' }, running: false, shot: null };
+export const consoleState = { status: { connected: false, state: transport.available ? 'checking' : 'none' }, running: false, shot: null };
 
 export async function checkConsole() {
-  let next;
-  try {
-    next = await api('/api/console');
-  } catch {
-    next = { state: 'server', connected: false };
-  }
+  if (!transport.available) return;
+  let next = await transport.status();
   const prev = consoleState.status;
   // A busy or slow answer keeps what we knew, so the line does not flap.
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
@@ -1100,6 +1077,7 @@ export async function checkConsole() {
 }
 
 export function consoleLine(s = consoleState.status) {
+  if (!transport.available) return transport.unavailableText;
   if (s.state === 'checking') return 'Checking the console…';
   if (s.connected) return `Connected · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
   return `${STATE_TEXT[s.state] || 'not connected'}${s.state === 'error' && s.message ? `: ${s.message}` : ''}`.replace(/^./, (c) => c.toUpperCase());
@@ -1126,7 +1104,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGE_SESSION = Math.random().toString(36).slice(2, 12);
 
 export async function capture(caption) {
-  const blob = await api('/api/console/screenshot', { method: 'POST' });
+  const blob = await transport.capture();
   if (consoleState.shot) URL.revokeObjectURL(consoleState.shot.url);
   consoleState.shot = { url: URL.createObjectURL(blob), caption: caption || 'Console screen' };
   emit('console');
@@ -1136,7 +1114,7 @@ export async function sendToConsole() {
   const name = slug(state.theme.name);
   toast(`Building and sending musth-${name}…`);
   const zip = await buildArchive();
-  await api(`/api/console/send?name=${encodeURIComponent(name)}&session=${PAGE_SESSION}`, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: zip });
+  await transport.send(name, zip, PAGE_SESSION);
   toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
   await sleep(10000);
   await capture(`Console: musth-${name}`);
@@ -1145,7 +1123,7 @@ export async function sendToConsole() {
 
 export async function putBack() {
   toast('Putting the previous theme back…');
-  const r = await api('/api/console/restore', { method: 'POST' });
+  const r = await transport.putBack();
   toast(`The console is back on “${r.active}”.`);
 }
 
@@ -1156,7 +1134,7 @@ export function removable(s = consoleState.status) {
 // Removes one musth- folder sent from this machine (never the active one),
 // named in the menu, so themes kept on purpose are not swept away.
 export async function removeSent(folder) {
-  await api('/api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
+  await transport.remove(folder);
   toast(`Removed ${folder} from the console.`);
 }
 
@@ -1193,6 +1171,10 @@ export function consoleWidget() {
     popAt(more, m);
   });
   wrap.append(dot, text, send, more);
+  if (!transport.available) {
+    more.hidden = true;
+    send.hidden = true;
+  }
   const sync = () => {
     const s = consoleState.status;
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
@@ -1206,7 +1188,7 @@ export function consoleWidget() {
 }
 
 setInterval(() => {
-  if (!document.hidden && !consoleState.running) checkConsole();
+  if (transport.available && !document.hidden && !consoleState.running) checkConsole();
 }, 15000);
 
 // ---------------------------------------------------------------- icon library

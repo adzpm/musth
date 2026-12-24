@@ -51,8 +51,8 @@ function headOffset(b) {
 }
 
 async function variants() {
-  const dir = join(root, 'variants');
-  const names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort();
+  const dir = join(root, 'web', 'variants');
+  const names = (await readdir(dir)).filter((n) => n.endsWith('.json') && n !== 'index.json').sort();
   return Promise.all(names.map(async (n) => ({ file: n, theme: JSON.parse(await readFile(join(dir, n), 'utf8')) })));
 }
 
@@ -497,7 +497,7 @@ test('overrides stay put when the palette changes, linked colours follow it', ()
 });
 
 test('old saved themes without overrides load, and bad overrides are dropped', async () => {
-  const old = JSON.parse(await readFile(join(root, 'variants', '1-paper.json'), 'utf8'));
+  const old = JSON.parse(await readFile(join(root, 'web', 'variants', '1-paper.json'), 'utf8'));
   old.colors = { background: '#f3eee4', text: '#24211c', accent: '#b4492c' };
   delete old.overrides;
   delete old.links;
@@ -562,7 +562,7 @@ test('geometry values reach their 2606.0 keys', () => {
 
 test('geometry left on auto keeps the layout, and old files load', async () => {
   for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
-    const old = JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8'));
+    const old = JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8'));
     delete old.geo;
     const t = normalize(old);
     assert.equal(t.geo.counterRadius, null);
@@ -646,7 +646,7 @@ test('overlay geometry reaches its keys', () => {
 test('each variant has its own overlay look', async () => {
   const looks = new Set();
   for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
-    const t = normalize(JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8')));
+    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8')));
     const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
     looks.add(JSON.stringify([d.notification, d.help, d.dialogue, d.bar, d.keyboard]));
     assert.ok(Object.keys(t.overrides).some((k) => /^(msg|help|dlg|bar|osk)\./.test(k)), f);
@@ -744,7 +744,7 @@ test('named colours: links resolve to plain values at export and follow changes'
 test('variants ship their own named colours and use them', async () => {
   const lists = new Set();
   for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
-    const raw = JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8'));
+    const raw = JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8'));
     assert.ok(Array.isArray(raw.colors) && raw.colors.length >= 5, f);
     const t = normalize(raw);
     for (const c of t.colors) assert.ok(Object.values(t.links).includes(c.id), `${f}: ${c.name} is used`);
@@ -871,7 +871,7 @@ test('reset a part puts back its colours, opacities, settings and icon', async (
   const S = await import('../web/scheme.js');
   const { partReset } = await import('../web/reset.js');
   const { EDITORS } = await import('../web/defs.js');
-  const base = S.normalize(JSON.parse(await readFile(join(root, 'variants', '2-mustard.json'), 'utf8')));
+  const base = S.normalize(JSON.parse(await readFile(join(root, 'web', 'variants', '2-mustard.json'), 'utf8')));
   let t = S.ownSlot(base, 'dlg.title', '#ffffff');
   t = S.normalize({ ...t, overrides: { ...t.overrides, 'dlg.fillAlpha': 40 }, geo: { ...t.geo, dlgRadius: 60 } });
   const slots = Object.keys(S.SLOTS).filter((sid) => S.SLOTS[sid].part === 'ovDialog');
@@ -885,4 +885,20 @@ test('reset a part puts back its colours, opacities, settings and icon', async (
   const iconBack = S.normalize(partReset(withIcon, base, { slots: ['menuIcon.normal'], iconKey: 'muxlaunch/explore' }));
   assert.equal(iconBack.icons.custom['muxlaunch/explore'], undefined);
   assert.equal(S.col(iconBack, 'item.text'), '#010203');
+});
+
+test('the page loads everything by relative paths, so it works from a sub-path', async () => {
+  const files = ['index.html', 'style.css', ...(await readdir(join(root, 'web'))).filter((n) => n.endsWith('.js')).sort(), 'classic/index.html', 'classic/app.js', 'classic/style.css'];
+  const absolute = [
+    /\bfrom\s+['"]\//, /\bimport\(\s*['"`]\//, /\bfetch\(\s*['"`]\//, /\b(src|href)\s*=\s*["']\//,
+    /url\(\s*["']?\//, /['"`]\/api\//, /\.href\s*=\s*['"`]\//, /new URL\(\s*['"`]\//,
+  ];
+  for (const f of files) {
+    const text = await readFile(join(root, 'web', f), 'utf8');
+    for (const re of absolute) assert.doesNotMatch(text, re, `${f}: ${re}`);
+  }
+  // The variants the page lists are the files that are there.
+  const listed = JSON.parse(await readFile(join(root, 'web', 'variants', 'index.json'), 'utf8'));
+  const present = (await readdir(join(root, 'web', 'variants'))).filter((n) => n.endsWith('.json') && n !== 'index.json').sort();
+  assert.deepEqual(listed, present);
 });

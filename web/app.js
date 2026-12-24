@@ -44,7 +44,7 @@ function buildTop() {
     const keys = el('div', 'menu-note');
     keys.textContent = 'Keys: 1–4 screens, 5 icons, arrows move the focus, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
     const classic = el('a', 'menu-item', 'Open the classic page');
-    classic.href = '/classic/';
+    classic.href = 'classic/';
     m.append(keys, classic);
     K.popAt(menu, m);
   });

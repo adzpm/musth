@@ -19,7 +19,7 @@ from .console import Console, ConsoleError, folder_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
-VARIANTS = os.path.join(ROOT, "variants")
+VARIANTS = os.path.join(ROOT, "web", "variants")
 MAX_UPLOAD = 64 * 1024 * 1024
 STATE_FILE = os.path.join(
     os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")), "musth", "console.json"
@@ -267,7 +267,7 @@ def load_variants():
     out = []
     if os.path.isdir(VARIANTS):
         for name in sorted(os.listdir(VARIANTS)):
-            if name.endswith(".json"):
+            if name.endswith(".json") and name != "index.json":
                 with open(os.path.join(VARIANTS, name)) as f:
                     out.append({"file": name, "theme": json.load(f)})
     return out

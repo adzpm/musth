@@ -128,7 +128,7 @@ that on the console). Undo history starts afresh on reload.
   `Remove musth-… from the console` item per theme sent from this machine
   (never the active one; each is removed only when you pick it) and `Check
   again`.
-- **Variants**: four starting points in `variants/`, one per main menu
+- **Variants**: four starting points in `web/variants/`, one per main menu
   layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
   name beside it).
 

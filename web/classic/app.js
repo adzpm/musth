@@ -1432,7 +1432,7 @@ let actionRunning = false;
 async function checkConsole() {
   let next;
   try {
-    next = await api('/api/console');
+    next = await api('../api/console');
   } catch (e) {
     // The page could not reach its own server; that says nothing about adb.
     next = { state: 'server', connected: false, message: 'builder server not reachable: is python3 server.py running?' };
@@ -1487,14 +1487,14 @@ async function consoleAction(fn) {
 async function removeSent() {
   const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
   for (const folder of removable) {
-    await api('/api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
+    await api('../api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
   }
   say(`Removed ${removable.join(', ')} from the console.`);
   await checkConsole();
 }
 
 async function capture(caption) {
-  const blob = await api('/api/console/screenshot', { method: 'POST' });
+  const blob = await api('../api/console/screenshot', { method: 'POST' });
   const img = $('shot');
   if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
   img.src = URL.createObjectURL(blob);
@@ -1510,7 +1510,7 @@ async function send() {
   $('send').disabled = true;
   try {
     const zip = await buildArchive();
-    await api(`/api/console/send?name=${encodeURIComponent(name)}`, {
+    await api(`../api/console/send?name=${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/zip' },
       body: zip,
@@ -1526,7 +1526,7 @@ async function send() {
 
 async function restore() {
   say('Putting the previous theme back…');
-  const r = await api('/api/console/restore', { method: 'POST' });
+  const r = await api('../api/console/restore', { method: 'POST' });
   say(`Console is back on “${r.active}”.`);
   await checkConsole();
 }
@@ -1535,7 +1535,7 @@ async function restore() {
 
 let variants = [];
 async function loadVariants() {
-  variants = await api('/api/variants');
+  variants = await api('../api/variants');
   const sel = $('variants');
   for (const v of variants) sel.append(new Option(v.theme.name, v.file));
 }

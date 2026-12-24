@@ -1,5 +1,5 @@
 // Export a theme JSON to a .muxthm from the command line, without the page:
-//   node tools/export.mjs variants/paper.json out/paper.muxthm
+//   node tools/export.mjs web/variants/1-paper.json out/paper.muxthm
 // A wallpaper image and the Theme Picker preview are only made by the page
 // (they need a canvas), so this export leaves them out.
 
