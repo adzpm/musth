@@ -2212,3 +2212,14 @@ test('boot pictures are checked like every other picture when a file is opened',
   assert.equal(normalize(r.theme).boot.reboot.kind, 'console');
   assert.equal(normalize(r.theme).boot.shutdown.kind, 'image');
 });
+
+test('sound names are exactly the twelve audio.c loads (snd_names, common/platform/audio.c, 2606.0)', () => {
+  const AUDIO_C = ['confirm', 'back', 'keypress', 'navigate', 'error', 'muos', 'reboot', 'shutdown', 'startup', 'info_open', 'info_close', 'option'];
+  assert.deepEqual([...SOUND_NAMES].sort(), [...AUDIO_C].sort());
+});
+
+test('a boot picture\'s JSON takes the top and the bottom colour from their own slots', async () => {
+  const t = normalize({ boot: { bootlogo: { kind: 'drawn' } }, overrides: { 'boot.background': '#102030', 'boot.gradient': '#a0b0c0' } });
+  const files = unzip(await exportAny(t, { boot: { bootlogo: SCREEN_PNG } }));
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(files.get('bootlogo.json'))), { background_colour: '102030', background_gradient_colour: 'A0B0C0' });
+});
