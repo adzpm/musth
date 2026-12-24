@@ -51,9 +51,16 @@ previous layout, kept for now).
 Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
 controls, `web/defs.js` says which control edits which part, `web/zoom.js`
 and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
-resets a part. The classic page lives in `web/classic/` and only shares the
+resets a part, `web/console.js` is the only place that talks to a console
+(a transport with status, send, capture, put back and remove; the local
+server's is the one there is). The classic page lives in `web/classic/` and only shares the
 model, renderer and definitions; removing it is deleting that folder and the
 link in the page menu.
+
+Everything loads by relative paths and the variants are plain files in
+`web/variants/`, so `web/` also works from any static host or sub-path:
+editing, variants, open, save and export work there, and the console line
+says that sending needs the local server.
 
 The page remembers the theme, the screen, the overlay, the zoom and which
 sections are open between reloads (browser storage; a theme too big for it,
