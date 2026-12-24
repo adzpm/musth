@@ -74,6 +74,11 @@ export function framed(win = globalThis) {
 }
 
 export function pickTransport(doc = document, usb = globalThis.navigator && globalThis.navigator.usb, win = globalThis) {
+  const meta = doc.querySelector('meta[name="musth-token"]');
+  if (meta && meta.content === 'off') {
+    // python3 server.py --no-console: a preview with no console actions.
+    return { name: 'none', kind: 'off', available: false, unavailableText: 'Console actions are switched off on this preview server.' };
+  }
   if (framed(win)) {
     return { name: 'none', kind: 'off', available: false, unavailableText: 'Console actions are off while this page is shown inside another page; open it on its own.' };
   }

@@ -4,6 +4,10 @@
 // each page draws its own controls from these specs.
 
 import { FONTS } from './fonts.js';
+import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath } from './scene.js';
+
+const pics = (t) => t.launcher.layout === 'pictures';
+const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
 
 // Each control edits one path of the theme model.
 export const GROUPS = [
@@ -52,13 +56,21 @@ export const GROUPS = [
     ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
   ]],
   ['Main menu', [
-    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row'], ['rail', 'Rail']]],
+    ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row'], ['rail', 'Rail'], ['pictures', 'Pictures']], null,
+      'Pictures: eight full-screen pictures, one per item, drawn by musth from a template or your own; the console shows the focused item\'s picture over an invisible list.'],
+    ['menu.template', 'select', 'Template', Object.entries(TEMPLATES).map(([id, tpl]) => [id, tpl.name]), pics,
+      'Choosing a template also picks the D-pad pattern that fits its drawing.'],
+    ['menu.nav', 'select', 'D-pad', Object.entries(NAV).map(([id, n]) => [id, n.label]), pics,
+      'How the arrows move between the eight items on the console ([misc] NAVIGATION_TYPE in muxlaunch.ini); the preview\'s arrow keys move the same way.'],
+    ['menu.hints', 'check', 'Button hints on the main menu', null, pics],
+    ['menu.title', 'check', 'Screen title on the main menu', null, pics, 'The title shows only when the console\'s Interface Options ask for it; this can only turn it off on the main menu.'],
+    ['menu.footerText', 'check', 'Footer text on the main menu', null, pics, 'FOOTER_TEXT_ALPHA in muxlaunch.ini.'],
     ['launcher.columns', 'seg', 'Icons in row', [['3', '3'], ['5', '5']], (t) => t.launcher.layout === 'row'],
-    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => t.launcher.layout !== 'list' && t.launcher.layout !== 'rail'],
+    ['launcher.labels', 'seg', 'Labels', [['current', 'Name bar'], ['below', 'Under icons'], ['none', 'None']], (t) => cells(t) && t.launcher.layout !== 'rail'],
     ['launcher.labels', 'seg', 'Name beside', [['current', 'On'], ['none', 'Off']], (t) => t.launcher.layout === 'rail'],
-    ['launcher.iconSize', 'range', 'Icon size', [24, 140, 2], (t) => t.launcher.layout !== 'list'],
-    ['launcher.cellRadius', 'range', 'Cell radius', [0, 80, 1], (t) => t.launcher.layout !== 'list'],
-    ['launcher.cellAlpha', 'range', 'Cell fill', [0, 255, 5], (t) => t.launcher.layout !== 'list'],
+    ['launcher.iconSize', 'range', 'Icon size', [24, 140, 2], cells],
+    ['launcher.cellRadius', 'range', 'Cell radius', [0, 80, 1], cells],
+    ['launcher.cellAlpha', 'range', 'Cell fill', [0, 255, 5], cells],
   ]],
   ['Header and footer', [
     ['header.height', 'range', 'Header height', [24, 72, 1]],
@@ -197,6 +209,7 @@ export function specsFor(path) {
   const out = [];
   for (const [, items] of GROUPS) for (const spec of items) if (spec[0] === path) out.push(spec);
   for (const spec of GEO_SPECS) if (spec[0] === path) out.push(spec);
+  for (const spec of LAYER_SPECS) if (spec[0] === path) out.push(spec);
   return out;
 }
 
@@ -204,7 +217,7 @@ export function specsFor(path) {
 // to a 2606.0 key the frontend applies; "shared" notes name keys that drive
 // more than one part.
 const DOUBLED = 'The frontend doubles this value and centres the text, so it moves by top minus bottom.';
-const grid = (t) => t.launcher.layout !== 'list';
+const grid = cells;
 const below = (t) => grid(t) && t.launcher.labels === 'below';
 export const GEO_SPECS = [
   ['geo.counterRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.counter.radius]],
@@ -304,4 +317,35 @@ export function overlayScreens(overlay) {
 }
 export function overlayAllowed(overlay, screen) {
   return overlay === 'none' || !OVERLAY_SCREENS[overlay] || OVERLAY_SCREENS[overlay].includes(screen);
+}
+
+// ---------------------------------------------------------------- picture menu
+
+// The values of every template layer as control specs: [path, kind, label,
+// options, when, note, section]. Shown only while that template is chosen;
+// text sizes, alignments and fixed text go in the Text section.
+const TEXT_PROPS = new Set(['text', 'size', 'align', 'labelSize']);
+export const LAYER_SPECS = [];
+const LAYER_PATHS = {};
+for (const [tid, tpl] of Object.entries(TEMPLATES)) {
+  for (const l of tpl.layers) {
+    for (const [prop, meta] of Object.entries(PROPS[l.kind])) {
+      const path = layerPath(tid, l.role, prop);
+      const when = (t) => t.launcher.layout === 'pictures' && t.menu.template === tid;
+      const section = (l.kind === 'text' && TEXT_PROPS.has(prop)) || prop === 'labelSize' ? 'text' : 'shape';
+      let spec;
+      if (meta.choices) spec = [path, 'seg', meta.label, meta.choices, when, null, section];
+      else if (meta.bool) spec = [path, 'check', meta.label, null, when, null, section];
+      else if (meta.text) spec = [path, 'text', meta.label, [meta.text], when, null, section];
+      else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], when, null, section];
+      LAYER_SPECS.push(spec);
+      (LAYER_PATHS[l.part] ||= []).push(path);
+    }
+  }
+}
+
+EDITORS.menuPictures = ['Menu pictures', ['launcher.layout', 'menu.template', 'menu.nav', 'menu.hints', 'menu.title', 'menu.footerText'],
+  'The main menu as eight full-screen pictures, one per item: the console shows the focused item\'s picture over an invisible list. Each is drawn from the template or is your own 640×480 picture. Text drawn into the pictures does not follow the console\'s language or font setting.'];
+for (const [part, [title, note]] of Object.entries(LAYER_PARTS)) {
+  EDITORS[part] = [title, LAYER_PATHS[part] || [], note + (note ? ' ' : '') + 'Drawn into the menu pictures; the console shows them as they are.'];
 }

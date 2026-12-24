@@ -12,13 +12,17 @@ import { makeZip } from '../web/zip.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-export async function exportTheme(theme) {
+// `extra`: assets only the page can make, such as the drawn menu pictures
+// of the Pictures layout ({ menuPictures: { item: PNG bytes } }); without
+// them such a theme cannot be exported from the command line.
+export async function exportTheme(theme, extra = {}) {
   const t = normalize(theme);
   const font = fontById(t.font.id);
   const dir = join(root, 'web', 'fonts', font.id);
   const entries = themeEntries(t, {
     font: new Uint8Array(await readFile(join(dir, font.file))),
     fontLicense: await readFile(join(dir, 'OFL.txt'), 'utf8'),
+    ...extra,
   });
   return makeZip(entries);
 }
@@ -29,7 +33,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: node tools/export.mjs <theme.json> <out.muxthm>');
     process.exit(2);
   }
-  const zip = await exportTheme(JSON.parse(await readFile(src, 'utf8')));
+  let zip;
+  try {
+    zip = await exportTheme(JSON.parse(await readFile(src, 'utf8')));
+  } catch (e) {
+    console.error(`${src}: ${e.message}`);
+    process.exit(1);
+  }
   await writeFile(dest, zip);
   console.log(`${dest}: ${zip.length} bytes`);
 }

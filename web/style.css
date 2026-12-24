@@ -313,3 +313,12 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .storage-warn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }
 .menu-remember { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); max-width: 300px; }
 .menu-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ctl-input input[type="text"] { flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); font: inherit; }
+.ctl-warn { margin: 4px 0; padding: 6px 8px; border-radius: var(--r-control); background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }
+.ctl-sub { margin: 10px 0 2px; font-weight: 600; font-size: var(--fs-s); color: var(--muted); }
+.menu-thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.menu-thumb { display: flex; flex-direction: column; gap: 3px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.menu-thumb.current { border-color: var(--signal); box-shadow: 0 0 0 1px var(--signal); }
+.menu-thumb canvas { width: 100%; height: auto; aspect-ratio: 4 / 3; cursor: pointer; border-radius: 3px; }
+.menu-thumb-cap { font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu-thumb-btns { display: flex; gap: 4px; }

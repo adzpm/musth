@@ -4,8 +4,9 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from './render.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng } from './scheme.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture } from './render.js';
+import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning } from './scene.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
@@ -262,6 +263,35 @@ export async function customIconMap(t = state.theme) {
   return out;
 }
 
+// The picture menu's own pictures, decoded for drawing.
+async function menuImageMap(t) {
+  if (t.launcher.layout !== 'pictures') return null;
+  const own = {};
+  for (const [k, url] of Object.entries(t.menu.own)) own[k] = await image(url);
+  return { own, backdrop: t.menu.backdrop ? await image(t.menu.backdrop) : null };
+}
+
+// One menu picture alone (no header or footer), at `scale`. `backdrop`
+// false leaves the scene's backdrop out, as exported with a moving
+// background; `fill` paints the screen colour under it for thumbnails.
+export async function drawPicture(canvas, focus, { t = state.theme, scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
+  const [font, customIcons, menuImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), menuImageMap(t)]);
+  const w = Math.round(SCREEN.w * scale);
+  const h = Math.round(SCREEN.h * scale);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if (fill) {
+    ctx.fillStyle = col(t, 'screen.background');
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  }
+  drawMenuPicture(ctx, t, { customIcons, menuImages, family: font.family, metrics: font.metrics }, focus, { backdrop });
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
 // The wallpaper at 640x480 with its darkening, as exported.
 async function wallpaperCanvas(t) {
   if (t.wallpaper.mode !== 'image' || !t.wallpaper.image) return null;
@@ -314,7 +344,7 @@ function motionPhase(t) {
 // the main preview shows: the moving background, scrolling names and the
 // counter hiding.
 export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
-  const [font, customIcons, wallpaper] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t)]);
+  const [font, customIcons, wallpaper, menuImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t), menuImageMap(t)]);
   const w = Math.round(SCREEN.w * scale);
   const h = Math.round(SCREEN.h * scale);
   if (canvas.width !== w) canvas.width = w;
@@ -326,6 +356,7 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
   const env = {
     regions,
     customIcons,
+    menuImages,
     family: font.family,
     metrics: font.metrics,
     wallpaper,
@@ -498,6 +529,8 @@ function write(path, v) {
   }
   const next = copy(state.theme);
   setPath(next, path, v);
+  // A template brings the D-pad pattern that fits its drawing.
+  if (path === 'menu.template' && TEMPLATES[v]) next.menu.nav = TEMPLATES[v].nav;
   commit(next, path);
 }
 
@@ -635,6 +668,14 @@ export function specRow(spec) {
     box.append(b, clear);
     sync = () => {
       clear.disabled = !read(path);
+    };
+  } else if (kind === 'text') {
+    const input = el('input');
+    Object.assign(input, { type: 'text', id, maxLength: (opts && opts[0]) || 40, spellcheck: false });
+    input.addEventListener('change', () => write(path, input.value));
+    box.append(input);
+    sync = () => {
+      if (document.activeElement !== input) input.value = read(path) ?? '';
     };
   } else if (kind === 'resetIcons') {
     const info = el('span', 'dim');
@@ -861,7 +902,13 @@ export function partSections(part) {
   const colour = ids.map((sid) => slotRow(sid));
   const shape = [];
   const text = [];
-  for (const p of paths) for (const spec of specsFor(p)) (p.startsWith('font.') ? text : shape).push(specRow(spec));
+  for (const p of paths) for (const spec of specsFor(p)) (p.startsWith('font.') || spec[6] === 'text' ? text : shape).push(specRow(spec));
+  if (part.id === 'menuPictures') {
+    shape.splice(3, 0, navWarningRow());
+    shape.push(menuThumbs());
+    text.push(...itemTextRows());
+  }
+  if (part.id === 'picImage') shape.unshift(backdropPictureRow());
   const [tpaths, tnote] = TEXT[part.id] || [[], ''];
   for (const p of tpaths) for (const spec of specsFor(p)) text.push(specRow(spec));
   const key = iconKeyOf(part);
@@ -869,7 +916,149 @@ export function partSections(part) {
     shape.unshift(iconRow(key));
     for (const spec of specsFor('icons.tint')) shape.push(specRow(spec));
   }
-  return { title, note, colour, shape, text, textNote: tnote };
+  return { title, note, colour, shape, text, textNote: part.id === 'menuPictures' ? 'Text drawn into the pictures does not follow the console\'s language or font setting.' : tnote };
+}
+
+// ---------------------------------------------------------------- picture menu
+
+// A 640x480 PNG from any picture the browser reads: other sizes are scaled
+// to cover the screen and cropped, with a note.
+async function screenPicture(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Pictures are limited to 20 MB.');
+  const bmp = await createImageBitmap(file);
+  const exact = bmp.width === SCREEN.w && bmp.height === SCREEN.h;
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const s = Math.max(SCREEN.w / bmp.width, SCREEN.h / bmp.height);
+  c.getContext('2d').drawImage(bmp, (SCREEN.w - bmp.width * s) / 2, (SCREEN.h - bmp.height * s) / 2, bmp.width * s, bmp.height * s);
+  const url = c.toDataURL('image/png');
+  if (!isScreenPng(url)) throw new Error('That picture is too large for a menu picture even as a PNG (4 MB at most); try a simpler one.');
+  return { url, note: exact ? '' : ` (it was ${bmp.width}×${bmp.height}, scaled and cropped to 640×480)` };
+}
+
+export async function replaceMenuPicture(item) {
+  const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+  if (!file) return;
+  try {
+    const { url, note } = await screenPicture(file);
+    const next = copy(state.theme);
+    next.menu.own[item] = url;
+    commit(next);
+    toast(`Your picture is used for ${state.theme.menu.items[item].title}${note}.`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function drawnMenuPicture(item) {
+  const next = copy(state.theme);
+  delete next.menu.own[item];
+  commit(next);
+}
+
+function navWarningRow() {
+  const row = el('div', 'ctl-warn');
+  row.setAttribute('role', 'status');
+  return track(row, () => {
+    const w = navWarning(state.theme);
+    row.textContent = w ? `⚠ ${w}` : '';
+    row.hidden = !w;
+  }, (t) => t.launcher.layout === 'pictures' && Boolean(navWarning(t)));
+}
+
+// The eight pictures as thumbnails: click one to show it, Replace… with an
+// own picture, Drawn to go back to the template's.
+function menuThumbs() {
+  const wrap = el('div', 'menu-thumbs');
+  const cells = MENU_ITEMS.map((item, i) => {
+    const cell = el('div', 'menu-thumb');
+    const c = el('canvas');
+    c.title = 'Show this picture in the preview';
+    c.addEventListener('click', () => {
+      state.focus.main = i;
+      state.lastMove = performance.now();
+      emit('focus');
+    });
+    const cap = el('span', 'menu-thumb-cap');
+    const rep = el('button', 'mini', 'Replace…');
+    const back = el('button', 'mini', 'Drawn');
+    rep.type = back.type = 'button';
+    rep.title = 'Use your own 640×480 picture for this item';
+    back.title = 'Go back to the picture drawn from the template';
+    rep.addEventListener('click', () => replaceMenuPicture(item));
+    back.addEventListener('click', () => drawnMenuPicture(item));
+    const btns = el('div', 'menu-thumb-btns');
+    btns.append(rep, back);
+    cell.append(c, cap, btns);
+    wrap.append(cell);
+    return { item, i, c, cap, back };
+  });
+  let timer = 0;
+  let sig = '';
+  return track(wrap, () => {
+    const t = state.theme;
+    for (const x of cells) {
+      x.cap.textContent = `${t.menu.items[x.item].title}${t.menu.own[x.item] ? ' · own' : ''}`;
+      x.back.disabled = !t.menu.own[x.item];
+      x.c.parentElement.classList.toggle('current', state.focus.main === x.i);
+    }
+    const now = JSON.stringify([t.menu, t.colors, t.links, t.overrides, t.font.id, t.icons, t.wallpaper.motion.kind]);
+    if (now === sig) return;
+    sig = now;
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      for (const x of cells) await drawPicture(x.c, x.i, { scale: 0.2, fill: true });
+    }, 120);
+  });
+}
+
+function itemTextRows() {
+  const rows = [];
+  for (const item of MENU_ITEMS) {
+    const head = el('div', 'ctl-sub', ITEM_TEXT[item].title);
+    rows.push(head);
+    for (const [f, label] of [['title', 'Name'], ['short', 'Tile label'], ['desc', 'Description']]) {
+      rows.push(specRow([`menu.items.${item}.${f}`, 'text', label, [TEXT_LIMITS[f]]]));
+    }
+  }
+  return rows;
+}
+
+function backdropPictureRow() {
+  const row = el('div', 'ctl');
+  row.append(el('span', 'ctl-label', 'Picture'));
+  const box = el('div', 'ctl-input');
+  const b = el('button', 'mini', 'Choose picture…');
+  const clear = el('button', 'mini', 'Clear');
+  b.type = clear.type = 'button';
+  b.addEventListener('click', async () => {
+    const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+    if (!file) return;
+    try {
+      const { url, note } = await screenPicture(file);
+      write('menu.backdrop', url);
+      toast(`Backdrop picture set${note}.`);
+    } catch (e) {
+      fail(e);
+    }
+  });
+  clear.addEventListener('click', () => write('menu.backdrop', ''));
+  box.append(b, clear);
+  row.append(box);
+  return track(row, () => {
+    clear.disabled = !state.theme.menu.backdrop;
+  });
+}
+
+// Arrow keys on the main menu move the focus the way the console does with
+// the chosen D-pad pattern.
+export function navKey(key) {
+  if (state.screen !== 'main' || state.theme.launcher.layout !== 'pictures') return false;
+  state.focus.main = navMove(state.theme.menu.nav, state.focus.main, key);
+  state.lastMove = performance.now();
+  emit('focus');
+  return true;
 }
 
 // Put a part back the way the loaded variant had it: its colours, every
@@ -1151,7 +1340,19 @@ export async function buildArchive() {
   const shot = document.createElement('canvas');
   await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
   const wp = await wallpaperCanvas(t);
+  // The eight drawn menu pictures (own ones are taken as they are).
+  let menuPictures;
+  if (t.launcher.layout === 'pictures') {
+    menuPictures = {};
+    const pc = document.createElement('canvas');
+    for (const [i, item] of MENU_ITEMS.entries()) {
+      if (t.menu.own[item]) continue;
+      await drawPicture(pc, i, { t, scale: 1, backdrop: !motionOn(t) });
+      menuPictures[item] = await canvasPng(pc);
+    }
+  }
   const entries = themeEntries(t, {
+    menuPictures,
     ...(await motionAssets(t)),
     font: font.bytes,
     fontLicense: font.license,
@@ -1736,6 +1937,10 @@ export function wireKeys({ onEscape, onIcons, onArrows }) {
       closePop();
       onEscape();
     } else if (e.key.startsWith('Arrow') && onArrows(e)) {
+      if (navKey(e.key.slice(5).toLowerCase())) {
+        e.preventDefault();
+        return;
+      }
       const grid = state.screen === 'main' && state.theme.launcher.layout === 'grid';
       const step = { ArrowUp: grid ? -4 : -1, ArrowDown: grid ? 4 : 1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
       e.preventDefault();

@@ -2,13 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { inflateRawSync } from 'node:zlib';
+import { inflateRawSync, deflateSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '../web/scheme.js';
 import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
+import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES } from '../web/scene.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -56,18 +57,53 @@ async function variants() {
   return Promise.all(names.map(async (n) => ({ file: n, theme: JSON.parse(await readFile(join(dir, n), 'utf8')) })));
 }
 
+// A plain 640x480 PNG, standing in for a menu picture the page would draw.
+function screenPng(rgb = [40, 40, 40]) {
+  const W = 640;
+  const H = 480;
+  const raw = Buffer.alloc(H * (1 + W * 3));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) raw.set(rgb, y * (1 + W * 3) + 1 + x * 3);
+  const chunk = (type, data) => {
+    const b = Buffer.alloc(12 + data.length);
+    b.writeUInt32BE(data.length, 0);
+    b.write(type, 4, 'latin1');
+    data.copy(b, 8);
+    b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
+    return b;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(W, 0);
+  ihdr.writeUInt32BE(H, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+const SCREEN_PNG = screenPng();
+const SCREEN_PNG_URL = 'data:image/png;base64,' + Buffer.from(SCREEN_PNG).toString('base64');
+
+// The command-line export with stand-in pictures for a Pictures menu.
+async function exportAny(theme, extra = {}) {
+  const t = normalize(theme);
+  const pics = t.launcher.layout === 'pictures' ? { menuPictures: Object.fromEntries(MENU_ITEMS.map((k) => [k, SCREEN_PNG])) } : {};
+  return exportTheme(theme, { ...pics, ...extra });
+}
+
 test('bundled variants each have their own main menu layout', async () => {
   // Variants are starting points with different structure; two variants with
-  // the same layout are duplicates however different their colours are.
+  // the same layout are duplicates however different their colours are. A
+  // picture menu's structure is its template.
   const vs = await variants();
-  const layouts = vs.map((v) => normalize(v.theme).launcher.layout);
+  const layouts = vs.map((v) => {
+    const t = normalize(v.theme);
+    return t.launcher.layout === 'pictures' ? `pictures:${t.menu.template}` : t.launcher.layout;
+  });
   assert.equal(new Set(layouts).size, layouts.length, `layouts: ${layouts.join(', ')}`);
   assert.equal(new Set(vs.map((v) => v.theme.name)).size, vs.length);
 });
 
 for (const { file, theme } of await variants()) {
   test(`${file}: archive has the layout Theme Picker expects`, async () => {
-    const files = unzip(await exportTheme(theme));
+    const files = unzip(await exportAny(theme));
     const names = [...files.keys()];
     // Extracted straight into theme/<name>/, so no wrapper folder and no escapes.
     for (const n of names) {
@@ -94,7 +130,7 @@ for (const { file, theme } of await variants()) {
         assert.match(svg.toString(), /^<svg [^>]*viewBox="0 0 24 24"/);
       }
     }
-    const grid = normalize(theme).launcher.layout !== 'list';
+    const grid = !['list', 'pictures'].includes(normalize(theme).launcher.layout);
     for (const name of Object.keys(ICONS.muxlaunch)) {
       assert.equal(files.has(`640x480/image/grid/muxlaunch/${name}.svg`), grid, name);
     }
@@ -103,7 +139,7 @@ for (const { file, theme } of await variants()) {
   test(`${file}: scheme files carry the editor values`, async () => {
     const t = normalize(theme);
     const L = layout(t);
-    const files = unzip(await exportTheme(theme));
+    const files = unzip(await exportAny(theme));
     const def = parseIni(files.get('640x480/scheme/default.ini').toString());
     const up = (h) => h.slice(1).toUpperCase();
     assert.equal(def.background.BACKGROUND, up(col(t, 'screen.background')));
@@ -150,8 +186,9 @@ for (const { file, theme } of await variants()) {
     assert.equal(plore.misc.CONTENT_WIDTH, String(t.boxart.listWidth - t.list.margin));
 
     const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
-    if (t.launcher.layout === 'list') {
+    if (t.launcher.layout === 'list' || t.launcher.layout === 'pictures') {
       assert.equal(launch.grid.COLUMN_COUNT, '0');
+      assert.equal(launch.grid.ROW_COUNT, '0');
     } else {
       const shape = { grid: [4, 2], row: [t.launcher.columns, 1], rail: [1, 4] }[t.launcher.layout];
       assert.equal(launch.grid.COLUMN_COUNT, String(shape[0]));
@@ -459,7 +496,8 @@ for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
 }
 
 test('every per-part colour reaches its own scheme key, and only that part', async () => {
-  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).sort());
+  // Picture menu colours go into the drawn pictures, not a scheme key (tested below).
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !id.startsWith('pic.')).sort());
   const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
@@ -758,6 +796,13 @@ test('every colour slot belongs to a part the preview draws', async () => {
   const drawn = new Set([...src.matchAll(/hit\(\s*(?:focused \? '(\w+)' : '(\w+)'|'(\w+)')/g)].flatMap((m) => m.slice(1).filter(Boolean)));
   for (const k of ["'ovLoading'", "'ovCharging'"]) assert.ok(src.includes(k));
   drawn.add('ovLoading').add('ovCharging').add('ovProgress');
+  // The picture menu's layers are drawn from scene operations, each with its part.
+  const { sceneOps, TEMPLATES } = await import('../web/scene.js');
+  for (const template of Object.keys(TEMPLATES)) {
+    const t = normalize({ launcher: { layout: 'pictures' }, menu: { template } });
+    for (const o of sceneOps(t, 0, (sl) => col(t, sl))) drawn.add(o.part);
+  }
+  drawn.add('picImage');
   const missing = [...new Set(Object.values(SLOTS).map((s) => s.part))].filter((p) => !drawn.has(p));
   assert.deepEqual(missing, []);
 });
@@ -1080,7 +1125,7 @@ test('the console draws every exported icon at the size the preview draws', asyn
   for (const [name, theme] of cases) {
     const t = normalize(theme);
     const L = layout(t);
-    const files = unzip(await exportTheme(theme));
+    const files = unzip(await exportAny(theme));
     const px = consoleGlyphPx(files);
     if (t.list.glyphs) assert.equal(px.list, L.list.glyphSize, `${name}: list and main menu icons`);
     assert.equal(px.footer, L.hint.iconPx, `${name}: footer icons`);
@@ -1175,4 +1220,164 @@ test('nothing assumes the /musth/ path or a github.io host', async () => {
       assert.doesNotMatch(src, /github\.io|['"`(]\/musth\//, `${dir}/${f}`);
     }
   }
+});
+// ---------------------------------------------------------------- picture menu
+
+// Focus moves of every D-pad pattern, from module/muxlaunch.c and
+// common/ui/navigation/grid_nav.c (2606.0) with the axes swapped for types
+// 1-5 (common/platform/input.c). Rows: from item 0..7; columns: the item the
+// focus lands on for up, down, left, right.
+const NAV_EXPECT = {
+  // type 0: up/down walk the list and wrap; left/right do nothing.
+  list: [[7, 1, 0, 0], [0, 2, 1, 1], [1, 3, 2, 2], [2, 4, 3, 3], [3, 5, 4, 4], [4, 6, 5, 5], [5, 7, 6, 6], [6, 0, 7, 7]],
+  // type 1: left/right walk the list and wrap; up/down do nothing.
+  row: [[0, 0, 7, 1], [1, 1, 0, 2], [2, 2, 1, 3], [3, 3, 2, 4], [4, 4, 3, 5], [5, 5, 4, 6], [6, 6, 5, 7], [7, 7, 6, 0]],
+  // type 2: left/right walk the list; up/down jump half the items (4).
+  grid: [[4, 4, 7, 1], [5, 5, 0, 2], [6, 6, 1, 3], [7, 7, 2, 4], [0, 0, 3, 5], [1, 1, 4, 6], [2, 2, 5, 7], [3, 3, 6, 0]],
+  // type 4: up/down jump 4; left/right wrap inside each row of 4.
+  gridWrap: [[4, 4, 3, 1], [5, 5, 0, 2], [6, 6, 1, 3], [7, 7, 2, 0], [0, 0, 7, 5], [1, 1, 4, 6], [2, 2, 5, 7], [3, 3, 6, 4]],
+  // type 5: 0-2 on top, 3-7 below; left/right wrap inside a row; up/down
+  // jump between the rows (0->3, 1->5, 2->7; 3,4->0/1, 5->1, 6,7->1/2).
+  split: [[0, 3, 2, 1], [1, 5, 0, 2], [2, 7, 1, 0], [0, 3, 7, 4], [1, 4, 3, 5], [1, 5, 4, 6], [1, 6, 5, 7], [2, 7, 6, 3]],
+};
+
+for (const [nav, rows] of Object.entries(NAV_EXPECT)) {
+  test(`D-pad "${NAV[nav].label}" (NAVIGATION_TYPE ${NAV[nav].type}) moves the focus as the frontend does`, () => {
+    rows.forEach((expect, i) => {
+      const got = ['up', 'down', 'left', 'right'].map((k) => navMove(nav, i, k));
+      assert.deepEqual(got, expect, `from item ${i}`);
+    });
+  });
+}
+
+test('a pattern that does not fit the drawing gets one warning line', () => {
+  const t = (template, nav) => normalize({ launcher: { layout: 'pictures' }, menu: { template, nav } });
+  assert.equal(navWarning(t('strip', 'row')), '');
+  assert.equal(navWarning(t('grid', 'grid')), '');
+  assert.equal(navWarning(t('grid', 'gridWrap')), '');
+  // The Night Owl mistake: a 4x2 drawing with left-right only.
+  assert.match(navWarning(t('grid', 'row')), /Up and down do nothing/);
+  assert.match(navWarning(t('strip', 'list')), /Left and right do nothing/);
+  assert.match(navWarning(t('grid', 'split')), /row of 3 and a row of 5/);
+  // Choosing the 4x2 rule for the strip template's tiles makes 4x2 fit.
+  assert.equal(navWarning(normalize({ launcher: { layout: 'pictures' }, menu: { template: 'strip', nav: 'grid', layers: { strip: { tiles: { rule: 'grid' } } } } })), '');
+});
+
+test('Pictures: muxlaunch.ini hides the list, sets the D-pad and the main-menu switches, and nothing else changes', () => {
+  for (const [nav, n] of Object.entries(NAV)) {
+    const files = schemeFiles({ launcher: { layout: 'pictures' }, menu: { nav, hints: false, title: false, footerText: false } });
+    const l = parseIni(files['640x480/scheme/muxlaunch.ini']);
+    assert.deepEqual([l.grid.COLUMN_COUNT, l.grid.ROW_COUNT], ['0', '0']);
+    for (const k of ['LIST_DEFAULT_TEXT_ALPHA', 'LIST_FOCUS_TEXT_ALPHA', 'LIST_DISABLED_TEXT_ALPHA', 'LIST_DEFAULT_GLYPH_ALPHA', 'LIST_FOCUS_GLYPH_ALPHA',
+      'LIST_DEFAULT_BACKGROUND_ALPHA', 'LIST_FOCUS_BACKGROUND_ALPHA', 'LIST_DEFAULT_INDICATOR_ALPHA', 'LIST_FOCUS_INDICATOR_ALPHA', 'LIST_DEFAULT_SHADOW_ALPHA', 'LIST_FOCUS_SHADOW_ALPHA']) {
+      assert.equal(l.list[k], '0', k);
+    }
+    assert.equal(l.misc.NAVIGATION_TYPE, String(n.type));
+    assert.equal(l.misc.CONTENT_ITEM_COUNT, '8');
+    assert.equal(l.misc.STATIC_ALIGNMENT, undefined);
+    assert.equal(l.header.HEADER_HEIGHT, '44');
+    assert.equal(l.footer.FOOTER_HEIGHT, '44');
+    assert.equal(l.header.HEADER_TEXT_ALPHA, '0');
+    assert.equal(l.footer.FOOTER_TEXT_ALPHA, '0');
+    for (const b of ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU']) assert.deepEqual([l.navigation[`NAV_${b}_GLYPH_ALPHA`], l.navigation[`NAV_${b}_TEXT_ALPHA`]], ['0', '0'], b);
+  }
+  const on = parseIni(schemeFiles({ launcher: { layout: 'pictures' }, menu: { hints: true, title: true, footerText: true } })['640x480/scheme/muxlaunch.ini']);
+  assert.deepEqual([on.header.HEADER_TEXT_ALPHA, on.footer.FOOTER_TEXT_ALPHA, on.navigation.NAV_A_GLYPH_ALPHA], ['255', '255', '255']);
+  // The switches are written into muxlaunch.ini and nowhere else.
+  const a = schemeFiles({ launcher: { layout: 'pictures' }, menu: { hints: true, title: true, footerText: true } });
+  const b = schemeFiles({ launcher: { layout: 'pictures' }, menu: { hints: false, title: false, footerText: false } });
+  for (const f of Object.keys(a)) if (!f.endsWith('muxlaunch.ini')) assert.equal(a[f], b[f], f);
+  // Globally hidden hints stay hidden on the main menu too.
+  const hidden = parseIni(schemeFiles({ launcher: { layout: 'pictures' }, footer: { hints: 'hidden' }, menu: { hints: true } })['640x480/scheme/muxlaunch.ini']);
+  assert.equal(hidden.navigation.NAV_A_GLYPH_ALPHA, '0');
+});
+
+test('Pictures: eight 640x480 PNGs in the archive, under image/static with a moving background', async () => {
+  const ihdr = (b) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+  const files = unzip(await exportAny({ launcher: { layout: 'pictures' } }));
+  for (const item of MENU_ITEMS) {
+    const png = files.get(`640x480/image/wall/muxlaunch/${item}.png`);
+    assert.ok(png, item);
+    assert.equal(png.readUInt32BE(0), 0x89504e47);
+    assert.deepEqual(ihdr(png), [640, 480]);
+  }
+  assert.ok(![...files.keys()].some((n) => n.includes('image/static/')));
+  assert.ok(![...files.keys()].some((n) => n.includes('image/grid/')));
+  // With a moving background the video wins over per-item wallpapers, so the
+  // pictures go to the static layer, full screen behind the list.
+  const moving = unzip(await exportAny({ launcher: { layout: 'pictures' }, wallpaper: { motion: { kind: 'tide' } } }, { motionVideo: new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70]) }));
+  for (const item of MENU_ITEMS) {
+    assert.deepEqual(ihdr(moving.get(`640x480/image/static/muxlaunch/${item}.png`)), [640, 480], item);
+    assert.ok(!moving.has(`640x480/image/wall/muxlaunch/${item}.png`), item);
+  }
+  assert.equal(parseIni(moving.get('640x480/scheme/muxlaunch.ini').toString()).misc.STATIC_ALIGNMENT, '3');
+  assert.ok(moving.has('640x480/image/wall/muxlaunch.mp4'));
+  // Without the drawn pictures (command line), the export says why instead
+  // of shipping a menu with an invisible list and nothing to show.
+  await assert.rejects(exportTheme({ launcher: { layout: 'pictures' } }), /drawn pictures are made by the page/);
+});
+
+test('Pictures: a named colour change reaches all eight drawn pictures', async () => {
+  const S = await import('../web/scheme.js');
+  for (const template of Object.keys(TEMPLATES)) {
+    const t = normalize({ launcher: { layout: 'pictures' }, menu: { template } });
+    const colours = (th) => MENU_ITEMS.map((_, i) => JSON.stringify(sceneOps(th, i, (sl) => col(th, sl))));
+    const before = colours(t);
+    const changed = S.setColor(t, 'accent', '#13579b');
+    const after = colours(changed);
+    MENU_ITEMS.forEach((item, i) => {
+      assert.notEqual(after[i], before[i], `${template}: ${item}`);
+      assert.ok(after[i].includes('#13579b'), `${template}: ${item}`);
+    });
+    // Each picture shows its own item: the name and the focused tile differ.
+    assert.equal(new Set(after).size, 8);
+    const ops = sceneOps(t, 3, (sl) => col(t, sl));
+    assert.ok(ops.some((o) => o.op === 'text' && o.part === 'picTitle' && o.text === 'Applications'));
+    assert.ok(ops.some((o) => o.part === 'picTileFocus' && o.name === 'apps'));
+  }
+});
+
+test('Pictures: an own picture survives save and reopen, is shipped as it is, and bad ones are dropped', async () => {
+  const S = await import('../web/scheme.js');
+  const t = normalize({ launcher: { layout: 'pictures' }, menu: { own: { history: SCREEN_PNG_URL, nope: SCREEN_PNG_URL, info: PNG_1PX }, backdrop: PNG_1PX } });
+  assert.deepEqual(Object.keys(t.menu.own), ['history']);
+  assert.equal(t.menu.backdrop, '', 'a 1x1 picture is not a 640x480 screen');
+  const reopened = normalize(JSON.parse(JSON.stringify(t)));
+  assert.equal(reopened.menu.own.history, SCREEN_PNG_URL);
+  // Shared, not copied, between undo steps, and counted as media (storage chip).
+  assert.equal(S.copy(reopened).menu.own.history, reopened.menu.own.history);
+  assert.ok(S.mediaOf(reopened).includes(SCREEN_PNG_URL));
+  // Exported as given; the drawn pictures fill the other seven.
+  const files = unzip(await exportTheme(reopened, { menuPictures: Object.fromEntries(MENU_ITEMS.filter((k) => k !== 'history').map((k) => [k, screenPng([200, 10, 10])])) }));
+  assert.ok(files.get('640x480/image/wall/muxlaunch/history.png').equals(Buffer.from(SCREEN_PNG)));
+  // The settings file in the archive stays small: pictures are in the archive already.
+  assert.deepEqual(JSON.parse(files.get('musth.json').toString()).menu.own, {});
+});
+
+test('Pictures: layer values are kept in range and per template', () => {
+  const t = normalize({ launcher: { layout: 'pictures' }, menu: { template: 'grid', layers: { grid: { panel: { radius: 999, x: 'a', w: 100 }, tiles: { rule: 'zigzag', labels: 0 } }, bogus: {} }, items: { explore: { title: 'Play\nnow', desc: 7 } } } });
+  assert.equal(t.menu.layers.grid.panel.radius, 160);
+  assert.equal(t.menu.layers.grid.panel.x, TEMPLATES.grid.layers.find((l) => l.role === 'panel').props.x);
+  assert.equal(t.menu.layers.grid.panel.w, 100);
+  assert.equal(t.menu.layers.grid.tiles.rule, 'grid');
+  assert.equal(t.menu.layers.grid.tiles.labels, false);
+  assert.equal(t.menu.layers.bogus, undefined);
+  assert.equal(t.menu.items.explore.title, 'Play now');
+  assert.equal(t.menu.items.explore.desc, 'Browse your games by system and folder');
+  assert.equal(t.menu.layers.strip.title.size, 56, 'the other template keeps its values');
+});
+
+test('header status: percentage before the battery icon on either side, as the console lays it out', async () => {
+  // Measured on the console (2606.0, Marquee with the clock on the right):
+  // "100%" at x 95-142, then the battery icon at 155-192; with the clock on
+  // the left the percentage still comes first (533-575, icon 587-624).
+  const { statusPositions } = await import('../web/render.js');
+  const left = normalize({ header: { clock: 'right' } });
+  const p = statusPositions(left, layout(left), 30);
+  assert.ok(p.textX < p.iconX, 'percentage first when the row is on the left');
+  assert.equal(p.textX, left.geo.statusPadLeft + 4);
+  const right = normalize({ header: { clock: 'left' } });
+  const q = statusPositions(right, layout(right), 30);
+  assert.ok(q.textX + 30 < q.iconX);
+  assert.equal(q.iconX, 640 - right.geo.statusPadRight - right.header.height);
 });
