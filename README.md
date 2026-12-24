@@ -147,7 +147,7 @@ handed back with Auto. Shared keys say so in both editors.
 | Clock | – | left/right; text top/bottom (shared) | left/centre/right | font size | – |
 | Battery | – | left/right; text top/bottom (shared) | opposite the clock | the icon is as tall as the header | – |
 | Footer bar | no (square) | button text top/bottom | no | height | no |
-| Button hints | – | spacing; text top/bottom | left/centre/right (first hint 12 px in, fixed) | icon size | – |
+| Button hints | – | spacing; text top/bottom | left/centre/right (12 px plus spacing from the edge) or spread | icon size | – |
 | List items | radius (shared with focused row) | left (shared with list icons), right of the text | side margin, top offset | rows per screen; 2 px gap fixed | mark width for rows without focus |
 | Focused item | shared radius | as list items | as list items | as list items | mark width |
 | List icons | – | left (shared), gap to text | – | icon size | – |
@@ -161,6 +161,33 @@ handed back with Auto. Shared keys say so in both editors.
 A border in 2606.0 narrows the inside of a box on all four sides, whichever
 sides it is drawn on, so a list mark moves the text right by its width;
 the preview does the same.
+
+## Text placement
+
+Every quick editor ends with a Text section: where that part's text sits,
+with the keys 2606.0 has for it, and a line saying what it does not allow.
+The same rows are under Text placement in the side panel (overlay text is in
+each overlay's block).
+
+| Part | Alignment | Padding / offset | Not possible in 2606.0 |
+| --- | --- | --- | --- |
+| Screen title | left/centre/right (HEADER_TEXT_ALIGN) | left/right; top/bottom shared with the clock (FONT_HEADER_PAD_*) | vertical alignment |
+| Clock | left/centre/right/off (DATETIME_ALIGN) | left/right; top/bottom shared with the title | vertical alignment |
+| Button hints | left/centre/right, or spread around/between/evenly (ALIGNMENT) | spacing; text top/bottom (FONT_FOOTER_PAD_*) | spreading keeps icon and text together: each is spread on its own |
+| List items and focused item (shared) | content lists only: rows shrink to their names and line up left/centre/right of the screen (CONTENT_ALIGNMENT, CONTENT_SIZE_TO_CONTENT) | text top (FONT_LIST_PAD_TOP, cuts as much off the bottom), right, icon left padding and gap | text alignment in the main menu and settings; FONT_LIST_PAD_LEFT is replaced by the icon paddings and FONT_LIST_PAD_BOTTOM only trims option values |
+| Counter | the badge left/centre/right | from side, from top, padding around | the text is always centred in its badge |
+| Menu cell labels | – | from bottom, sides | always centred at the bottom of the cell |
+| Name label | left/centre/right, or auto (CURRENT_ITEM_LABEL_TEXT_ALIGNMENT) | left, right, top, bottom; move across/down | vertical alignment (centred, top/bottom padding shifts it) |
+| Message box | – | top/bottom (FONT_MESSAGE_PAD_*) | always left-aligned, 4 px from the sides |
+| Help window, confirm dialog, progress window | – | – | centred titles and options, fixed padding |
+| Keyboard | – | – | typed text starts 6 px in from the field's top-left; key labels centred |
+| Loading screen | – | band offset (VERBOSE_BOOT_Y_POS) | text is centred across at the top of its band |
+| Charging screen | – | band offset (CHARGER_Y_POS) | lines centred |
+| Volume and brightness bar | no text | | |
+
+Every key also exists per screen in the format (`scheme/<module>.ini`); the
+builder writes one value for all screens, except the content list
+alignment, which only the content list screens get.
 
 ## Overlays
 

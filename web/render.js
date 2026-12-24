@@ -235,7 +235,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   const w = Math.ceil(ctx.measureText(shown).width) + 4;
   // Measured against console captures: the console puts text 1 px higher.
   const y0 = top + Math.floor((h - box.height) / 2) - 1;
-  const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2;
+  const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2 + 2; // text starts 2 px into the strip
   if (!textCanvas) textCanvas = document.createElement('canvas');
   const tc = textCanvas;
   tc.width = w * SS;
@@ -333,8 +333,10 @@ function drawHeader(ctx, t, L, env, screen) {
     hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
   if (env.showTitle) {
-    const tx = W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
-    label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), 'center');
+    // A full-width label: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT.
+    const a = t.geo.titleAlign;
+    const tx = a === 'left' ? t.geo.titlePadLeft : a === 'right' ? W - t.geo.titlePadRight : W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
+    label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
   }
   if (t.header.battery) {
     // Status glyphs are drawn at the header height; the percentage sits left
@@ -381,11 +383,33 @@ function drawFooter(ctx, t, L, env, screen, focus) {
 // create_footer_text). The bar adds a fixed 12 px at the aligned edge, so
 // SPACING also moves the first hint from the left edge (the last from the
 // right edge); there is no separate key for that edge.
+//
+// ALIGNMENT 3-5 (space around, between, evenly) spread the bar's children,
+// and every glyph and every text is a child of its own, so an icon drifts
+// away from its text as well as from the next hint. No 12 px edge then.
 export function hintPositions(t, px, widths) {
   const W = SCREEN.w;
   const sp = t.geo.hintSpacing;
+  const mode = t.footer.hints;
+  if (mode === 'around' || mode === 'between' || mode === 'evenly') {
+    const kids = widths.flatMap((w) => [sp + px + 6, w + sp]);
+    const n = kids.length;
+    const free = Math.max(0, W - kids.reduce((a, b) => a + b, 0));
+    const gap = mode === 'between' ? (n > 1 ? free / (n - 1) : 0) : mode === 'around' ? free / n : free / (n + 1);
+    let x = mode === 'between' ? (n > 1 ? 0 : free / 2) : mode === 'around' ? gap / 2 : gap;
+    const at = kids.map((k) => {
+      const here = Math.floor(x);
+      x += k + gap;
+      return here;
+    });
+    return widths.map((w, index) => {
+      const glyphX = at[index * 2] + sp;
+      const textX = at[index * 2 + 1];
+      return { index, glyphX, textX, end: textX + w };
+    });
+  }
   const total = widths.reduce((n, w) => n + sp + px + 6 + w + sp, 0);
-  let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
+  let x = mode === 'left' ? 12 : mode === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
   return widths.map((w, index) => {
     const glyphX = x + sp;
     const textX = glyphX + px + 6;
@@ -405,10 +429,11 @@ function listScroll(L, n, focus) {
   return Math.round(Math.max(0, Math.min(total - view, want)));
 }
 
-function drawList(ctx, t, L, env, items, group, width, focus) {
-  const c = t.colors;
+function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   const { itemH } = L.content;
-  const x = L.list.x;
+  // Content lists may shrink each row to its name and line rows up centre or
+  // right of the whole screen (CONTENT_SIZE_TO_CONTENT, CONTENT_ALIGNMENT).
+  const fit = group === 'muxplore' && L.list.align !== 'left';
   const r = L.list.radius;
   const pitch = itemH + L.content.rowGap;
   const view = L.content.panel * L.content.count;
@@ -427,6 +452,12 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
     const focused = index === focus;
     const w = focused ? L.list.markFocus : L.list.markItem;
     const dx = w;
+    let x = L.list.x;
+    let width = listWidth;
+    if (fit) {
+      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
+      x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+    }
     fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
     if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
     hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
@@ -443,11 +474,25 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
       hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
     }
     const tx = x + dx + L.list.textX;
-    const avail = width - L.list.textX - L.list.textPadRight;
+    const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
     const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
     const tw = textWidth(ctx, env, text, t.font.list);
-    if (tw > avail && t.list.longNames === 'wrap') {
-      wrapLabel(ctx, env, text, t.font.list, tx, y + dy, itemH, colour, avail);
+    // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
+    // text moves down by the padding and loses as much at the bottom; a
+    // wrapping label grows instead and, centred in the row, moves by half.
+    const pad = L.list.textPadTop;
+    const wrapMode = t.list.longNames === 'wrap';
+    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
+    const lineH = lineBox(env.metrics, t.font.list).height;
+    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
+    ctx.save();
+    if (pad > 0 && !wrapMode) {
+      ctx.beginPath();
+      ctx.rect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
+      ctx.clip();
+    }
+    if (tw > avail && wrapMode) {
+      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail);
     } else if (tw > avail && focused && env.now !== undefined) {
       // The console's default name scrolling: bounce at 60 px/s with a 2 s
       // pause at each end (Interface Options can change or stop it).
@@ -457,15 +502,14 @@ function drawList(ctx, t, L, env, items, group, width, focus) {
       const cycle = 2 * (2000 + move);
       const ph = env.now % cycle;
       const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
-      ctx.save();
       ctx.beginPath();
       ctx.rect(tx, y, avail, itemH);
       ctx.clip();
-      label(ctx, env, text, t.font.list, tx - off, y + dy, itemH, colour, 'left');
-      ctx.restore();
+      label(ctx, env, text, t.font.list, tx - off, ty, itemH, colour, 'left');
     } else {
-      label(ctx, env, text, t.font.list, tx, y + dy, itemH, colour, 'left', avail);
+      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail);
     }
+    ctx.restore();
   });
   ctx.restore();
 }
@@ -607,6 +651,7 @@ function drawGrid(ctx, t, L, env, focus) {
     const cy = ly + lab.border + lab.padTop - 2;
     const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
     if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
+    else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
     else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
   }
 }
@@ -861,43 +906,68 @@ function drawProgress(ctx, t, L, env) {
   hit('ovProgress', x, y, w, h);
 }
 
-// On-screen keyboard: common/ui/osk.c (5/6 of the width, 5/9 of the height).
+// On-screen keyboard as the content search opens it (module/ui/ui_muxsearch.c,
+// common/ui/osk.c): a black veil at 128 over the screen, then a column of
+// the input field, the keys (5/6 by 5/9 of the screen) and a row of hints,
+// 5 px apart and centred. Compared with a console capture.
+const OSK_ROWS = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"], ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'], ['abc', ' ', 'OK']];
+const OSK_UNITS = [null, null, null, null, [2, 7, 2]];
 function drawKeyboard(ctx, t, L, env) {
   const o = L.overlay;
+  dim(ctx, 128);
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
   const w = Math.floor((SCREEN.w * 5) / 6);
   const h = Math.floor((SCREEN.h * 5) / 9);
   const x = Math.floor((SCREEN.w - w) / 2);
-  const y = Math.floor((SCREEN.h - h) / 2) + 20;
-  const size = t.font.list;
-  const box = lineBox(env.metrics, size);
-  const eh = box.height + 12 + 4;
-  const ey = y - eh - 10;
+  const eh = box.height + 12 + 4; // line height + 12 + the 2 px border twice
+  const px = L.hint.iconPx;
+  const hh = Math.max(px, box.height + 2);
+  const ey = 5 + Math.floor((SCREEN.h - 10 - (eh + 5 + h + 5 + hh)) / 2);
+  const y = ey + eh + 5;
+  // The field: typed text starts 6 px inside the border, top-left (fixed).
   fillBox(ctx, x, ey, w, eh, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
   frame(ctx, x, ey, w, eh, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
-  label(ctx, env, 'Search…', size, x + 8, ey, eh, col(t, 'osk.text'), 'left');
+  label(ctx, env, env.oskText ?? 'aster', size, x + 2 + 6, ey + 2 + 6, box.height, col(t, 'osk.text'), 'left');
   fillBox(ctx, x, y, w, h, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
   frame(ctx, x, y, w, h, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
-  const rows = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm,./', ['abc', ' ', 'OK']];
+  // lv_btnmatrix: padding 10 left/top, 5 right/bottom, 10 px gaps; widths in
+  // units (the bottom row is 2:7:2).
   const gap = 10;
-  const ix = x + 2 + 10;
-  const iy = y + 2 + 10;
-  const iw = w - 4 - 15;
-  const ih = h - 4 - 15;
-  const rh = Math.floor((ih - gap * (rows.length - 1)) / rows.length);
-  rows.forEach((row, r) => {
-    const keys = typeof row === 'string' ? row.split('') : row;
-    const kw = (iw - gap * (keys.length - 1)) / keys.length;
+  const cw = w - 15 - 4;
+  const ch = h - 15 - 4;
+  const rowsNoGap = ch - gap * (OSK_ROWS.length - 1);
+  OSK_ROWS.forEach((keys, r) => {
+    const ky = y + 10 + Math.floor((rowsNoGap * r) / OSK_ROWS.length) + r * gap;
+    const kh = y + 10 + Math.floor((rowsNoGap * (r + 1)) / OSK_ROWS.length) + r * gap - ky;
+    const units = OSK_UNITS[r] || keys.map(() => 1);
+    const total = units.reduce((a, b) => a + b, 0);
+    const colsNoGap = cw - gap * (keys.length - 1);
+    let before = 0;
     keys.forEach((k, i) => {
-      const kx = Math.round(ix + i * (kw + gap));
-      const ky = iy + r * (rh + gap);
-      const focused = r === 1 && i === 0;
-      fillBox(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, focused ? col(t, 'osk.keyFocus') : col(t, 'osk.key'), focused ? col(t, 'osk.keyFocusAlpha') : col(t, 'osk.keyAlpha'));
-      if (focused) frame(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, 3, col(t, 'osk.keyBorderFocus'), col(t, 'osk.keyBorderFocusAlpha'));
-      else frame(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, 1, col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'));
-      label(ctx, env, k === ' ' ? '' : k, Math.min(size, rh - 4), kx + kw / 2, ky, rh, focused ? col(t, 'osk.textFocus') : col(t, 'osk.text'), 'center');
+      const kx = x + 10 + Math.floor((colsNoGap * before) / total) + i * gap;
+      before += units[i];
+      const kw = x + 10 + Math.floor((colsNoGap * before) / total) + i * gap - kx;
+      const focused = r === 0 && i === 0;
+      fillBox(ctx, kx, ky, kw, kh, o.oskKeyRadius, focused ? col(t, 'osk.keyFocus') : col(t, 'osk.key'), focused ? col(t, 'osk.keyFocusAlpha') : col(t, 'osk.keyAlpha'));
+      if (focused) frame(ctx, kx, ky, kw, kh, o.oskKeyRadius, 3, col(t, 'osk.keyBorderFocus'), col(t, 'osk.keyBorderFocusAlpha'));
+      else frame(ctx, kx, ky, kw, kh, o.oskKeyRadius, 1, col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'));
+      if (k !== ' ') label(ctx, env, k, Math.min(size, kh - 4), kx + kw / 2, ky, kh, focused ? col(t, 'osk.textFocus') : col(t, 'osk.text'), 'center');
     });
   });
-  hit('ovKeyboard', x, ey, w, y + h - ey);
+  // The keyboard's own hints: footer icons, 7 px to the text, 23 px between
+  // pairs, in the key text colour.
+  const hints = [['a', 'Type'], ['b', 'Backspace'], ['x', 'Cancel'], ['y', 'Space']].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  const rowW = hints.reduce((n, p) => n + px + 7 + p.w, 0) + 23 * (hints.length - 1);
+  let hx = Math.floor((SCREEN.w - rowW) / 2);
+  const hy = y + h + 5;
+  for (const p of hints) {
+    const gc = col(t, `hint.${p.g}.glyph`);
+    drawGlyph(ctx, t, 'footer', p.g, hx, hy + Math.floor((hh - px) / 2), px, gc, px, gc);
+    label(ctx, env, p.text, size, hx + px + 7, hy, hh, col(t, 'osk.text'), 'left');
+    hx += px + 7 + p.w + 23;
+  }
+  hit('ovKeyboard', x, ey, w, hy + hh - ey);
 }
 
 // Full-screen windows: muxmessage (content loading and other waits) and
@@ -916,7 +986,9 @@ function drawFullScreen(ctx, t, L, env, kind) {
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
   if (kind === 'loading') {
-    label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, bh, col(t, 'load.text'), 'center', SCREEN.w - 25);
+    // The label is as tall as the band and LVGL draws text from the top of a
+    // label, so the text sits at the top of the band, centred across.
+    label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, box.height, col(t, 'load.text'), 'center', SCREEN.w - 25);
   } else {
     label(ctx, env, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - box.height, box.height, col(t, 'charge.text'), 'center');
     label(ctx, env, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, box.height, col(t, 'charge.text'), 'center');
@@ -950,8 +1022,10 @@ export function drawScreen(ctx, theme, screen, env) {
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
   } else {
-    drawBoxArt(ctx, t, L);
+    // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
+    // 0-2), so names that reach under it are hidden by the picture.
     drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
+    drawBoxArt(ctx, t, L);
     if (env.counterVisible !== false) drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
   }
   drawHeader(ctx, t, L, env, screen);

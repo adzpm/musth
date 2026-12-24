@@ -92,7 +92,7 @@ const GROUPS = [
     ['header.battery', 'check', 'Battery'],
     ['footer.height', 'range', 'Footer height', [24, 72, 1]],
     ['footer.barAlpha', 'range', 'Footer bar', [0, 255, 5]],
-    ['footer.hints', 'seg', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['hidden', 'Off']]],
+    ['footer.hints', 'select', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['around', 'Spread, space around'], ['between', 'Spread, space between'], ['evenly', 'Spread, even space'], ['hidden', 'Off']]],
   ]],
   ['Icons', [
     ['icons.stroke', 'range', 'Line width', [1, 3, 0.05]],
@@ -216,7 +216,7 @@ function makeRow(spec, prefix = 'c-') {
     }
     box.append(seg);
     sync = () => {
-      for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read()) === b.dataset.value));
+      for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read() ?? '') === b.dataset.value));
     };
   } else if (kind === 'select') {
     const s = document.createElement('select');
@@ -326,6 +326,7 @@ function buildControls() {
     }
     root.append(g);
   }
+  buildTextGroup(root);
   buildOverlayGroup(root);
 }
 
@@ -372,8 +373,33 @@ function buildOverlayGroup(root) {
     p.className = 'hint';
     p.textContent = note;
     d.append(p);
+    bindings.push(...textRows(part, d, 'p-'));
     g.append(d);
   }
+  root.append(g);
+}
+
+// Side panel: where the text of every part sits, the same rows as the
+// "Text" section of each quick editor.
+function buildTextGroup(root) {
+  const g = document.createElement('section');
+  g.className = 'group';
+  const h = document.createElement('h2');
+  h.textContent = 'Text placement';
+  g.append(h);
+  for (const part of ['header', 'clock', 'hint', 'item', 'counter', 'cell', 'nameLabel']) {
+    const d = document.createElement('details');
+    d.className = 'ov-block';
+    const sum = document.createElement('summary');
+    sum.textContent = part === 'item' ? 'List items and focused item' : part === 'header' ? 'Screen title' : EDITORS[part][0];
+    d.append(sum);
+    bindings.push(...textRows(part, d, 't-'));
+    g.append(d);
+  }
+  const p = document.createElement('p');
+  p.className = 'hint';
+  p.textContent = 'Overlay text is under Overlays below.';
+  g.append(p);
   root.append(g);
 }
 
@@ -393,31 +419,31 @@ function syncControls() {
 const EDITORS = {
   background: ['Background', ['colors.background', 'wallpaper.mode', 'wallpaper.color2', 'wallpaper.direction', 'wallpaper.image', 'wallpaper.darken', 'wallpaper.motion.kind', 'wallpaper.motion.video', 'wallpaper.motion.seconds', 'wallpaper.motion.scope'],
     'A background has no size, radius or padding of its own.'],
-  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height', 'geo.titlePadLeft', 'geo.titlePadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+  header: ['Header bar', ['colors.header', 'header.barAlpha', 'header.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
-  clock: ['Clock', ['header.clock', 'font.header', 'font.id', 'geo.clockPadLeft', 'geo.clockPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom']],
+  clock: ['Clock', ['font.header', 'font.id']],
   battery: ['Battery', ['header.battery', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
     'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header.'],
   footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
-  hint: ['Button hints', ['footer.hints', 'font.footer', 'geo.hintSpacing', 'geo.hintIconSize', 'geo.footerTextPadTop', 'geo.footerTextPadBottom'],
-    'The first hint starts 12 px plus Spacing from the edge (12 px is fixed in 2606.0); the same hints appear in the help window and dialogs.'],
-  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'geo.listTop', 'geo.listTextPadRight', 'geo.itemMarkWidth', 'font.id'],
+  hint: ['Button hints', ['font.footer', 'geo.hintIconSize'],
+    'The same hints appear in the help window and dialogs.'],
+  item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.margin', 'geo.listTop', 'geo.itemMarkWidth', 'font.id'],
     'Corner radius is one key for focused and other rows (LIST_DEFAULT_RADIUS). Row height comes from items per screen; rows are 2 px apart, fixed.'],
   focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames'],
     'Corner radius is shared with the other rows (LIST_DEFAULT_RADIUS). The mark width moves the text right by the same amount.'],
   icon: ['List icons', ['list.glyphs', 'icons.stroke', 'geo.listIconSize', 'list.padLeft', 'geo.glyphGap'],
     'Left padding also sets where text starts when icons are off (LIST_DEFAULT_GLYPH_PAD_LEFT).'],
-  counter: ['Counter', ['font.list', 'list.counterHide', 'geo.counterRadius', 'geo.counterPad', 'geo.counterBorder', 'geo.counterAlign', 'geo.counterSide', 'geo.counterTop'],
+  counter: ['Counter', ['font.list', 'list.counterHide', 'geo.counterRadius', 'geo.counterBorder'],
     'The badge uses the list font and is as big as its text plus padding and border.'],
   boxart: ['Box art area', ['boxart.listWidth', 'geo.boxartRadius'], 'The picture itself, its size and where it sits are console settings; the theme sets where the list ends and the corner radius.'],
-  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'geo.cellSize', 'geo.cellGap', 'geo.gridOffsetX', 'geo.gridOffsetY', 'geo.cellBorder', 'geo.cellTextPadBottom', 'geo.cellTextPadSide', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel'],
+  cell: ['Menu cells', ['launcher.cellAlpha', 'launcher.cellRadius', 'geo.cellSize', 'geo.cellGap', 'geo.gridOffsetX', 'geo.gridOffsetY', 'geo.cellBorder', 'launcher.layout', 'launcher.columns', 'launcher.labels', 'font.panel'],
     'Radius, size and frame width are shared by focused and other cells (CELL_RADIUS, CELL_WIDTH/HEIGHT, CELL_BORDER_WIDTH).'],
   cellFocus: ['Focused cell', ['launcher.cellRadius', 'geo.cellSize', 'geo.cellBorder'],
     'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
   cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke', 'geo.cellIconTop']],
-  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelOffsetX', 'geo.labelOffsetY', 'geo.labelRadius', 'geo.labelBorder', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom']],
-  ovMessage: ['Message box', ['geo.msgRadius', 'geo.msgPadTop', 'geo.msgPadBottom', 'font.list'],
+  nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelRadius', 'geo.labelBorder']],
+  ovMessage: ['Message box', ['geo.msgRadius', 'font.list'],
     'Notices and toasts, and the "saved" kind of message. The border takes the success, warning or error colour for notices of that level. Width (screen minus 25 px), place (5 px above the footer) and border width (2 px) are fixed in 2606.0; it uses the list font.'],
   ovHelp: ['Help window', ['geo.helpRadius', 'font.list'],
     'Opened with MENU. Size (90% of the screen), the dark veil behind it, inner padding and border widths are fixed in 2606.0. Its colours and radius also paint the progress window.'],
@@ -430,11 +456,66 @@ const EDITORS = {
     ['help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', 'help.title', 'help.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'dlg.dim']],
   ovKeyboard: ['Keyboard', ['geo.oskRadius', 'geo.oskKeyRadius'],
     'Its size (5/6 by 5/9 of the screen), key gaps and border widths (2 px, keys 1 px, focused key 3 px) are fixed in 2606.0. Key shadows exist but are not offered.'],
-  ovLoading: ['Loading screen', ['geo.loadY'],
+  ovLoading: ['Loading screen', [],
     'Shown by muxmessage while content starts and for other waits. It fills the screen; the text band is a third of the screen tall and this value moves it from the centre.'],
-  ovCharging: ['Charging screen', ['geo.chargeY'],
+  ovCharging: ['Charging screen', [],
     'Shown when the console charges while switched off; the band is a quarter of the screen tall and this value moves it from the centre.'],
 };
+
+// Where each part's text sits: the controls 2606.0 offers for it (an
+// alignment switch where a key exists, paddings and offsets where keys
+// exist) and a short line on what the format does not allow. Shown as a
+// "Text" section in the quick editor and in the side panel's Text group.
+const LIST_TEXT = ['geo.listAlign', 'geo.listTextPadTop', 'geo.listTextPadRight', 'list.padLeft', 'geo.glyphGap'];
+const LIST_NOTE = 'Shared by focused and other rows. Main menu and settings names always start at the left. Content list rows can shrink to their names and line up centre or right of the whole screen, under the box art (CONTENT_ALIGNMENT). Padding top moves names down and cuts as much off their bottom. FONT_LIST_PAD_LEFT (replaced by the icon paddings) and FONT_LIST_PAD_BOTTOM (only trims option values) are not offered.';
+const TEXT = {
+  header: [['geo.titleAlign', 'geo.titlePadLeft', 'geo.titlePadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The title: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT. Top and bottom padding (FONT_HEADER_PAD_*) is shared with the clock. There is no vertical alignment key.'],
+  clock: [['header.clock', 'geo.clockPadLeft', 'geo.clockPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'DATETIME_ALIGN inside [date] PADDING_LEFT/RIGHT. Top and bottom padding is shared with the title. There is no vertical alignment key.'],
+  hint: [['footer.hints', 'geo.hintSpacing', 'geo.footerTextPadTop', 'geo.footerTextPadBottom'],
+    'ALIGNMENT places the row. The spread choices spread every icon and every text on their own, so icons drift away from their text. Top and bottom padding (FONT_FOOTER_PAD_*) moves the text only.'],
+  item: [LIST_TEXT, LIST_NOTE],
+  focusItem: [LIST_TEXT, LIST_NOTE],
+  counter: [['geo.counterAlign', 'geo.counterSide', 'geo.counterTop', 'geo.counterPad'],
+    'The badge is as big as its text, so the text is always centred in it; these move the badge.'],
+  cell: [['geo.cellTextPadBottom', 'geo.cellTextPadSide'],
+    'Labels under icons are always centred at the bottom of the cell (fixed in 2606.0); these keep them off the bottom and sides. Shown when labels are under the icons.'],
+  nameLabel: [['geo.labelTextAlign', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom', 'geo.labelOffsetX', 'geo.labelOffsetY'],
+    'Across: CURRENT_ITEM_LABEL_TEXT_ALIGNMENT (Auto is what the layout uses). Up and down the text is always centred in the bar; top and bottom padding shift it.'],
+  ovMessage: [['geo.msgPadTop', 'geo.msgPadBottom'],
+    'The text is always left-aligned, 4 px from the sides (fixed); only the space above and below it changes.'],
+  ovHelp: [[], 'No key moves its text: the title is centred and the text left-aligned, with fixed padding.'],
+  ovDialog: [[], 'No key moves its text: title, message and options are centred, with fixed padding.'],
+  ovBar: [[], 'The bar has no text.'],
+  ovProgress: [[], 'No key moves its text: every line is centred.'],
+  ovKeyboard: [[], 'No key moves its text: typed text starts 6 px in from the field\'s top-left corner and key labels are centred, both fixed in 2606.0.'],
+  ovLoading: [['geo.loadY'], 'The text is centred across and starts at the top of its band, a third of the screen tall; only the band moves (VERBOSE_BOOT_Y_POS).'],
+  ovCharging: [['geo.chargeY'], 'The lines are centred; only their band moves (CHARGER_Y_POS).'],
+};
+
+// The "Text" rows of a part, appended to `root`; returns the bindings.
+function textRows(part, root, prefix) {
+  const out = [];
+  if (!TEXT[part]) return out;
+  const [paths, note] = TEXT[part];
+  const h = document.createElement('h3');
+  h.className = 'text-head';
+  h.textContent = 'Text';
+  root.append(h);
+  for (const path of paths) {
+    for (const spec of specsFor(path)) {
+      const b = makeRow(spec, prefix);
+      root.append(b.row);
+      out.push(b);
+    }
+  }
+  const p = document.createElement('p');
+  p.className = 'hint';
+  p.textContent = note;
+  root.append(p);
+  return out;
+}
 
 function specsFor(path) {
   const out = [];
@@ -456,7 +537,8 @@ const GEO_SPECS = [
   ['geo.counterAlign', 'seg', 'Position', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
   ['geo.counterSide', 'range', 'From the side', [0, 200, 1], (t) => t.geo.counterAlign !== 'center'],
   ['geo.counterTop', 'auto', 'From the top', [0, 440, 1, (t, L) => L.counter.top]],
-  ['geo.titlePadLeft', 'range', 'Title padding left', [0, 300, 1], null, 'The title shows only when the console\'s Interface Options ask for it.'],
+  ['geo.titleAlign', 'seg', 'Title alignment', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], null, 'The title shows only when the console\'s Interface Options ask for it.'],
+  ['geo.titlePadLeft', 'range', 'Title padding left', [0, 300, 1]],
   ['geo.titlePadRight', 'range', 'Title padding right', [0, 300, 1]],
   ['geo.headerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'Shared by the clock, title and battery text. ' + DOUBLED],
   ['geo.headerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
@@ -470,6 +552,8 @@ const GEO_SPECS = [
     'Navigation SPACING goes before each button icon and after each text, so it also moves the first hint from the edge: 2606.0 has no separate edge key (the bar adds a fixed 12 px). Icon to text is a fixed 6 px.'],
   ['geo.hintIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
   ['geo.listTop', 'range', 'Top offset', [-40, 120, 1], null, 'Moves the whole list down from under the header (CONTENT_PADDING_TOP).'],
+  ['geo.listAlign', 'seg', 'Content list rows', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
+  ['geo.listTextPadTop', 'range', 'Text padding top', [0, 20, 1]],
   ['geo.listTextPadRight', 'range', 'Text padding right', [0, 120, 1], null, 'Where long names stop or start scrolling.'],
   ['geo.itemMarkWidth', 'auto', 'Mark width', [0, 10, 1, (t, L) => L.list.markItem], null, 'For rows without focus; it also moves their text right by the same amount.'],
   ['geo.listIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
@@ -490,6 +574,7 @@ const GEO_SPECS = [
   ['geo.labelOffsetY', 'range', 'Move down', [-240, 240, 1]],
   ['geo.labelRadius', 'auto', 'Corner radius', [0, 100, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.radius : 0)]],
   ['geo.labelBorder', 'range', 'Border width', [0, 8, 1]],
+  ['geo.labelTextAlign', 'seg', 'Text alignment', [['', 'Auto'], ['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
   ['geo.labelPadLeft', 'auto', 'Padding left', [0, 200, 1, (t, L) => (L.grid && L.grid.label ? L.grid.label.padLeft : 0)]],
   ['geo.labelPadRight', 'range', 'Padding right', [0, 200, 1]],
   ['geo.labelPadTop', 'range', 'Padding top', [0, 60, 1]],
@@ -581,6 +666,7 @@ function openQuick(region, ev) {
     body.append(extra.row);
     quickBindings.push(extra);
   }
+  quickBindings.push(...textRows(region.id, body, 'q-'));
   if (note) {
     const p = document.createElement('p');
     p.className = 'hint';

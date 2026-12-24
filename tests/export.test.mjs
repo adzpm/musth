@@ -630,3 +630,51 @@ test('footer hints: spacing sits around each hint, icon to text is a fixed 6 px'
   const r = hintPositions(normalize({ footer: { hints: 'right' }, geo: { hintSpacing: 20 } }), 30, [50, 40]);
   assert.equal(r[1].end, 640 - 12 - 20);
 });
+
+test('text placement: alignment and padding keys reach the scheme', () => {
+  const ini = (g, extra = {}) => parseIni(schemeFiles({ geo: g, ...extra })['640x480/scheme/default.ini']);
+  for (const [a, v] of [['left', '1'], ['center', '2'], ['right', '3']]) assert.equal(ini({ titleAlign: a }).header.HEADER_TEXT_ALIGN, v, a);
+  assert.equal(ini({}).header.HEADER_TEXT_ALIGN, '2'); // centred unless changed
+  assert.equal(ini({ listTextPadTop: 5 }).font.FONT_LIST_PAD_TOP, '5');
+  assert.equal(ini({ listTextPadTop: 5 }).font.FONT_LIST_PAD_BOTTOM, '0');
+  for (const [h, v] of [['left', '0'], ['center', '1'], ['right', '2'], ['around', '3'], ['between', '4'], ['evenly', '5']]) {
+    assert.equal(ini({}, { footer: { hints: h } }).navigation.ALIGNMENT, v, h);
+  }
+  // Out-of-range choices fall back to the default.
+  const n = normalize({ geo: { titleAlign: 'middle', listAlign: 7, labelTextAlign: 'up' } });
+  assert.deepEqual([n.geo.titleAlign, n.geo.listAlign, n.geo.labelTextAlign], ['center', 'left', null]);
+});
+
+test('content list alignment is written only for the content list screens', () => {
+  const files = schemeFiles({ geo: { listAlign: 'center' } });
+  const d = parseIni(files['640x480/scheme/default.ini']);
+  assert.equal(d.misc.CONTENT_ALIGNMENT, '0');
+  assert.equal(d.misc.CONTENT_SIZE_TO_CONTENT, '0');
+  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) {
+    const e = parseIni(files[`640x480/scheme/${m}.ini`]);
+    assert.equal(e.misc.CONTENT_SIZE_TO_CONTENT, '1', m);
+    assert.equal(e.misc.CONTENT_ALIGNMENT, '1', m);
+  }
+  assert.equal(parseIni(schemeFiles({ geo: { listAlign: 'right' } })['640x480/scheme/muxplore.ini']).misc.CONTENT_ALIGNMENT, '2');
+  const left = parseIni(schemeFiles({})['640x480/scheme/muxplore.ini']);
+  assert.equal(left.misc.CONTENT_ALIGNMENT, undefined);
+  assert.equal(left.misc.CONTENT_SIZE_TO_CONTENT, undefined);
+});
+
+test('name label text alignment: auto follows the layout, a choice overrides it', () => {
+  const label = (lay, a) => parseIni(schemeFiles({ launcher: { layout: lay, labels: 'current' }, geo: { labelTextAlign: a } })['640x480/scheme/muxlaunch.ini']).grid.CURRENT_ITEM_LABEL_TEXT_ALIGNMENT;
+  assert.equal(label('grid', null), '2');
+  assert.equal(label('rail', null), '1');
+  assert.equal(label('grid', 'right'), '3');
+  assert.equal(label('rail', 'center'), '2');
+});
+
+test('footer hints spread evenly: every icon and every text is its own flex child', () => {
+  const t = normalize({ footer: { hints: 'evenly' }, geo: { hintSpacing: 0 } });
+  const [a, b] = hintPositions(t, 30, [50, 40]);
+  // Children: 36, 50, 36, 40 = 162 px; 478 px shared by five gaps.
+  const gap = (640 - 162) / 5;
+  assert.equal(a.glyphX, Math.floor(gap));
+  assert.equal(a.textX, Math.floor(gap + 36 + gap));
+  assert.equal(b.textX, Math.floor(4 * gap + 36 + 50 + 36));
+});

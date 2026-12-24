@@ -45,13 +45,13 @@ export const DEFAULT_THEME = {
   // builder" (the layout it would use anyway).
   geo: {
     counterRadius: null, counterPad: 4, counterAlign: 'right', counterSide: 16, counterTop: null, counterBorder: 0,
-    clockPadLeft: 12, clockPadRight: 12, statusPadLeft: 12, statusPadRight: 12, titlePadLeft: 12, titlePadRight: 12, headerTextPadTop: 0, headerTextPadBottom: 0,
+    clockPadLeft: 12, clockPadRight: 12, statusPadLeft: 12, statusPadRight: 12, titleAlign: 'center', titlePadLeft: 12, titlePadRight: 12, headerTextPadTop: 0, headerTextPadBottom: 0,
     hintSpacing: 6, hintIconSize: 0, footerTextPadTop: 0, footerTextPadBottom: 0,
-    listTop: 0, listTextPadRight: 8, glyphGap: 10, listIconSize: 0, itemMarkWidth: null,
+    listTop: 0, listTextPadTop: 0, listTextPadRight: 8, listAlign: 'left', glyphGap: 10, listIconSize: 0, itemMarkWidth: null,
     boxartRadius: null,
     cellSize: null, cellGap: null, cellBorder: null, gridOffsetX: 0, gridOffsetY: 0, cellIconTop: null, cellTextPadBottom: 8, cellTextPadSide: 4,
     labelWidth: null, labelHeight: null, labelOffsetX: 0, labelOffsetY: 0, labelRadius: null, labelBorder: 0,
-    labelPadLeft: null, labelPadRight: 0, labelPadTop: 0, labelPadBottom: 0,
+    labelPadLeft: null, labelPadRight: 0, labelPadTop: 0, labelPadBottom: 0, labelTextAlign: null,
     msgRadius: null, msgPadTop: 8, msgPadBottom: 8, helpRadius: null, dlgRadius: null, dlgSelRadius: null,
     barWidth: 615, barHeight: 42, barY: 384, barRadius: null, barProgressWidth: 550, barProgressHeight: 14, barProgressRadius: null,
     oskRadius: null, oskKeyRadius: null, loadY: 165, chargeY: 165,
@@ -64,7 +64,7 @@ const GEO_RANGES = {
   clockPadLeft: [0, 200], clockPadRight: [0, 200], statusPadLeft: [0, 200], statusPadRight: [0, 200], titlePadLeft: [0, 300], titlePadRight: [0, 300],
   headerTextPadTop: [0, 20], headerTextPadBottom: [0, 20],
   hintSpacing: [0, 40], hintIconSize: [0, 64], footerTextPadTop: [0, 20], footerTextPadBottom: [0, 20],
-  listTop: [-40, 120], listTextPadRight: [0, 120], glyphGap: [0, 40], listIconSize: [0, 64], itemMarkWidth: [0, 10],
+  listTop: [-40, 120], listTextPadTop: [0, 20], listTextPadRight: [0, 120], glyphGap: [0, 40], listIconSize: [0, 64], itemMarkWidth: [0, 10],
   boxartRadius: [0, 60],
   cellSize: [32, 300], cellGap: [0, 60], cellBorder: [0, 10], gridOffsetX: [-320, 320], gridOffsetY: [-240, 240], cellIconTop: [0, 200],
   cellTextPadBottom: [0, 60], cellTextPadSide: [0, 40],
@@ -74,7 +74,15 @@ const GEO_RANGES = {
   barWidth: [80, 640], barHeight: [16, 160], barY: [0, 460], barRadius: [0, 80], barProgressWidth: [20, 620], barProgressHeight: [2, 60], barProgressRadius: [0, 30],
   oskRadius: [0, 40], oskKeyRadius: [0, 30], loadY: [-240, 240], chargeY: [-240, 240],
 };
-const GEO_AUTO = new Set(['counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius']);
+// Geometry values that are a choice rather than a number; null means auto
+// where GEO_AUTO lists the key.
+const GEO_ENUMS = {
+  counterAlign: ['left', 'center', 'right'],
+  titleAlign: ['left', 'center', 'right'],
+  listAlign: ['left', 'center', 'right'],
+  labelTextAlign: ['left', 'center', 'right'],
+};
+const GEO_AUTO = new Set(['labelTextAlign', 'counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius']);
 
 const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
@@ -84,7 +92,7 @@ const ENUMS = {
   'launcher.layout': ['list', 'grid', 'row', 'rail'],
   'launcher.labels': ['current', 'below', 'none'],
   'header.clock': ['left', 'center', 'right', 'hidden'],
-  'footer.hints': ['left', 'center', 'right', 'hidden'],
+  'footer.hints': ['left', 'center', 'right', 'around', 'between', 'evenly', 'hidden'],
 };
 
 const RANGES = {
@@ -299,7 +307,8 @@ export function normalize(input) {
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
       else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
       else if (group === 'geo') {
-        if (key === 'counterAlign') def[key] = ['left', 'center', 'right'].includes(v) ? v : def[key];
+        if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
+        else if (GEO_ENUMS[key]) def[key] = GEO_ENUMS[key].includes(v) ? v : def[key];
         else if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
         else if (Number.isFinite(Number(v)) && v !== null && v !== '') {
           const [lo, hi] = GEO_RANGES[key];
@@ -409,6 +418,8 @@ export function layout(t) {
       textX,
       radius: Math.min(t.list.radius, Math.floor(itemH / 2)),
       textPadRight: G.listTextPadRight,
+      textPadTop: G.listTextPadTop,
+      align: G.listAlign,
       markFocus: t.list.mark === 'none' ? 0 : t.list.markWidth,
       markItem: t.list.mark === 'none' ? 0 : G.itemMarkWidth ?? t.list.markWidth,
     },
@@ -579,6 +590,7 @@ function adjustGrid(t, L) {
     lab.padTop = G.labelPadTop;
     lab.padBottom = G.labelPadBottom;
     lab.border = G.labelBorder;
+    if (G.labelTextAlign) lab.textAlign = TEXT_ALIGN[G.labelTextAlign];
   }
 }
 
@@ -586,7 +598,8 @@ function adjustGrid(t, L) {
 
 const SIDE = { none: 0, bottom: 1, left: 4, frame: 15 };
 const TEXT_ALIGN = { left: 1, center: 2, right: 3, hidden: 1 };
-const NAV_ALIGN = { left: 0, center: 1, right: 2, hidden: 0 };
+// [navigation] ALIGNMENT: 3-5 are flex space-around, -between and -evenly.
+const NAV_ALIGN = { left: 0, center: 1, right: 2, around: 3, between: 4, evenly: 5, hidden: 0 };
 
 function section(name, pairs) {
   const lines = [`[${name}]`];
@@ -664,7 +677,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['FONT_FOOTER_ICON_PAD_TOP', 0], ['FONT_FOOTER_ICON_PAD_BOTTOM', 0],
     ['FONT_MESSAGE_PAD_TOP', L.overlay.msgPadTop], ['FONT_MESSAGE_PAD_BOTTOM', L.overlay.msgPadBottom],
     ['FONT_MESSAGE_ICON_PAD_TOP', 0], ['FONT_MESSAGE_ICON_PAD_BOTTOM', 0],
-    ['FONT_LIST_PAD_TOP', 0], ['FONT_LIST_PAD_BOTTOM', 0],
+    ['FONT_LIST_PAD_TOP', t.geo.listTextPadTop], ['FONT_LIST_PAD_BOTTOM', 0],
     ['FONT_LIST_PAD_LEFT', L.list.textX],
     ['FONT_LIST_PAD_RIGHT', L.list.textPadRight],
     ['FONT_LIST_ICON_PAD_TOP', 0], ['FONT_LIST_ICON_PAD_BOTTOM', 0],
@@ -710,7 +723,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['HEADER_BACKGROUND_ALPHA', t.header.barAlpha],
     ['HEADER_TEXT', ini(col(t, 'header.title'))],
     ['HEADER_TEXT_ALPHA', 255],
-    ['HEADER_TEXT_ALIGN', 2],
+    ['HEADER_TEXT_ALIGN', TEXT_ALIGN[t.geo.titleAlign]],
     ['PADDING_LEFT', t.geo.titlePadLeft],
     ['PADDING_RIGHT', t.geo.titlePadRight],
   ]));
@@ -944,7 +957,9 @@ export function launchIni(t, motion = motionOn(t)) {
 export function exploreIni(t) {
   const L = layout(t);
   return (
-    section('misc', [['CONTENT_WIDTH', L.plore.width]]) + '\n\n' +
+    // Content lists only: rows shrink to their names and line up centre or
+    // right (common/display/theme.c apply_size_to_content, common.c 738).
+    section('misc', [['CONTENT_WIDTH', L.plore.width], ...(t.geo.listAlign === 'left' ? [] : [['CONTENT_SIZE_TO_CONTENT', 1], ['CONTENT_ALIGNMENT', t.geo.listAlign === 'center' ? 1 : 2]])]) + '\n\n' +
     section('image_list', [['IMAGE_LIST_PAD_LEFT', t.boxart.listWidth]]) + '\n'
   );
 }

@@ -158,3 +158,4 @@ figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .overlay-pick { margin-left: 12px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .ov-block { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 6px; }
 .ov-block > summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+.text-head { font-size: 12px; font-weight: 600; margin: 10px 0 2px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
