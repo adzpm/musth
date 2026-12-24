@@ -15,7 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .console import Console, ConsoleError, PREFIX, folder_for
+from .console import Console, ConsoleError, folder_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -181,7 +181,10 @@ def make_handler(token, console, state, port_holder):
             else:
                 s = {**(last["status"] or {"adb": True, "connected": False}), "state": "busy"}
             s = dict(s)
-            s["previous"] = state.data.get("previous")
+            # Offer "put back" only while the console still shows the theme
+            # this builder applied.
+            prev = state.data.get("previous")
+            s["previous"] = prev if prev and s.get("active") and s.get("active") == state.data.get("applied") else None
             s["installed"] = state.data.get("installed", [])
             return self._send(HTTPStatus.OK, s)
 
@@ -193,25 +196,45 @@ def make_handler(token, console, state, port_holder):
                 raise ValueError(str(e))
             if not body.startswith(b"PK"):
                 raise ValueError("not a zip archive")
+            # What to put back is read from the console right before the
+            # apply, never from an older session: it is the theme that was
+            # active before this run of builder applies. A chain of sends
+            # keeps the first one; anything else (the owner switched themes,
+            # another machine applied one, a stale file) starts afresh.
             before = console.status()
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
-            if not before["active"].startswith(PREFIX) and not state.data.get("previous"):
+            prev = state.data.get("previous")
+            ours = state.data.get("applied")
+            if not (prev and ours and before["active"] == ours):
                 state.data["previous"] = {"active": before["active"], "font": before["font"]}
             folder = console.install(slug, body)
             installed = state.data.setdefault("installed", [])
             if folder not in installed:
                 installed.append(folder)
+            state.data["applied"] = folder
             state.save()
             console.apply(folder)
             return self._send(HTTPStatus.OK, {"installed": folder})
 
         def _console_restore(self):
             prev = state.data.get("previous")
-            if not prev:
-                raise ConsoleError("nothing to restore: no theme was sent from this machine")
+            ours = state.data.get("applied")
+            if not prev or not ours:
+                raise ConsoleError("nothing to restore: no theme was applied from this machine")
+            now = console.status()
+            if not now.get("connected"):
+                raise ConsoleError("no console connected")
+            if now["active"] != ours:
+                # Someone chose another theme since; putting ours "back" would
+                # override their choice. Forget the stale record instead.
+                state.data.pop("previous", None)
+                state.data.pop("applied", None)
+                state.save()
+                raise ConsoleError(f"not restoring: the console shows {now['active']}, not {ours} that this builder applied")
             console.apply(prev["active"], font=prev.get("font") or None)
             state.data.pop("previous", None)
+            state.data.pop("applied", None)
             state.save()
             return self._send(HTTPStatus.OK, {"active": prev["active"]})
 

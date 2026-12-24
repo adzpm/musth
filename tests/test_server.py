@@ -103,6 +103,46 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.console.calls[-1], ("apply", "Stock", "2"))
 
+    def test_previous_is_read_right_before_the_apply(self):
+        """A stale record never wins: the theme put back is the one active
+        just before this builder's own applies (the bug where an old
+        "previous" from another session was applied over the owner's theme)."""
+        tok = {"X-Musth-Token": "t0k"}
+        self.req("POST", "/api/console/send?name=one", b"PK\x03\x04", tok)
+        # Sends in a row keep the theme from before the first one.
+        self.req("POST", "/api/console/send?name=two", b"PK\x03\x04", tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
+        # The owner then switches to a theme of his own (even one named musth-).
+        self.console.active = "musth-mine"
+        self.assertIsNone(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"])
+        status, _ = self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(status, 502)
+        self.assertEqual(self.console.active, "musth-mine")
+        self.assertNotIn(("apply", "Stock", "2"), self.console.calls)
+        # The next send records his theme, and restore puts exactly that back.
+        self.req("POST", "/api/console/send?name=three", b"PK\x03\x04", tok)
+        status, body = self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual((status, json.loads(body)["active"]), (200, "musth-mine"))
+        self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
+        # And then there is nothing left to restore.
+        self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
+
+    def test_stale_state_file_is_ignored(self):
+        tok = {"X-Musth-Token": "t0k"}
+        path = os.path.join(self.tmp, "s.json")
+        with open(path, "w") as f:
+            json.dump({"previous": {"active": "OldStock", "font": "1"}, "installed": []}, f)
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.console.active = "musth-mine"
+        self.httpd = make_server(0, console=self.console, state=State(path), token="t0k")
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
+        self.req("POST", "/api/console/send?name=x", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
+
     def test_send_rejects_bad_names_and_non_zip(self):
         tok = {"X-Musth-Token": "t0k"}
         for name in ("../x", "A", "", "x/y", "-x"):
