@@ -544,8 +544,8 @@ class ConsoleScriptsInShell(unittest.TestCase):
         """Measured on the console: Glyph Sizes set to list 12 px, header
         Auto, footer Native, grid Auto. Default (-2) is not reported."""
         from musth.console import parse_status
-        s = parse_status("Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n")
-        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 12, "header": 0, "footer": -1, "grid": 0}})
+        s = parse_status("Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n")
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}})
         self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})

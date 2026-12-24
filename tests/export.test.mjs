@@ -1101,8 +1101,8 @@ test('a console Glyph Sizes setting that differs from the theme is named, one th
   const { themeGlyphSizes } = await import('../web/scheme.js');
   const own = themeGlyphSizes(normalize({}));
   // Measured on the console on 2026-12-24: list 12, header Auto, footer Native, grid Auto.
-  const text = glyphWarning({ list: 12, header: 0, footer: -1, grid: 0 }, own);
-  assert.match(text, /list icons 12 px/);
+  const text = glyphWarning({ list: 16, header: 0, footer: -1, grid: 28 }, own);
+  assert.match(text, /list icons 16 px/);
   assert.match(text, /footer icons Native/);
   assert.doesNotMatch(text, /header icons/, 'Auto is what this theme asks for anyway');
   assert.match(text, /Configuration › Customisation › Glyph Sizes back to Default/);

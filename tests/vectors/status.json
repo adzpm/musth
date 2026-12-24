@@ -2,15 +2,15 @@
   "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
   "cases": [
     {
-      "name": "measured on the console (PTY line ends)",
-      "input": "Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n",
+      "name": "PTY line ends (CR LF), a name with spaces and a hyphen, sizes, Auto (0) and Native (-1)",
+      "input": "Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n",
       "active": "Night Owl - Deep Blue",
       "font": "2",
       "glyphOverrides": {
-        "list": 12,
+        "list": 16,
         "header": 0,
         "footer": -1,
-        "grid": 0
+        "grid": 28
       }
     },
     {
