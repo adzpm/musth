@@ -560,4 +560,6 @@ python3 -m unittest tests.test_server
 ```
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
-preview image).
+preview image). It cannot draw pictures again the way the page does, so it
+refuses own menu pictures, and writes your own PNG icons as they are only
+with `--accept-own-icons`.

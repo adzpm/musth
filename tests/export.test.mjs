@@ -85,7 +85,8 @@ const SCREEN_PNG_URL = 'data:image/png;base64,' + Buffer.from(SCREEN_PNG).toStri
 async function exportAny(theme, extra = {}) {
   const t = normalize(theme);
   const pics = t.launcher.layout === 'pictures' ? { menuPictures: Object.fromEntries(MENU_ITEMS.map((k) => [k, SCREEN_PNG])) } : {};
-  return exportTheme(theme, { ...pics, ...extra });
+  // Stands in for the page, which draws own PNG icons again itself.
+  return exportTheme(theme, { ...pics, ...extra }, { acceptOwnIcons: true });
 }
 
 test('bundled variants each have their own main menu layout', async () => {
@@ -266,7 +267,7 @@ test('user icons replace the built-in file in the place the frontend looks', asy
     launcher: { layout: 'grid' },
     icons: { custom: { 'muxlaunch/history': SVG_URL, 'footer/a': PNG_1PX, 'header/battery': PNG_1PX, 'muxconfig/power': PNG_1PX, 'nope/x': PNG_1PX } },
   };
-  const files = unzip(await exportTheme(theme));
+  const files = unzip(await exportTheme(theme, {}, { acceptOwnIcons: true }));
   // SVG replaces SVG, in the glyph folder and as the grid image.
   assert.match(files.get('glyph/muxlaunch/history.svg').toString(), /<rect width="24"/);
   assert.match(files.get('640x480/image/grid/muxlaunch/history.svg').toString(), /<rect width="24"/);
@@ -631,7 +632,7 @@ import { execFileSync } from 'node:child_process';
 
 test('an icon for a screen the preview does not show ships under the looked-up name', async () => {
   assert.ok(GLYPHS.muxtweakgen.some(([n]) => n === 'brightness'));
-  const files = unzip(await exportTheme({ icons: { custom: { 'muxtweakgen/brightness': PNG_1PX, 'muxretro/option': SVG_URL } } }));
+  const files = unzip(await exportTheme({ icons: { custom: { 'muxtweakgen/brightness': PNG_1PX, 'muxretro/option': SVG_URL } } }, {}, { acceptOwnIcons: true }));
   assert.equal(files.get('glyph/muxtweakgen/brightness.png').readUInt32BE(0), 0x89504e47);
   assert.match(files.get('glyph/muxretro/option.svg').toString(), /<rect width="24"/);
   // Names the frontend never looks up are dropped.
@@ -1423,4 +1424,12 @@ test('media: a failed load is retried, pictures that cannot be decoded are dropp
   assert.equal(back.wallpaper.image, SCREEN_PNG_URL);
   // Nothing to drop: the same theme comes back.
   assert.equal((await checkPictures(back, decode)).theme, back);
+});
+
+test('the command line writes own PNG icons only when the user accepts them; SVG icons need no flag', async () => {
+  const png = { icons: { custom: { 'muxlaunch/explore': PNG_1PX } } };
+  await assert.rejects(exportTheme(png), /icons of its own as PNG \(muxlaunch\/explore\).*--accept-own-icons/);
+  const files = unzip(await exportTheme(png, {}, { acceptOwnIcons: true }));
+  assert.ok(files.has('glyph/muxlaunch/explore.png'));
+  assert.ok(unzip(await exportTheme({ icons: { custom: { 'muxlaunch/explore': SVG_URL } } })).has('glyph/muxlaunch/explore.svg'));
 });

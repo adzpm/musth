@@ -382,6 +382,21 @@ class ArchiveCrossCheck(unittest.TestCase):
                         cp.read_file(io.StringIO(z.read(ini).decode()))
                         self.assertTrue(cp.sections(), ini)
 
+    def test_own_png_icons_need_the_flag(self):
+        png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "t.json")
+            out = os.path.join(tmp, "t.muxthm")
+            with open(src, "w") as f:
+                json.dump({"icons": {"custom": {"muxlaunch/explore": png}}}, f)
+            cli = ["node", os.path.join(ROOT, "tools", "export.mjs")]
+            proc = subprocess.run(cli + [src, out], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("--accept-own-icons", proc.stderr)
+            subprocess.run(cli + ["--accept-own-icons", src, out], check=True, capture_output=True)
+            with zipfile.ZipFile(out) as z:
+                self.assertIn("glyph/muxlaunch/explore.png", z.namelist())
+
 
 if __name__ == "__main__":
     unittest.main()
