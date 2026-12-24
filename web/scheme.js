@@ -1,0 +1,1325 @@
+// Theme model -> muOS 2606.0 theme files.
+//
+// This module is the single place that turns the editor's theme model into
+// layout numbers and scheme INI files. The page preview reads `layout()` so
+// what it draws uses the same numbers the console gets. It runs in the
+// browser and under Node (tests and tools/export.mjs).
+
+import { ICONS, iconSvg, replaceableIcons } from './icons.js';
+import { fontById } from './fonts.js';
+import { GLYPHS } from './glyphs.js';
+import { renameFont, scaleEm } from './ttf.js';
+import { FONTS } from './fonts.js';
+
+export const SCREEN = { w: 640, h: 480 };
+export const RES = '640x480';
+export const THEME_VERSION = '2606.0';
+
+export const DEFAULT_THEME = {
+  format: 'musth',
+  version: 1,
+  name: 'Untitled',
+  author: '',
+  // The theme's own named colours. Part colours link to one of these by id
+  // (t.links) or have a colour of their own (t.overrides).
+  colors: [
+    { id: 'background', name: 'Background', value: '#1d1c1a' },
+    { id: 'text', name: 'Text', value: '#ecebe6' },
+    { id: 'muted', name: 'Muted text', value: '#8c8982' },
+    { id: 'accent', name: 'Accent', value: '#d9a521' },
+    { id: 'focus', name: 'Focused item', value: '#2f2d29' },
+    { id: 'focusText', name: 'Focused text', value: '#ffffff' },
+    { id: 'panel', name: 'Item fill', value: '#000000' },
+    { id: 'header', name: 'Header bar', value: '#1d1c1a' },
+    { id: 'footer', name: 'Footer bar', value: '#1d1c1a' },
+    { id: 'icon', name: 'Icons', value: '#ecebe6' },
+    { id: 'iconFocus', name: 'Focused icon', value: '#ffffff' },
+    { id: 'surface', name: 'Surface', value: '#32312e' },
+    { id: 'line', name: 'Lines', value: '#575653' },
+  ],
+
+  wallpaper: { mode: 'flat', direction: 'vertical', image: '', darken: 0, motion: { kind: 'none', scope: 'main', seconds: 10, saver: false, video: '' } },
+  font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
+  list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
+  launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
+  header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
+  footer: { height: 44, barAlpha: 0, hints: 'left' },
+  icons: { stroke: 1.75, tint: true, custom: {} },
+  boxart: { listWidth: 380 },
+  // Per-part colours: { slot id: colour id } for a link to a named colour,
+  // { slot id: value } for a part's own colour (and opacities).
+  links: {},
+  overrides: {},
+  // Per-part sizes, paddings and positions. null means "worked out by the
+  // builder" (the layout it would use anyway).
+  geo: {
+    counterRadius: null, counterPad: 4, counterAlign: 'right', counterSide: 16, counterTop: null, counterBorder: 0,
+    clockPadLeft: 12, clockPadRight: 12, statusPadLeft: 12, statusPadRight: 12, titleAlign: 'center', titlePadLeft: 12, titlePadRight: 12, headerTextPadTop: 0, headerTextPadBottom: 0,
+    hintSpacing: 6, hintIconSize: 0, footerTextPadTop: 0, footerTextPadBottom: 0,
+    listTop: 0, listTextPadTop: 0, listTextPadRight: 8, listAlign: 'left', glyphGap: 10, listIconSize: 0, itemMarkWidth: null,
+    boxartRadius: null,
+    cellSize: null, cellGap: null, cellBorder: null, gridOffsetX: 0, gridOffsetY: 0, cellIconTop: null, cellTextPadBottom: 8, cellTextPadSide: 4,
+    labelWidth: null, labelHeight: null, labelOffsetX: 0, labelOffsetY: 0, labelRadius: null, labelBorder: 0,
+    labelPadLeft: null, labelPadRight: 0, labelPadTop: 0, labelPadBottom: 0, labelTextAlign: null,
+    msgRadius: null, msgPadTop: 8, msgPadBottom: 8, helpRadius: null, dlgRadius: null, dlgSelRadius: null,
+    barWidth: 615, barHeight: 42, barY: 384, barRadius: null, barProgressWidth: 550, barProgressHeight: 14, barProgressRadius: null,
+    oskRadius: null, oskKeyRadius: null, loadY: 165, chargeY: 165,
+    rollRadius: null, rollSelectRadius: null, rollBorderRadius: null, terminalSize: 15,
+  },
+};
+
+// Ranges of the geometry values; the ones listed in GEO_AUTO may also be null.
+const GEO_RANGES = {
+  counterRadius: [0, 40], counterPad: [0, 24], counterSide: [0, 200], counterTop: [0, 440], counterBorder: [0, 8],
+  clockPadLeft: [0, 200], clockPadRight: [0, 200], statusPadLeft: [0, 200], statusPadRight: [0, 200], titlePadLeft: [0, 300], titlePadRight: [0, 300],
+  headerTextPadTop: [0, 20], headerTextPadBottom: [0, 20],
+  hintSpacing: [0, 40], hintIconSize: [0, 64], footerTextPadTop: [0, 20], footerTextPadBottom: [0, 20],
+  listTop: [-40, 120], listTextPadTop: [0, 20], listTextPadRight: [0, 120], glyphGap: [0, 40], listIconSize: [0, 64], itemMarkWidth: [0, 10],
+  boxartRadius: [0, 60],
+  cellSize: [32, 300], cellGap: [0, 60], cellBorder: [0, 10], gridOffsetX: [-320, 320], gridOffsetY: [-240, 240], cellIconTop: [0, 200],
+  cellTextPadBottom: [0, 60], cellTextPadSide: [0, 40],
+  labelWidth: [40, 640], labelHeight: [16, 200], labelOffsetX: [-320, 320], labelOffsetY: [-240, 240], labelRadius: [0, 100],
+  labelBorder: [0, 8], labelPadLeft: [0, 200], labelPadRight: [0, 200], labelPadTop: [0, 60], labelPadBottom: [0, 60],
+  msgRadius: [0, 40], msgPadTop: [0, 40], msgPadBottom: [0, 40], helpRadius: [0, 60], dlgRadius: [0, 60], dlgSelRadius: [0, 40],
+  barWidth: [80, 640], barHeight: [16, 160], barY: [0, 460], barRadius: [0, 80], barProgressWidth: [20, 620], barProgressHeight: [2, 60], barProgressRadius: [0, 30],
+  oskRadius: [0, 40], oskKeyRadius: [0, 30], loadY: [-240, 240], chargeY: [-240, 240],
+  rollRadius: [0, 40], rollSelectRadius: [0, 40], rollBorderRadius: [0, 60], terminalSize: [8, 32],
+};
+// Geometry values that are a choice rather than a number; null means auto
+// where GEO_AUTO lists the key.
+const GEO_ENUMS = {
+  counterAlign: ['left', 'center', 'right'],
+  titleAlign: ['left', 'center', 'right'],
+  listAlign: ['left', 'center', 'right'],
+  labelTextAlign: ['left', 'center', 'right'],
+};
+const GEO_AUTO = new Set(['labelTextAlign', 'counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius', 'rollRadius', 'rollSelectRadius', 'rollBorderRadius']);
+
+const ENUMS = {
+  'wallpaper.mode': ['flat', 'gradient', 'image'],
+  'wallpaper.direction': ['vertical', 'horizontal'],
+  'list.mark': ['none', 'left', 'bottom', 'frame'],
+  'list.longNames': ['scroll', 'wrap'],
+  'launcher.layout': ['list', 'grid', 'row', 'rail'],
+  'launcher.labels': ['current', 'below', 'none'],
+  'header.clock': ['left', 'center', 'right', 'hidden'],
+  'footer.hints': ['left', 'center', 'right', 'around', 'between', 'evenly', 'hidden'],
+};
+
+const RANGES = {
+  'font.list': [12, 40], 'font.header': [12, 36], 'font.footer': [12, 32], 'font.panel': [12, 36],
+  'list.items': [4, 12], 'list.padLeft': [4, 60], 'list.radius': [0, 40], 'list.focusFill': [0, 255],
+  'list.markWidth': [1, 10], 'list.panelAlpha': [0, 255], 'list.margin': [0, 80], 'list.counterHide': [0, 5],
+  'launcher.columns': [3, 5], 'launcher.cellRadius': [0, 80], 'launcher.iconSize': [24, 140], 'launcher.cellAlpha': [0, 255],
+  'header.height': [24, 72], 'header.barAlpha': [0, 255],
+  'footer.height': [24, 72], 'footer.barAlpha': [0, 255],
+  'icons.stroke': [1, 3], 'boxart.listWidth': [240, 480], 'wallpaper.darken': [0, 200],
+};
+
+// ---------------------------------------------------------------- helpers
+
+export function hex(value, fallback = '#000000') {
+  if (typeof value !== 'string') return fallback;
+  let v = value.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(v)) v = v.split('').map((c) => c + c).join('');
+  return /^[0-9a-fA-F]{6}$/.test(v) ? '#' + v.toLowerCase() : fallback;
+}
+
+function rgb(h) {
+  const v = parseInt(hex(h).slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+export function mix(a, b, t) {
+  const x = rgb(a), y = rgb(b);
+  const c = x.map((v, i) => Math.round(v + (y[i] - v) * t));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+// ---------------------------------------------------------------- colour slots
+
+// Every colour the 2606.0 format lets a theme set separately for the parts
+// of the preview. A slot follows its palette colour (or another slot) until
+// it is overridden in t.overrides; `link` names what it follows, for the UI.
+const HINT_BUTTONS = ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu'];
+const HINT_NAMES = { lr: 'Left/right', ud: 'Up/down', a: 'A', b: 'B', c: 'C', x: 'X', y: 'Y', z: 'Z', menu: 'Menu' };
+
+export const SLOTS = {
+  'screen.background': { part: 'background', label: 'Background', def: 'background' },
+  'screen.gradient': { part: 'background', label: 'Gradient to', def: { value: () => '#000000' } },
+  'motion.colour': { part: 'background', label: 'Moving background, colour', def: { value: (v) => mix(v('background'), v('accent'), 0.35) } },
+  'motion.light': { part: 'background', label: 'Moving background, light', def: { value: (v) => mix(v('background'), v('text'), 0.16) } },
+  'header.bar': { part: 'header', label: 'Bar', def: 'header' },
+  'header.title': { part: 'header', label: 'Title text', def: 'text' },
+  'clock.text': { part: 'clock', label: 'Clock text', def: 'text' },
+  'battery.normal': { part: 'battery', label: 'Battery', def: 'text' },
+  'battery.charging': { part: 'battery', label: 'Battery, charging', def: 'accent' },
+  'battery.low': { part: 'battery', label: 'Battery, low', def: { value: (v) => mix(v('accent'), '#d0342c', 0.75) } },
+  'status.active': { part: 'battery', label: 'Wi-Fi/Bluetooth on', def: 'text' },
+  'status.normal': { part: 'battery', label: 'Wi-Fi/Bluetooth off', def: 'muted' },
+  'footer.bar': { part: 'footer', label: 'Bar', def: 'footer' },
+  'hint.glyph': { part: 'hint', label: 'Button icons', def: 'accent' },
+  'hint.text': { part: 'hint', label: 'Button text', def: 'text' },
+  'item.text': { part: 'item', label: 'Text', def: 'text' },
+  'item.fill': { part: 'item', label: 'Fill', def: 'panel' },
+  'item.disabled': { part: 'item', label: 'Unavailable text', def: 'muted' },
+  'item.mark': { part: 'item', label: 'Mark', def: 'accent' },
+  'item.markAlpha': { part: 'item', label: 'Mark opacity', link: 'hidden', alpha: true, from: () => 0 },
+  'focusItem.fill': { part: 'focusItem', label: 'Fill', def: 'focus' },
+  'focusItem.text': { part: 'focusItem', label: 'Text', def: 'focusText' },
+  'focusItem.mark': { part: 'focusItem', label: 'Mark', def: 'accent' },
+  'listIcon.normal': { part: 'icon', label: 'Icon', def: 'icon' },
+  'listIcon.focus': { part: 'icon', label: 'Focused icon', def: 'iconFocus' },
+  'counter.text': { part: 'counter', label: 'Text', def: 'text' },
+  'counter.fill': { part: 'counter', label: 'Fill', def: 'surface' },
+  'counter.fillAlpha': { part: 'counter', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'counter.border': { part: 'counter', label: 'Border', def: 'accent' },
+  'counter.borderAlpha': { part: 'counter', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'boxart.tint': { part: 'boxart', label: 'Tint', def: 'text', shared: 'also IMAGE_PREVIEW_RECOLOUR, both at opacity 0 unless set' },
+  'boxart.tintAlpha': { part: 'boxart', label: 'Tint strength', link: 'none', alpha: true, from: () => 0 },
+  'cell.fill': { part: 'cell', label: 'Fill', def: 'panel' },
+  'cell.fillEnd': { part: 'cell', label: 'Fill, bottom', def: { slot: 'cell.fill' } },
+  'cell.text': { part: 'cell', label: 'Label under icon', def: 'text' },
+  'cell.mark': { part: 'cell', label: 'Frame', def: 'accent' },
+  'cell.markAlpha': { part: 'cell', label: 'Frame opacity', link: 'hidden', alpha: true, from: () => 0 },
+  'cellFocus.fill': { part: 'cellFocus', label: 'Fill', def: 'focus' },
+  'cellFocus.fillEnd': { part: 'cellFocus', label: 'Fill, bottom', def: { slot: 'cellFocus.fill' } },
+  'cellFocus.fillAlpha': { part: 'cellFocus', label: 'Fill opacity', link: 'Focus fill', alpha: true, from: (t) => t.list.focusFill },
+  'cellFocus.mark': { part: 'cellFocus', label: 'Mark', def: 'accent' },
+  'cellFocus.text': { part: 'cellFocus', label: 'Label under icon', def: 'focusText' },
+  'menuIcon.normal': { part: 'cellIcon', label: 'Icon', def: 'icon' },
+  'menuIcon.focus': { part: 'cellIcon', label: 'Focused icon', def: 'iconFocus' },
+  'label.text': { part: 'nameLabel', label: 'Text', def: 'text' },
+  'label.fill': { part: 'nameLabel', label: 'Fill', def: 'panel' },
+  'label.fillEnd': { part: 'nameLabel', label: 'Fill, bottom', def: { slot: 'label.fill' } },
+  'label.border': { part: 'nameLabel', label: 'Border', def: 'accent' },
+  'label.borderAlpha': { part: 'nameLabel', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'label.fillAlpha': { part: 'nameLabel', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.launcher.cellAlpha },
+  // Overlays: windows the frontend draws over a screen.
+  'msg.fill': { part: 'ovMessage', label: 'Fill', def: 'surface' },
+  'msg.fillAlpha': { part: 'ovMessage', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'msg.border': { part: 'ovMessage', label: 'Border', def: 'accent' },
+  'msg.borderAlpha': { part: 'ovMessage', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'msg.text': { part: 'ovMessage', label: 'Text', def: 'text' },
+  'msg.success': { part: 'ovMessage', label: 'Border, success', def: { value: () => '#4d9e4d' } },
+  'msg.warning': { part: 'ovMessage', label: 'Border, warning', def: { value: () => '#d9a33a' } },
+  'msg.error': { part: 'ovMessage', label: 'Border, error', def: { value: () => '#c24b4b' } },
+  'help.fill': { part: 'ovHelp', label: 'Fill', def: 'surface', shared: 'also the progress window' },
+  'help.fillAlpha': { part: 'ovHelp', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
+  'help.border': { part: 'ovHelp', label: 'Border and lines', def: 'line', shared: 'also the progress window' },
+  'help.borderAlpha': { part: 'ovHelp', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
+  'help.title': { part: 'ovHelp', label: 'Title', def: 'accent', shared: 'also the progress window' },
+  'help.text': { part: 'ovHelp', label: 'Text', def: 'text', shared: 'also the progress window' },
+  'dlg.fill': { part: 'ovDialog', label: 'Fill', def: 'surface' },
+  'dlg.fillAlpha': { part: 'ovDialog', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.border': { part: 'ovDialog', label: 'Border and lines', def: 'line' },
+  'dlg.borderAlpha': { part: 'ovDialog', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.title': { part: 'ovDialog', label: 'Title', def: 'accent' },
+  'dlg.text': { part: 'ovDialog', label: 'Text and options', def: 'text' },
+  'dlg.option': { part: 'ovDialog', label: 'Chosen option text', def: 'focusText' },
+  'dlg.selection': { part: 'ovDialog', label: 'Chosen option fill', def: 'focus' },
+  'dlg.selectionAlpha': { part: 'ovDialog', label: 'Chosen option opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.dim': { part: 'ovDialog', label: 'Screen dimming', link: 'medium', alpha: true, from: () => 160, shared: 'also the progress window' },
+  'bar.fill': { part: 'ovBar', label: 'Fill', def: 'surface', shared: 'volume and brightness' },
+  'bar.fillAlpha': { part: 'ovBar', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume and brightness' },
+  'bar.border': { part: 'ovBar', label: 'Border', def: 'line', shared: 'volume and brightness' },
+  'bar.borderAlpha': { part: 'ovBar', label: 'Border opacity', link: 'none', alpha: true, from: () => 0, shared: 'volume and brightness' },
+  'bar.icon': { part: 'ovBar', label: 'Icon', def: 'text', shared: 'volume and brightness' },
+  'bar.iconAlpha': { part: 'ovBar', label: 'Icon tint strength', link: 'full', alpha: true, from: () => 255, shared: 'volume and brightness' },
+  'bar.track': { part: 'ovBar', label: 'Track', def: 'line', shared: 'volume, brightness and the progress window' },
+  'bar.trackAlpha': { part: 'ovBar', label: 'Track opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
+  'bar.value': { part: 'ovBar', label: 'Level', def: 'accent', shared: 'volume, brightness and the progress window' },
+  'bar.valueAlpha': { part: 'ovBar', label: 'Level opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
+  'osk.fill': { part: 'ovKeyboard', label: 'Fill', def: 'background' },
+  'osk.fillAlpha': { part: 'ovKeyboard', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.border': { part: 'ovKeyboard', label: 'Border', def: 'line' },
+  'osk.borderAlpha': { part: 'ovKeyboard', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.text': { part: 'ovKeyboard', label: 'Key text', def: 'text', shared: 'keys and the keyboard hints text' },
+  'osk.textFocus': { part: 'ovKeyboard', label: 'Focused key text', def: 'focusText' },
+  'osk.key': { part: 'ovKeyboard', label: 'Key', def: 'surface' },
+  'osk.keyAlpha': { part: 'ovKeyboard', label: 'Key opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.keyFocus': { part: 'ovKeyboard', label: 'Focused key', def: 'focus' },
+  'osk.keyFocusAlpha': { part: 'ovKeyboard', label: 'Focused key opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.keyBorder': { part: 'ovKeyboard', label: 'Key border', def: 'line' },
+  'osk.keyBorderAlpha': { part: 'ovKeyboard', label: 'Key border opacity', link: 'none', alpha: true, from: () => 0 },
+  'osk.keyBorderFocus': { part: 'ovKeyboard', label: 'Focused key border', def: 'accent' },
+  'osk.keyBorderFocusAlpha': { part: 'ovKeyboard', label: 'Focused key border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'load.fill': { part: 'ovLoading', label: 'Fill', def: 'background' },
+  'load.fillAlpha': { part: 'ovLoading', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'load.text': { part: 'ovLoading', label: 'Text', def: 'text' },
+  'charge.fill': { part: 'ovCharging', label: 'Fill', def: 'background' },
+  'charge.fillAlpha': { part: 'ovCharging', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'charge.text': { part: 'ovCharging', label: 'Text', def: 'text' },
+  // The passcode screen (muxpass): six digit rollers.
+  'roll.text': { part: 'roll', label: 'Digits', def: 'muted' },
+  'roll.textAlpha': { part: 'roll', label: 'Digits opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.selectText': { part: 'roll', label: 'Chosen digit', def: 'focusText', shared: 'every column, focused or not' },
+  'roll.selectTextAlpha': { part: 'roll', label: 'Chosen digit opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.fill': { part: 'roll', label: 'Chosen row fill', def: 'surface' },
+  'roll.fillAlpha': { part: 'roll', label: 'Chosen row opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.selectFill': { part: 'rollFocus', label: 'Chosen row fill', def: 'focus' },
+  'roll.selectFillAlpha': { part: 'rollFocus', label: 'Chosen row opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.border': { part: 'rollFocus', label: 'Outline', def: 'line' },
+  'roll.borderAlpha': { part: 'rollFocus', label: 'Outline opacity', link: 'opaque', alpha: true, from: () => 255 },
+  // The terminal (muxterm) and the corner labels of the video player and
+  // games.
+  'terminal.text': { part: 'ovTerminal', label: 'Text', def: 'text' },
+  'terminal.background': { part: 'ovTerminal', label: 'Background', def: 'background' },
+  'footer.text': { part: 'ovVideo', label: 'Time and status text (FOOTER_TEXT)', def: 'text', shared: 'also the playtime and FPS labels in games' },
+};
+for (const b of HINT_BUTTONS) {
+  SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' }, ...(['a', 'b', 'x', 'y'].includes(b) ? { shared: 'footer and keyboard hints' } : {}) };
+  SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
+}
+
+// Where a colour slot gets its colour: { link: colour id } or { value }.
+// Explicit choices first; otherwise the slot's default (`def`): a link to the
+// named colour with that id when the theme has it, a computed colour of its
+// own, or whatever another slot has.
+function namedValue(t, id) {
+  const c = Array.isArray(t.colors) && t.colors.find((x) => x.id === id);
+  return c ? c.value : undefined;
+}
+
+const STARTER = Object.fromEntries(DEFAULT_THEME.colors.map((c) => [c.id, c.value]));
+
+export function slotState(t, id, depth = 0) {
+  const o = t.overrides && t.overrides[id];
+  if (o !== undefined) return { value: o };
+  const l = t.links && t.links[id];
+  if (l && namedValue(t, l) !== undefined) return { link: l };
+  const d = SLOTS[id].def;
+  if (typeof d === 'string') return namedValue(t, d) !== undefined ? { link: d } : { value: STARTER[d] };
+  if (d.slot && depth < 4) return slotState(t, d.slot, depth + 1);
+  return { value: d.value((rid) => namedValue(t, rid) ?? STARTER[rid]) };
+}
+
+// The colour (or opacity) a slot has in theme t.
+export function col(t, id) {
+  const slot = SLOTS[id];
+  if (slot.alpha) {
+    const o = t.overrides && t.overrides[id];
+    return o !== undefined ? o : slot.from(t);
+  }
+  const s = slotState(t, id);
+  return s.link !== undefined ? namedValue(t, s.link) : s.value;
+}
+
+// How many colour slots link to the named colour `cid`.
+export function slotsUsing(t, cid) {
+  return Object.keys(SLOTS).filter((id) => !SLOTS[id].alpha && slotState(t, id).link === cid);
+}
+
+function cleanOverrides(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [id, value] of Object.entries(v)) {
+    if (!Object.hasOwn(SLOTS, id)) continue;
+    const slot = SLOTS[id];
+    if (slot.alpha) {
+      const n = Number(value);
+      if (Number.isFinite(n)) out[id] = Math.min(255, Math.max(0, Math.round(n)));
+    } else {
+      const h = hex(value, '');
+      if (h) out[id] = h;
+    }
+  }
+  return out;
+}
+
+// The palette before named colours: fixed roles in an object. Each role
+// becomes a named colour with the same id, and the two shades musth used to
+// derive from background and text become colours of their own.
+const OLD_ROLE_NAMES = { background: 'Background', text: 'Text', muted: 'Muted text', accent: 'Accent', focus: 'Focused item', focusText: 'Focused text', panel: 'Item fill', header: 'Header bar', footer: 'Footer bar', icon: 'Icons', iconFocus: 'Focused icon' };
+
+export const MAX_COLORS = 64;
+const COLOR_ID = /^[A-Za-z0-9_-]{1,32}$/;
+
+function cleanColors(v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const role = (k) => hex(v[k], STARTER[k]);
+    const list = Object.keys(OLD_ROLE_NAMES).map((k) => ({ id: k, name: OLD_ROLE_NAMES[k], value: role(k) }));
+    list.push({ id: 'surface', name: 'Surface', value: mix(role('background'), role('text'), 0.1) });
+    list.push({ id: 'line', name: 'Lines', value: mix(role('background'), role('text'), 0.28) });
+    return list;
+  }
+  if (!Array.isArray(v)) return null;
+  const out = [];
+  const seen = new Set();
+  for (const c of v) {
+    if (!c || typeof c !== 'object' || !COLOR_ID.test(String(c.id)) || seen.has(String(c.id))) continue;
+    seen.add(String(c.id));
+    const name = typeof c.name === 'string' && c.name.trim() ? c.name.trim().slice(0, 32) : String(c.id);
+    out.push({ id: String(c.id), name, value: hex(c.value, '#808080') });
+    if (out.length >= MAX_COLORS) break;
+  }
+  return out;
+}
+
+// Every colour slot ends up either linked to a named colour or with a colour
+// of its own, so what a theme looks like never depends on hidden defaults.
+function settleSlots(t, givenLinks) {
+  const links = {};
+  if (givenLinks && typeof givenLinks === 'object') {
+    for (const [id, cid] of Object.entries(givenLinks)) {
+      if (Object.hasOwn(SLOTS, id) && !SLOTS[id].alpha && t.overrides[id] === undefined && namedValue(t, cid) !== undefined) links[id] = cid;
+    }
+  }
+  t.links = links;
+  for (const id of Object.keys(SLOTS)) {
+    if (SLOTS[id].alpha || t.overrides[id] !== undefined || links[id]) continue;
+    const s = slotState(t, id);
+    if (s.link !== undefined) links[id] = s.link;
+    else t.overrides[id] = s.value;
+  }
+}
+
+// ---------------------------------------------------------------- named colours
+
+// Operations on the Colours list and on a slot's choice. Each returns a new
+// normalized theme and leaves `t` alone.
+export function addColor(t, name, value) {
+  const next = clone(t);
+  let n = next.colors.length + 1;
+  while (next.colors.some((c) => c.id === `c${n}`)) n++;
+  next.colors.push({ id: `c${n}`, name: (name || `Colour ${n}`).slice(0, 32), value: hex(value, '#808080') });
+  return normalize(next);
+}
+
+export function renameColor(t, id, name) {
+  const next = clone(t);
+  const c = next.colors.find((x) => x.id === id);
+  if (c && typeof name === 'string' && name.trim()) c.name = name.trim().slice(0, 32);
+  return normalize(next);
+}
+
+export function setColor(t, id, value) {
+  const next = clone(t);
+  const c = next.colors.find((x) => x.id === id);
+  if (c) c.value = hex(value, c.value);
+  return normalize(next);
+}
+
+// Parts that used the colour keep the value as their own.
+export function removeColor(t, id) {
+  const next = clone(t);
+  const value = namedValue(next, id);
+  for (const [slot, cid] of Object.entries(next.links)) {
+    if (cid !== id) continue;
+    delete next.links[slot];
+    next.overrides[slot] = value;
+  }
+  next.colors = next.colors.filter((c) => c.id !== id);
+  return normalize(next);
+}
+
+export function linkSlot(t, slot, id) {
+  const next = clone(t);
+  delete next.overrides[slot];
+  next.links[slot] = id;
+  return normalize(next);
+}
+
+export function ownSlot(t, slot, value) {
+  const next = clone(t);
+  delete next.links[slot];
+  next.overrides[slot] = hex(value, col(t, slot));
+  return normalize(next);
+}
+
+// INI colour: six hex digits, upper case, no '#'.
+const ini = (h) => hex(h).slice(1).toUpperCase();
+
+// A copy of the objects and arrays that shares every string with the
+// original. Pictures, videos and icons are long data-URL strings, so a theme
+// copied for each undo step costs only its structure, not its media.
+export function copy(v) {
+  if (Array.isArray(v)) return v.map(copy);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = copy(v[k]);
+    return o;
+  }
+  return v;
+}
+const clone = copy;
+
+// The long media strings of a theme (wallpaper, video, icons).
+export function mediaOf(t) {
+  const out = [];
+  if (t.wallpaper && t.wallpaper.image) out.push(t.wallpaper.image);
+  if (t.wallpaper && t.wallpaper.motion && t.wallpaper.motion.video) out.push(t.wallpaper.motion.video);
+  for (const url of Object.values((t.icons && t.icons.custom) || {})) out.push(url);
+  return out;
+}
+
+// Merge `input` onto the defaults and force every value into range, so the
+// exporter never writes a key the frontend would misread.
+export function normalize(input) {
+  const out = clone(DEFAULT_THEME);
+  const src = input && typeof input === 'object' ? input : {};
+  // One line of printable text (name.txt and credits.txt on the console).
+  if (typeof src.name === 'string' && src.name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()) out.name = src.name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 48);
+  if (typeof src.author === 'string') out.author = src.author.trim().slice(0, 64);
+  out.overrides = cleanOverrides(src.overrides);
+  const colors = cleanColors(src.colors);
+  if (colors) out.colors = colors;
+  // The old gradient end colour is the background's "Gradient to" now.
+  if (src.wallpaper && src.wallpaper.color2 !== undefined && out.overrides['screen.gradient'] === undefined && !(src.links && src.links['screen.gradient'])) {
+    out.overrides['screen.gradient'] = hex(src.wallpaper.color2, '#000000');
+  }
+  for (const group of Object.keys(out)) {
+    const def = out[group];
+    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides') continue;
+    const given = src[group] && typeof src[group] === 'object' ? src[group] : {};
+    for (const key of Object.keys(def)) {
+      const path = `${group}.${key}`;
+      const v = given[key];
+      if (v === undefined) continue;
+      if (ENUMS[path]) def[key] = ENUMS[path].includes(v) ? v : def[key];
+      else if (RANGES[path]) {
+        const n = Number(v);
+        if (Number.isFinite(n)) {
+          const [lo, hi] = RANGES[path];
+          def[key] = Math.min(hi, Math.max(lo, path === 'icons.stroke' ? Math.round(n * 100) / 100 : path === 'list.counterHide' ? Math.round(n * 2) / 2 : Math.round(n)));
+        }
+      } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
+      else if (key === 'id') def[key] = fontById(String(v)).id;
+      else if (key === 'image') def[key] = typeof v === 'string' && WALLPAPER_URL.test(v) && v.length <= MAX_WALLPAPER_BYTES * 1.4 ? v : '';
+      else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
+      else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
+      else if (group === 'geo') {
+        if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
+        else if (GEO_ENUMS[key]) def[key] = GEO_ENUMS[key].includes(v) ? v : def[key];
+        else if ((v === null || v === '') && GEO_AUTO.has(key)) def[key] = null;
+        else if (Number.isFinite(Number(v)) && v !== null && v !== '') {
+          const [lo, hi] = GEO_RANGES[key];
+          def[key] = Math.min(hi, Math.max(lo, Math.round(Number(v))));
+        }
+      }
+    }
+  }
+  if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  settleSlots(out, src.links);
+  return out;
+}
+
+// User icons: { "group/name": "data:image/svg+xml;base64,..." or PNG }.
+export const MAX_ICON_BYTES = 256 * 1024;
+const ICON_URL = /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/;
+
+// Every icon a theme can supply: the ones musth draws and every name the
+// 2606.0 frontend looks up (web/glyphs.js). Battery levels are one entry.
+export const ICON_KEYS = new Set([
+  ...replaceableIcons(),
+  ...Object.entries(GLYPHS).flatMap(([group, names]) => names.map(([n]) => `${group}/${n}`)).filter((k) => !k.startsWith('header/capacity_')),
+]);
+
+// The wallpaper the page makes: a 640x480 PNG as a data URL.
+const WALLPAPER_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const MAX_WALLPAPER_BYTES = 4 * 1024 * 1024;
+
+// SVG elements the console's renderer (plutosvg) draws; the page's upload
+// sanitizer keeps only these. An SVG from an opened file must already be
+// made of them alone, with no event handlers, external references or
+// entities, or it is dropped.
+export const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
+export function svgIsClean(url) {
+  let text;
+  try {
+    const bin = atob(url.slice(url.indexOf(',') + 1));
+    text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return false;
+  }
+  if (/<!(DOCTYPE|ENTITY)|<\?xml-stylesheet/i.test(text)) return false;
+  for (const m of text.matchAll(/<\s*([A-Za-z][\w:.-]*)/g)) if (!SVG_ALLOWED.has(m[1])) return false;
+  if (/\son[a-z]+\s*=/i.test(text)) return false;
+  if (/(^|\s)(xlink:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
+  if (/url\(\s*['"]?\s*(?!#)/i.test(text)) return false;
+  return /<\s*svg[\s>]/.test(text);
+}
+
+function cleanCustomIcons(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  const allowed = ICON_KEYS;
+  for (const [key, url] of Object.entries(v)) {
+    if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4 && (url.startsWith('data:image/png') || svgIsClean(url))) out[key] = url;
+  }
+  return out;
+}
+
+// Moving background: a built-in loop painted in the theme colours ("drift",
+// "tide") or the user's own MP4 ("video", kept as a data URL).
+export const MOTION_KINDS = ['none', 'drift', 'tide', 'video'];
+export const MOTION_FPS = 24;
+export const MAX_VIDEO_BYTES = 12 * 1024 * 1024;
+const VIDEO_URL = /^data:video\/mp4;base64,[A-Za-z0-9+/=]+$/;
+
+function cleanMotion(v, def) {
+  const out = { ...def };
+  if (!v || typeof v !== 'object') return out;
+  if (MOTION_KINDS.includes(v.kind)) out.kind = v.kind;
+  if (v.scope === 'main' || v.scope === 'all') out.scope = v.scope;
+  const n = Number(v.seconds);
+  if (Number.isFinite(n)) out.seconds = Math.min(30, Math.max(3, Math.round(n)));
+  out.saver = Boolean(v.saver);
+  out.video = typeof v.video === 'string' && VIDEO_URL.test(v.video) && v.video.length <= MAX_VIDEO_BYTES * 1.4 ? v.video : '';
+  return out;
+}
+
+export function motionOn(t) {
+  const m = t.wallpaper.motion;
+  return m.kind !== 'none' && (m.kind !== 'video' || Boolean(m.video));
+}
+
+export function iconKind(url) {
+  return url.startsWith('data:image/png') ? 'png' : 'svg';
+}
+
+function dataBytes(url) {
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function slug(name) {
+  const s = String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return s || 'theme';
+}
+
+// The [glyph] values the theme writes: 0 = the frontend's automatic size
+// (3/4 of the list row, the header height, 3/4 of a grid cell), as the
+// preview draws it. The console's own Glyph Sizes setting overrides them
+// unless it is left at Default.
+export function themeGlyphSizes(t, L = layout(t)) {
+  return { list: t.geo.listIconSize, footer: t.geo.hintIconSize, header: 0, grid: L.grid ? L.grid.iconPx : 0 };
+}
+
+// ---------------------------------------------------------------- layout
+
+// Numbers below follow the 2606.0 frontend (common/display/theme.c load_theme,
+// common/ui/common.c init_ui_common_screen and create_grid_panel).
+export function layout(t) {
+  const { w: W, h: H } = SCREEN;
+  const hh = t.header.height;
+  const fh = t.footer.height;
+  const contentHeight = H - hh - fh - 4;
+  const count = t.list.items;
+  const panel = Math.floor(contentHeight / count);
+  const itemH = panel - 2;
+  const G = t.geo;
+  const glyphSize = t.list.glyphs ? (G.listIconSize > 0 ? G.listIconSize : Math.floor((itemH * 3) / 4)) : 0;
+  const glyphGap = G.glyphGap;
+  const textX = t.list.glyphs ? t.list.padLeft + glyphSize + glyphGap : t.list.padLeft;
+  const margin = t.list.margin;
+
+  const L = {
+    W, H,
+    header: { h: hh, iconPx: Math.floor((hh * 3) / 4) },
+    footer: { h: fh, iconPx: Math.floor((fh * 3) / 4) },
+    content: { y: hh + 2 + G.listTop, height: contentHeight, count, panel, itemH, rowGap: 2 },
+    list: {
+      x: margin,
+      width: W - 2 * margin,
+      glyphX: t.list.padLeft,
+      glyphSize,
+      glyphGap,
+      textX,
+      radius: Math.min(t.list.radius, Math.floor(itemH / 2)),
+      textPadRight: G.listTextPadRight,
+      textPadTop: G.listTextPadTop,
+      align: G.listAlign,
+      markFocus: t.list.mark === 'none' ? 0 : t.list.markWidth,
+      markItem: t.list.mark === 'none' ? 0 : G.itemMarkWidth ?? t.list.markWidth,
+    },
+    hint: {
+      iconPx: G.hintIconSize > 0 ? G.hintIconSize : Math.floor((itemH * 3) / 4),
+      spacing: G.hintSpacing,
+      // FONT_FOOTER_PAD_* are doubled and centred: the text moves by top - bottom.
+      textShift: G.footerTextPadTop - G.footerTextPadBottom,
+    },
+    headerText: { shift: G.headerTextPadTop - G.headerTextPadBottom, clockLeft: G.clockPadLeft, clockRight: G.clockPadRight, statusLeft: G.statusPadLeft, statusRight: G.statusPadRight },
+    counter: {
+      radius: G.counterRadius ?? Math.min(t.list.radius, 10),
+      pad: G.counterPad,
+      align: G.counterAlign,
+      side: G.counterSide,
+      top: G.counterTop ?? hh,
+      border: G.counterBorder,
+    },
+    boxart: { radius: G.boxartRadius ?? Math.min(t.list.radius, 12) },
+    overlay: {
+      msgRadius: G.msgRadius ?? Math.min(t.list.radius, 12),
+      msgPadTop: G.msgPadTop,
+      msgPadBottom: G.msgPadBottom,
+      helpRadius: G.helpRadius ?? Math.min(t.list.radius, 16),
+      dlgRadius: G.dlgRadius ?? Math.min(t.list.radius, 16),
+      dlgSelRadius: G.dlgSelRadius ?? Math.min(t.list.radius, 12),
+      barWidth: G.barWidth, barHeight: G.barHeight, barY: G.barY,
+      barRadius: G.barRadius ?? Math.min(t.list.radius, 12),
+      barProgressWidth: G.barProgressWidth, barProgressHeight: G.barProgressHeight,
+      barProgressRadius: G.barProgressRadius ?? Math.min(t.list.radius, 8),
+      oskRadius: G.oskRadius ?? Math.min(t.list.radius, 12),
+      oskKeyRadius: G.oskKeyRadius ?? Math.min(t.list.radius, 10),
+      loadY: G.loadY, chargeY: G.chargeY,
+    },
+    roll: {
+      radius: G.rollRadius ?? Math.min(t.list.radius, 12),
+      selectRadius: G.rollSelectRadius ?? Math.min(t.list.radius, 12),
+      borderRadius: G.rollBorderRadius ?? Math.min(t.list.radius, 12),
+    },
+    terminal: { size: G.terminalSize },
+    plore: { width: t.boxart.listWidth - margin },
+    grid: null,
+  };
+
+  const lay = t.launcher.layout;
+  if (lay === 'rail') {
+    // One column of icons down the left edge, four at a time, with the name
+    // of the focused item large beside it.
+    const rows = 4;
+    const gap = 10;
+    const top = hh + 2 + 6;
+    const bottom = H - fh - 2 - 6;
+    const availH = bottom - top;
+    const rowH = Math.floor(availH / rows);
+    const cell = rowH - gap;
+    const colW = cell + 12;
+    const x = 20;
+    const y = top + Math.floor((availH - rows * rowH) / 2);
+    const iconPx = Math.min(t.launcher.iconSize, Math.floor(cell * 0.8));
+    const labelX = x + colW + 20;
+    const labelH = Math.round(t.font.panel * 1.5) + 24;
+    const labelOn = t.launcher.labels !== 'none';
+    L.grid = {
+      cols: 1, rows, colW, rowH, x, y, cell, gap, iconPx,
+      carousel: false,
+      radius: Math.min(t.launcher.cellRadius, Math.floor(cell / 2)),
+      labelsBelow: false,
+      imagePadTop: 0,
+      textPadBottom: 8,
+      label: labelOn
+        ? {
+            align: 7, // LV_ALIGN_LEFT_MID
+            textAlign: 1, // LV_TEXT_ALIGN_LEFT
+            w: W - labelX - 24,
+            h: labelH,
+            offsetX: labelX,
+            offsetY: Math.round((hh - fh) / 2),
+            radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)),
+            padLeft: t.launcher.cellAlpha > 0 ? 16 : 0,
+          }
+        : null,
+    };
+  } else if (lay !== 'list') {
+    const side = 16;
+    const cols = lay === 'grid' ? 4 : t.launcher.columns;
+    const rows = lay === 'grid' ? 2 : 1;
+    const labelOn = t.launcher.labels === 'current';
+    const labelH = labelOn ? t.font.panel + 22 : 0;
+    const top = hh + 2 + 6;
+    const bottom = H - fh - 2 - (labelOn ? labelH + 10 : 0) - 6;
+    const availH = bottom - top;
+    const colW = Math.floor((W - 2 * side) / cols);
+    const gap = 12;
+    let rowH;
+    let cell;
+    if (rows === 2) {
+      rowH = Math.floor(availH / 2);
+      cell = Math.min(colW, rowH) - gap;
+    } else {
+      cell = Math.min(colW - gap, availH - gap);
+      rowH = cell + gap;
+    }
+    const totalW = cols * colW;
+    const totalH = rows * rowH;
+    const x = Math.floor((W - totalW) / 2);
+    const y = top + Math.floor((availH - totalH) / 2);
+    const iconPx = Math.min(t.launcher.iconSize, Math.floor(cell * 0.9));
+    const below = t.launcher.labels === 'below';
+    const textLine = Math.round(t.font.panel * 1.25);
+    const imagePadTop = below ? Math.max(4, Math.floor((cell - iconPx - textLine - 10) / 2)) : 0;
+    L.grid = {
+      cols, rows, colW, rowH, x, y, cell, gap, iconPx,
+      carousel: rows === 1,
+      radius: Math.min(t.launcher.cellRadius, Math.floor(cell / 2)),
+      labelsBelow: below,
+      imagePadTop,
+      textPadBottom: 8,
+      label: labelOn
+        ? {
+            align: 5, // LV_ALIGN_BOTTOM_MID
+            textAlign: 2, // LV_TEXT_ALIGN_CENTER
+            w: totalW - (colW - cell),
+            h: labelH,
+            offsetX: 0,
+            offsetY: -(fh + 6),
+            radius: Math.min(t.launcher.cellRadius, Math.floor(labelH / 2)),
+            padLeft: 0,
+          }
+        : null,
+    };
+  }
+  if (L.grid) adjustGrid(t, L);
+  return L;
+}
+
+// The quick editor's grid and name-label values, applied on top of the
+// layout worked out above.
+function adjustGrid(t, L) {
+  const G = t.geo;
+  const g = L.grid;
+  const { w: W, h: H } = SCREEN;
+  if (G.cellSize !== null || G.cellGap !== null) {
+    const top = t.header.height + 8;
+    const availH = H - t.footer.height - 8 - top - (g.label && g.label.align === 5 ? g.label.h + 10 : 0);
+    g.cell = G.cellSize ?? g.cell;
+    g.gap = G.cellGap ?? g.gap;
+    g.colW = g.cell + g.gap;
+    g.rowH = g.cell + g.gap;
+    if (t.launcher.layout !== 'rail') g.x = Math.floor((W - g.cols * g.colW) / 2);
+    g.y = top + Math.floor((availH - g.rows * g.rowH) / 2);
+    g.iconPx = Math.min(t.launcher.iconSize, Math.floor(g.cell * 0.9));
+    g.radius = Math.min(t.launcher.cellRadius, Math.floor(g.cell / 2));
+    if (g.label && g.label.align === 5) g.label.w = g.cols * g.colW - g.gap;
+    if (g.label && g.label.align === 7) {
+      g.label.offsetX = g.x + g.colW + 20;
+      g.label.w = W - g.label.offsetX - 24;
+    }
+  }
+  g.x += G.gridOffsetX;
+  g.y += G.gridOffsetY;
+  if (G.cellIconTop !== null) g.imagePadTop = G.cellIconTop;
+  g.textPadBottom = G.cellTextPadBottom;
+  g.textPadSide = G.cellTextPadSide;
+  g.border = G.cellBorder ?? (t.list.mark === 'none' ? 0 : t.list.markWidth);
+  const lab = g.label;
+  if (lab) {
+    lab.w = G.labelWidth ?? lab.w;
+    lab.h = G.labelHeight ?? lab.h;
+    lab.offsetX += G.labelOffsetX;
+    lab.offsetY += G.labelOffsetY;
+    lab.radius = G.labelRadius ?? Math.min(t.launcher.cellRadius, Math.floor(lab.h / 2));
+    lab.padLeft = G.labelPadLeft ?? lab.padLeft;
+    lab.padRight = G.labelPadRight;
+    lab.padTop = G.labelPadTop;
+    lab.padBottom = G.labelPadBottom;
+    lab.border = G.labelBorder;
+    if (G.labelTextAlign) lab.textAlign = TEXT_ALIGN[G.labelTextAlign];
+  }
+}
+
+// ---------------------------------------------------------------- scheme
+
+const SIDE = { none: 0, bottom: 1, left: 4, frame: 15 };
+const TEXT_ALIGN = { left: 1, center: 2, right: 3, hidden: 1 };
+// [navigation] ALIGNMENT: 3-5 are flex space-around, -between and -evenly.
+const NAV_ALIGN = { left: 0, center: 1, right: 2, around: 3, between: 4, evenly: 5, hidden: 0 };
+
+function section(name, pairs) {
+  const lines = [`[${name}]`];
+  for (const [k, v] of pairs) lines.push(`${k} = ${v}`);
+  return lines.join('\n');
+}
+
+
+// A fill with a different bottom colour becomes a top-to-bottom gradient.
+export function gradientDir(t, part) {
+  return col(t, `${part}.fill`) !== col(t, `${part}.fillEnd`) ? 1 : 0;
+}
+
+function navPairs(t) {
+  const hidden = t.footer.hints === 'hidden';
+  const pairs = [
+    ['ALIGNMENT', NAV_ALIGN[t.footer.hints]],
+    ['SPACING', t.geo.hintSpacing],
+  ];
+  for (const b of ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU']) {
+    pairs.push(
+      [`NAV_${b}_GLYPH`, ini(col(t, `hint.${b.toLowerCase()}.glyph`))],
+      [`NAV_${b}_GLYPH_ALPHA`, hidden ? 0 : 255],
+      [`NAV_${b}_GLYPH_RECOLOUR_ALPHA`, t.icons.tint ? 255 : 0],
+      [`NAV_${b}_TEXT`, ini(col(t, `hint.${b.toLowerCase()}.text`))],
+      [`NAV_${b}_TEXT_ALPHA`, hidden ? 0 : 255],
+    );
+  }
+  return pairs;
+}
+
+export function defaultIni(t, motion = motionOn(t)) {
+  const L = layout(t);
+  const wp = t.wallpaper;
+  const gradient = wp.mode === 'gradient';
+  const mark = t.list.mark;
+  const markW = mark === 'none' ? 0 : t.list.markWidth;
+  const clockHidden = t.header.clock === 'hidden';
+  const batteryAlpha = t.header.battery ? 255 : 0;
+
+  const s = [];
+  s.push(section('background', [
+    ['BACKGROUND', ini(col(t, 'screen.background'))],
+    // A video plays underneath the screen, which must be see-through there.
+    ['BACKGROUND_ALPHA', motion && t.wallpaper.motion.scope === 'all' ? 0 : 255],
+    ['BACKGROUND_GRADIENT_COLOR', ini(gradient ? col(t, 'screen.gradient') : col(t, 'screen.background'))],
+    ['BACKGROUND_GRADIENT_START', 0],
+    ['BACKGROUND_GRADIENT_STOP', 255],
+    ['BACKGROUND_GRADIENT_DIRECTION', gradient && !(motion && t.wallpaper.motion.scope === 'all') ? (wp.direction === 'horizontal' ? 2 : 1) : 0],
+    ['BACKGROUND_GRADIENT_DITHER', gradient ? 1 : 0],
+    ['BACKGROUND_GRADIENT_BLUR', 0],
+  ]));
+  s.push(section('animation', [
+    ['ANIMATION_DELAY', 100], ['ANIMATION_REPEAT', 0], ['ANIMATION_FOREGROUND', 0],
+    ['ANIMATION_POSITION', 4], ['ANIMATION_ALPHA', 255],
+  ]));
+  s.push(section('font', [
+    ['FONT_LIST_SIZE', t.font.list],
+    ['FONT_HEADER_SIZE', t.font.header],
+    ['FONT_FOOTER_SIZE', t.font.footer],
+    ['FONT_PANEL_SIZE', t.font.panel],
+    ['FONT_HEADER_PAD_TOP', t.geo.headerTextPadTop], ['FONT_HEADER_PAD_BOTTOM', t.geo.headerTextPadBottom],
+    ['FONT_HEADER_ICON_PAD_TOP', 0], ['FONT_HEADER_ICON_PAD_BOTTOM', 0],
+    ['FONT_FOOTER_PAD_TOP', t.geo.footerTextPadTop], ['FONT_FOOTER_PAD_BOTTOM', t.geo.footerTextPadBottom],
+    ['FONT_FOOTER_ICON_PAD_TOP', 0], ['FONT_FOOTER_ICON_PAD_BOTTOM', 0],
+    ['FONT_MESSAGE_PAD_TOP', L.overlay.msgPadTop], ['FONT_MESSAGE_PAD_BOTTOM', L.overlay.msgPadBottom],
+    ['FONT_MESSAGE_ICON_PAD_TOP', 0], ['FONT_MESSAGE_ICON_PAD_BOTTOM', 0],
+    ['FONT_LIST_PAD_TOP', t.geo.listTextPadTop], ['FONT_LIST_PAD_BOTTOM', 0],
+    ['FONT_LIST_PAD_LEFT', L.list.textX],
+    ['FONT_LIST_PAD_RIGHT', L.list.textPadRight],
+    ['FONT_LIST_ICON_PAD_TOP', 0], ['FONT_LIST_ICON_PAD_BOTTOM', 0],
+  ]));
+  s.push(section('status', [
+    ['ALIGN', t.header.clock === 'right' ? 0 : 1],
+    ['PADDING_LEFT', t.geo.statusPadLeft],
+    ['PADDING_RIGHT', t.geo.statusPadRight],
+  ]));
+  s.push(section('battery', [
+    ['BATTERY_NORMAL', ini(col(t, 'battery.normal'))],
+    ['BATTERY_ACTIVE', ini(col(t, 'battery.charging'))],
+    ['BATTERY_LOW', ini(col(t, 'battery.low'))],
+    ['BATTERY_NORMAL_ALPHA', batteryAlpha],
+    ['BATTERY_ACTIVE_ALPHA', batteryAlpha],
+    ['BATTERY_LOW_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('network', [
+    ['NETWORK_NORMAL', ini(col(t, 'status.normal'))], ['NETWORK_ACTIVE', ini(col(t, 'status.active'))],
+    ['NETWORK_NORMAL_ALPHA', batteryAlpha], ['NETWORK_ACTIVE_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('bluetooth', [
+    ['BLUETOOTH_NORMAL', ini(col(t, 'status.normal'))], ['BLUETOOTH_ACTIVE', ini(col(t, 'status.active'))],
+    ['BLUETOOTH_NORMAL_ALPHA', batteryAlpha], ['BLUETOOTH_ACTIVE_ALPHA', batteryAlpha],
+  ]));
+  s.push(section('date', [
+    ['DATETIME_TEXT', ini(col(t, 'clock.text'))],
+    ['DATETIME_ALPHA', clockHidden ? 0 : 255],
+    ['DATETIME_ALIGN', TEXT_ALIGN[t.header.clock]],
+    ['PADDING_LEFT', t.geo.clockPadLeft],
+    ['PADDING_RIGHT', t.geo.clockPadRight],
+  ]));
+  s.push(section('footer', [
+    ['FOOTER_HEIGHT', t.footer.height],
+    ['FOOTER_BACKGROUND', ini(col(t, 'footer.bar'))],
+    ['FOOTER_BACKGROUND_ALPHA', t.footer.barAlpha],
+    ['FOOTER_TEXT', ini(col(t, 'footer.text'))],
+    ['FOOTER_TEXT_ALPHA', 255],
+  ]));
+  s.push(section('header', [
+    ['HEADER_HEIGHT', t.header.height],
+    ['HEADER_BACKGROUND', ini(col(t, 'header.bar'))],
+    ['HEADER_BACKGROUND_ALPHA', t.header.barAlpha],
+    ['HEADER_TEXT', ini(col(t, 'header.title'))],
+    ['HEADER_TEXT_ALPHA', 255],
+    ['HEADER_TEXT_ALIGN', TEXT_ALIGN[t.geo.titleAlign]],
+    ['PADDING_LEFT', t.geo.titlePadLeft],
+    ['PADDING_RIGHT', t.geo.titlePadRight],
+  ]));
+  s.push(section('help', [
+    ['HELP_BACKGROUND', ini(col(t, 'help.fill'))], ['HELP_BACKGROUND_ALPHA', col(t, 'help.fillAlpha')],
+    ['HELP_BORDER', ini(col(t, 'help.border'))], ['HELP_BORDER_ALPHA', col(t, 'help.borderAlpha')],
+    ['HELP_CONTENT', ini(col(t, 'help.text'))], ['HELP_TITLE', ini(col(t, 'help.title'))],
+    ['HELP_RADIUS', L.overlay.helpRadius],
+  ]));
+  s.push(section('dialogue', [
+    ['DIALOGUE_BACKGROUND', ini(col(t, 'dlg.fill'))], ['DIALOGUE_BACKGROUND_ALPHA', col(t, 'dlg.fillAlpha')],
+    ['DIALOGUE_BORDER', ini(col(t, 'dlg.border'))], ['DIALOGUE_BORDER_ALPHA', col(t, 'dlg.borderAlpha')],
+    ['DIALOGUE_TITLE', ini(col(t, 'dlg.title'))], ['DIALOGUE_CONTENT', ini(col(t, 'dlg.text'))],
+    ['DIALOGUE_OPTION', ini(col(t, 'dlg.option'))], ['DIALOGUE_DIM_ALPHA', col(t, 'dlg.dim')],
+    ['DIALOGUE_SELECTION', ini(col(t, 'dlg.selection'))], ['DIALOGUE_SELECTION_ALPHA', col(t, 'dlg.selectionAlpha')],
+    ['DIALOGUE_RADIUS_MAIN', L.overlay.dlgRadius], ['DIALOGUE_RADIUS_SELECTED', L.overlay.dlgSelRadius],
+    ['DIALOGUE_SHADOW_COLOUR', '000000'], ['DIALOGUE_SHADOW_ALPHA', 0],
+    ['DIALOGUE_SHADOW_X_OFFSET', 0], ['DIALOGUE_SHADOW_Y_OFFSET', 0],
+    ['DIALOGUE_SHADOW_COLOUR_FOCUS', '000000'], ['DIALOGUE_SHADOW_ALPHA_FOCUS', 0],
+    ['DIALOGUE_SHADOW_X_OFFSET_FOCUS', 0], ['DIALOGUE_SHADOW_Y_OFFSET_FOCUS', 0],
+  ]));
+  s.push(section('navigation', navPairs(t)));
+  s.push(section('grid', [
+    // Grids are only switched on for the main menu, in muxlaunch.ini.
+    ['NAVIGATION_TYPE', 2],
+    ['BACKGROUND', ini(col(t, 'screen.background'))], ['BACKGROUND_ALPHA', 0],
+    ['COLUMN_COUNT', 0], ['ROW_COUNT', 0],
+  ]));
+  s.push(section('list', [
+    ['LIST_DEFAULT_RADIUS', L.list.radius],
+    ['LIST_DEFAULT_BACKGROUND', ini(col(t, 'item.fill'))],
+    ['LIST_DEFAULT_BACKGROUND_ALPHA', t.list.panelAlpha],
+    ['LIST_DEFAULT_GRADIENT_START', 255], ['LIST_DEFAULT_GRADIENT_STOP', 255], ['LIST_DEFAULT_GRADIENT_DIRECTION', 0],
+    ['LIST_DEFAULT_BORDER_WIDTH', L.list.markItem],
+    ['LIST_DEFAULT_BORDER_SIDE', SIDE[mark]],
+    ['LIST_DEFAULT_INDICATOR', ini(col(t, 'item.mark'))],
+    ['LIST_DEFAULT_INDICATOR_ALPHA', col(t, 'item.markAlpha')],
+    ['LIST_DEFAULT_TEXT', ini(col(t, 'item.text'))],
+    ['LIST_DEFAULT_TEXT_ALPHA', 255],
+    ['LIST_DEFAULT_GLYPH_PAD_LEFT', t.list.padLeft],
+    ['LIST_DEFAULT_GLYPH_PAD_RIGHT', L.list.glyphGap],
+    ['LIST_DEFAULT_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR', ini(col(t, 'listIcon.normal'))],
+    ['LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    // Dotted labels get the console's name scrolling when focused; wrapped
+    // ones never scroll (theme.c set_label_long_mode).
+    ['LIST_DEFAULT_LABEL_LONG_MODE', t.list.longNames === 'wrap' ? 0 : 1],
+    ['LIST_DEFAULT_SHADOW_COLOUR', '000000'], ['LIST_DEFAULT_SHADOW_ALPHA', 0],
+    ['LIST_DEFAULT_SHADOW_X_OFFSET', 0], ['LIST_DEFAULT_SHADOW_Y_OFFSET', 0],
+    ['LIST_DISABLED_TEXT', ini(col(t, 'item.disabled'))],
+    ['LIST_DISABLED_TEXT_ALPHA', 255],
+    ['LIST_FOCUS_BACKGROUND', ini(col(t, 'focusItem.fill'))],
+    ['LIST_FOCUS_BACKGROUND_ALPHA', t.list.focusFill],
+    ['LIST_FOCUS_GRADIENT_START', 255], ['LIST_FOCUS_GRADIENT_STOP', 255], ['LIST_FOCUS_GRADIENT_DIRECTION', 0],
+    ['LIST_FOCUS_BORDER_WIDTH', L.list.markFocus],
+    ['LIST_FOCUS_BORDER_SIDE', SIDE[mark]],
+    ['LIST_FOCUS_INDICATOR', ini(col(t, 'focusItem.mark'))],
+    ['LIST_FOCUS_INDICATOR_ALPHA', mark === 'none' ? 0 : 255],
+    ['LIST_FOCUS_TEXT', ini(col(t, 'focusItem.text'))],
+    ['LIST_FOCUS_TEXT_ALPHA', 255],
+    ['LIST_FOCUS_GLYPH_ALPHA', t.list.glyphs ? 255 : 0],
+    ['LIST_FOCUS_GLYPH_RECOLOUR', ini(col(t, 'listIcon.focus'))],
+    ['LIST_FOCUS_GLYPH_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    ['LIST_FOCUS_SHADOW_COLOUR', '000000'], ['LIST_FOCUS_SHADOW_ALPHA', 0],
+    ['LIST_FOCUS_SHADOW_X_OFFSET', 0], ['LIST_FOCUS_SHADOW_Y_OFFSET', 0],
+  ]));
+  s.push(section('image_list', [
+    ['IMAGE_LIST_ALPHA', 255], ['IMAGE_LIST_RADIUS', L.boxart.radius],
+    ['IMAGE_LIST_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_LIST_RECOLOUR_ALPHA', col(t, 'boxart.tintAlpha')],
+    ['IMAGE_LIST_PAD_TOP', 0], ['IMAGE_LIST_PAD_BOTTOM', 0], ['IMAGE_LIST_PAD_LEFT', 0], ['IMAGE_LIST_PAD_RIGHT', 0],
+    ['IMAGE_PREVIEW_ALPHA', 255], ['IMAGE_PREVIEW_RADIUS', Math.min(t.list.radius, 12)],
+    ['IMAGE_PREVIEW_RECOLOUR', ini(col(t, 'boxart.tint'))], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
+  ]));
+  s.push(section('charging', [
+    ['CHARGER_BACKGROUND', ini(col(t, 'charge.fill'))], ['CHARGER_BACKGROUND_ALPHA', col(t, 'charge.fillAlpha')],
+    ['CHARGER_TEXT', ini(col(t, 'charge.text'))], ['CHARGER_TEXT_ALPHA', 255], ['CHARGER_Y_POS', L.overlay.chargeY],
+  ]));
+  s.push(section('verbose', [
+    ['VERBOSE_BOOT_BACKGROUND', ini(col(t, 'load.fill'))], ['VERBOSE_BOOT_BACKGROUND_ALPHA', col(t, 'load.fillAlpha')],
+    ['VERBOSE_BOOT_TEXT', ini(col(t, 'load.text'))], ['VERBOSE_BOOT_TEXT_ALPHA', 255], ['VERBOSE_BOOT_Y_POS', L.overlay.loadY],
+  ]));
+  s.push(section('keyboard', [
+    ['OSK_BACKGROUND', ini(col(t, 'osk.fill'))], ['OSK_BACKGROUND_ALPHA', col(t, 'osk.fillAlpha')],
+    ['OSK_BORDER', ini(col(t, 'osk.border'))], ['OSK_BORDER_ALPHA', col(t, 'osk.borderAlpha')], ['OSK_RADIUS', L.overlay.oskRadius],
+    ['OSK_TEXT', ini(col(t, 'osk.text'))], ['OSK_TEXT_ALPHA', 255],
+    ['OSK_TEXT_FOCUS', ini(col(t, 'osk.textFocus'))], ['OSK_TEXT_FOCUS_ALPHA', 255],
+    ['OSK_ITEM_BACKGROUND', ini(col(t, 'osk.key'))], ['OSK_ITEM_BACKGROUND_ALPHA', col(t, 'osk.keyAlpha')],
+    ['OSK_ITEM_BACKGROUND_FOCUS', ini(col(t, 'osk.keyFocus'))], ['OSK_ITEM_BACKGROUND_FOCUS_ALPHA', col(t, 'osk.keyFocusAlpha')],
+    ['OSK_ITEM_BORDER', ini(col(t, 'osk.keyBorder'))], ['OSK_ITEM_BORDER_ALPHA', col(t, 'osk.keyBorderAlpha')],
+    ['OSK_ITEM_BORDER_FOCUS', ini(col(t, 'osk.keyBorderFocus'))], ['OSK_ITEM_BORDER_FOCUS_ALPHA', col(t, 'osk.keyBorderFocusAlpha')],
+    ['OSK_ITEM_RADIUS', L.overlay.oskKeyRadius],
+    ['OSK_ITEM_SHADOW_COLOUR', '000000'], ['OSK_ITEM_SHADOW_ALPHA', 0],
+    ['OSK_ITEM_SHADOW_X_OFFSET', 0], ['OSK_ITEM_SHADOW_Y_OFFSET', 0],
+    ['OSK_ITEM_SHADOW_COLOUR_FOCUS', '000000'], ['OSK_ITEM_SHADOW_ALPHA_FOCUS', 0],
+    ['OSK_ITEM_SHADOW_X_OFFSET_FOCUS', 0], ['OSK_ITEM_SHADOW_Y_OFFSET_FOCUS', 0],
+  ]));
+  s.push(section('notification', [
+    ['MSG_BACKGROUND', ini(col(t, 'msg.fill'))], ['MSG_BACKGROUND_ALPHA', col(t, 'msg.fillAlpha')],
+    ['MSG_BORDER', ini(col(t, 'msg.border'))], ['MSG_BORDER_ALPHA', col(t, 'msg.borderAlpha')],
+    ['MSG_RADIUS', L.overlay.msgRadius],
+    ['MSG_TEXT', ini(col(t, 'msg.text'))], ['MSG_TEXT_ALPHA', 255],
+    ['MSG_LEVEL_SUCCESS', ini(col(t, 'msg.success'))], ['MSG_LEVEL_WARNING', ini(col(t, 'msg.warning'))], ['MSG_LEVEL_ERROR', ini(col(t, 'msg.error'))],
+  ]));
+  s.push(section('bar', [
+    ['BAR_WIDTH', L.overlay.barWidth], ['BAR_HEIGHT', L.overlay.barHeight], ['BAR_Y_POS', L.overlay.barY],
+    ['BAR_BACKGROUND', ini(col(t, 'bar.fill'))], ['BAR_BACKGROUND_ALPHA', col(t, 'bar.fillAlpha')],
+    ['BAR_BORDER', ini(col(t, 'bar.border'))], ['BAR_BORDER_ALPHA', col(t, 'bar.borderAlpha')],
+    ['BAR_RADIUS', L.overlay.barRadius],
+    ['BAR_PROGRESS_WIDTH', L.overlay.barProgressWidth], ['BAR_PROGRESS_HEIGHT', L.overlay.barProgressHeight],
+    ['BAR_PROGRESS_BACKGROUND', ini(col(t, 'bar.track'))], ['BAR_PROGRESS_BACKGROUND_ALPHA', col(t, 'bar.trackAlpha')],
+    ['BAR_PROGRESS_ACTIVE_BACKGROUND', ini(col(t, 'bar.value'))], ['BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA', col(t, 'bar.valueAlpha')],
+    ['BAR_PROGRESS_RADIUS', L.overlay.barProgressRadius],
+    ['BAR_ICON', ini(col(t, 'bar.icon'))], ['BAR_ICON_ALPHA', col(t, 'bar.iconAlpha')],
+  ]));
+  s.push(section('roll', [
+    ['ROLL_TEXT', ini(col(t, 'roll.text'))], ['ROLL_TEXT_ALPHA', col(t, 'roll.textAlpha')],
+    ['ROLL_BACKGROUND', ini(col(t, 'roll.fill'))], ['ROLL_BACKGROUND_ALPHA', col(t, 'roll.fillAlpha')], ['ROLL_RADIUS', L.roll.radius],
+    ['ROLL_SELECT_TEXT', ini(col(t, 'roll.selectText'))], ['ROLL_SELECT_TEXT_ALPHA', col(t, 'roll.selectTextAlpha')],
+    ['ROLL_SELECT_BACKGROUND', ini(col(t, 'roll.selectFill'))], ['ROLL_SELECT_BACKGROUND_ALPHA', col(t, 'roll.selectFillAlpha')],
+    ['ROLL_SELECT_RADIUS', L.roll.selectRadius],
+    ['ROLL_BORDER_COLOUR', ini(col(t, 'roll.border'))], ['ROLL_BORDER_ALPHA', col(t, 'roll.borderAlpha')], ['ROLL_BORDER_RADIUS', L.roll.borderRadius],
+  ]));
+  s.push(section('counter', [
+    ['COUNTER_ALIGNMENT', { left: 0, center: 1, right: 2 }[L.counter.align]],
+    ['COUNTER_PADDING_AROUND', L.counter.pad], ['COUNTER_PADDING_SIDE', L.counter.side],
+    ['COUNTER_PADDING_TOP', L.counter.top],
+    ['COUNTER_BORDER_COLOUR', ini(col(t, 'counter.border'))], ['COUNTER_BORDER_ALPHA', col(t, 'counter.borderAlpha')],
+    ['COUNTER_BORDER_WIDTH', L.counter.border],
+    ['COUNTER_RADIUS', L.counter.radius],
+    ['COUNTER_BACKGROUND', ini(col(t, 'counter.fill'))], ['COUNTER_BACKGROUND_ALPHA', col(t, 'counter.fillAlpha')],
+    ['COUNTER_TEXT', ini(col(t, 'counter.text'))], ['COUNTER_TEXT_ALPHA', 255],
+    // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
+    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)], ['COUNTER_TEXT_SEPARATOR', ' / '],
+  ]));
+  s.push(section('misc', [
+    ['CONTENT_ITEM_COUNT', L.content.count],
+    ['CONTENT_ITEM_HEIGHT', 0],
+    ['CONTENT_HEIGHT', L.content.height],
+    ['CONTENT_WIDTH', L.list.width],
+    ['CONTENT_SIZE_TO_CONTENT', 0],
+    ['CONTENT_ALIGNMENT', 0],
+    ['CONTENT_PADDING_LEFT', L.list.x],
+    ['CONTENT_PADDING_TOP', t.geo.listTop],
+    ['ANIMATED_BACKGROUND', 0],
+    ['RANDOM_BACKGROUND', 0],
+    ['IMAGE_OVERLAY', 0],
+    ['NAVIGATION_TYPE', 0],
+    ['ANTIALIASING', 1],
+  ]));
+  s.push(section('terminal', [
+    ['FOREGROUND', ini(col(t, 'terminal.text'))], ['BACKGROUND', ini(col(t, 'terminal.background'))], ['FONT_SIZE', t.geo.terminalSize],
+  ]));
+  const g = themeGlyphSizes(t, L);
+  s.push(section('glyph', [['LIST', g.list], ['FOOTER', g.footer], ['HEADER', g.header], ['GRID', g.grid]]));
+  s.push(section('sdl', [
+    ['TEXTURE_BLEND_MODE', 1], ['DRAW_BLEND_MODE', 0],
+    ['RENDER_OFFSET_X', '0.0'], ['RENDER_OFFSET_Y', '0.0'],
+    ['SOLID_R', 0], ['SOLID_G', 0], ['SOLID_B', 0],
+  ]));
+  return s.join('\n\n') + '\n';
+}
+
+export function launchIni(t, motion = motionOn(t)) {
+  const bg = motion && t.wallpaper.motion.scope === 'main'
+    ? section('background', [['BACKGROUND_ALPHA', 0], ['BACKGROUND_GRADIENT_DIRECTION', 0]]) + '\n\n'
+    : '';
+  const L = layout(t);
+  const g = L.grid;
+  if (!g) return bg + section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]) + '\n';
+  const mark = t.list.mark;
+  const border = g.border;
+  const below = g.labelsBelow;
+  const pairs = [
+    ['NAVIGATION_TYPE', 2],
+    ['BACKGROUND', ini(col(t, 'screen.background'))], ['BACKGROUND_ALPHA', 0],
+    ['ALIGNMENT', 0], ['ALIGNMENT_X_OFFSET', 0], ['ALIGNMENT_Y_OFFSET', 0],
+    ['LOCATION_X', g.x], ['LOCATION_Y', g.y],
+    ['COLUMN_COUNT', g.cols], ['COLUMN_WIDTH', g.colW], ['COLUMN_PADDING', 0],
+    ['ROW_COUNT', g.rows], ['ROW_HEIGHT', g.rowH], ['ROW_PADDING', 0],
+    ['CELL_COLUMN_ALIGN', 1], ['CELL_ROW_ALIGN', 1],
+    ['CELL_WIDTH', g.cell], ['CELL_HEIGHT', g.cell],
+    ['CELL_RADIUS', g.radius], ['CELL_BORDER_WIDTH', border],
+    ['CELL_SHADOW', '000000'], ['CELL_SHADOW_WIDTH', 0], ['CELL_SHADOW_X_OFFSET', 0], ['CELL_SHADOW_Y_OFFSET', 0],
+    ['CELL_IMAGE_PADDING_TOP', g.imagePadTop],
+    ['CELL_TEXT_PADDING_BOTTOM', g.textPadBottom], ['CELL_TEXT_PADDING_SIDE', g.textPadSide], ['CELL_TEXT_LINE_SPACING', 0],
+    ['CELL_DEFAULT_BACKGROUND', ini(col(t, 'cell.fill'))], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.launcher.cellAlpha],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'cell.fillEnd'))],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_START', 0], ['CELL_DEFAULT_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'cell')],
+    ['CELL_DEFAULT_BORDER', ini(col(t, 'cell.mark'))], ['CELL_DEFAULT_BORDER_ALPHA', col(t, 'cell.markAlpha')],
+    ['CELL_DEFAULT_IMAGE_ALPHA', 255],
+    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(col(t, 'menuIcon.normal'))], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    ['CELL_DEFAULT_TEXT', ini(col(t, 'cell.text'))], ['CELL_DEFAULT_TEXT_ALPHA', below ? 255 : 0],
+    ['CELL_FOCUS_BACKGROUND', ini(col(t, 'cellFocus.fill'))], ['CELL_FOCUS_BACKGROUND_ALPHA', col(t, 'cellFocus.fillAlpha')],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'cellFocus.fillEnd'))],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_START', 0], ['CELL_FOCUS_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'cellFocus')],
+    ['CELL_FOCUS_BORDER', ini(col(t, 'cellFocus.mark'))], ['CELL_FOCUS_BORDER_ALPHA', border ? 255 : 0],
+    ['CELL_FOCUS_IMAGE_ALPHA', 255],
+    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(col(t, 'menuIcon.focus'))], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', t.icons.tint ? 255 : 0],
+    ['CELL_FOCUS_TEXT', ini(col(t, 'cellFocus.text'))], ['CELL_FOCUS_TEXT_ALPHA', below ? 255 : 0],
+  ];
+  const lab = g.label;
+  pairs.push(
+    ['CURRENT_ITEM_LABEL_ALIGNMENT', lab ? lab.align : 5],
+    ['CURRENT_ITEM_LABEL_WIDTH', lab ? lab.w : 0],
+    ['CURRENT_ITEM_LABEL_HEIGHT', lab ? lab.h : 0],
+    ['CURRENT_ITEM_LABEL_OFFSET_X', lab ? lab.offsetX : 0],
+    ['CURRENT_ITEM_LABEL_OFFSET_Y', lab ? lab.offsetY : -(t.footer.height + 6)],
+    ['CURRENT_ITEM_LABEL_RADIUS', lab ? lab.radius : 0],
+    ['CURRENT_ITEM_LABEL_BORDER_WIDTH', lab ? lab.border : 0],
+    ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'label.border'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', col(t, 'label.borderAlpha')],
+    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'label.fill'))],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', lab ? col(t, 'label.fillAlpha') : 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'label.fillEnd'))],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_START', 0], ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_STOP', 255],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'label')],
+    ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+    ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
+    ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
+    ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'label.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', lab ? 255 : 0],
+    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', lab ? lab.textAlign : 2], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', lab ? lab.padTop : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', lab ? lab.padBottom : 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', lab ? lab.padLeft : 0], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', lab ? lab.padRight : 0],
+  );
+  return bg + section('grid', pairs) + '\n';
+}
+
+export function exploreIni(t) {
+  const L = layout(t);
+  return (
+    // Content lists only: rows shrink to their names and line up centre or
+    // right (common/display/theme.c apply_size_to_content, common.c 738).
+    section('misc', [['CONTENT_WIDTH', L.plore.width], ...(t.geo.listAlign === 'left' ? [] : [['CONTENT_SIZE_TO_CONTENT', 1], ['CONTENT_ALIGNMENT', t.geo.listAlign === 'center' ? 1 : 2]])]) + '\n\n' +
+    section('image_list', [['IMAGE_LIST_PAD_LEFT', t.boxart.listWidth]]) + '\n'
+  );
+}
+
+// Every text file of the scheme, keyed by its path inside the archive.
+export function schemeFiles(input, motion) {
+  const t = normalize(input);
+  const base = `${RES}/scheme`;
+  const files = {
+    [`${base}/default.ini`]: defaultIni(t, motion ?? motionOn(t)),
+    [`${base}/muxlaunch.ini`]: launchIni(t, motion ?? motionOn(t)),
+  };
+  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) files[`${base}/${m}.ini`] = exploreIni(t);
+  return files;
+}
+
+// Minimal INI parser, used by the tests and the page's "show files" view.
+export function parseIni(text) {
+  const out = {};
+  let cur = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith(';') || line.startsWith('#')) continue;
+    const m = line.match(/^\[(.+)\]$/);
+    if (m) {
+      cur = out[m[1]] = out[m[1]] || {};
+      continue;
+    }
+    const i = line.indexOf('=');
+    if (i > 0 && cur) cur[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- archive
+
+const enc = new TextEncoder();
+
+// Size the frontend gives the list ("panel") font outside grid mode at 640x480.
+export const PANEL_DEFAULT_SIZE = 20;
+
+// Copy of a TTF/OTF whose glyphs render `1 / factor` times larger at the same
+// pixel size: only head.unitsPerEm changes.
+// The list text copy of the font: em square scaled by `factor` and, as the
+// OFL asks of a modified font, renamed so it does not carry a reserved name.
+export function scaleFont(bytes, factor, family = 'musth panel 1') {
+  return renameFont(scaleEm(bytes, factor), family);
+}
+
+// The family name of the modified list font: plain, never a font's own name.
+function panelFamily(font) {
+  return `musth panel ${FONTS.indexOf(font) + 1}`;
+}
+
+// All files of the theme, as {path, data} with data a string or Uint8Array.
+// `assets`:
+//   font:        Uint8Array of the TTF            (required)
+//   fontLicense: string, the font's OFL.txt      (required)
+//   wallpaper:   Uint8Array PNG, 640x480          (only when wallpaper.mode is 'image')
+//   preview:     Uint8Array PNG, 640x480          (optional, Theme Picker preview)
+export function themeEntries(input, assets = {}) {
+  const t = normalize(input);
+  const L = layout(t);
+  const font = fontById(t.font.id);
+  const entries = [];
+  const add = (path, data) => entries.push({ path, data: typeof data === 'string' ? enc.encode(data) : data });
+
+  add('version.txt', THEME_VERSION + '\n');
+  add('name.txt', t.name + '\n');
+  add(
+    'credits.txt',
+    `${t.name}${t.author ? ' by ' + t.author : ''}\n` +
+      'Made with musth.\n' +
+      `Font: ${font.name}, SIL Open Font License 1.1 (font/OFL.txt).\n` +
+      (t.font.list !== PANEL_DEFAULT_SIZE
+        ? `List font (font/panel/default.ttf): a modified copy of ${font.name} (em size changed for the list text size), renamed "${panelFamily(font)}", under the same licence.\n`
+        : '') +
+      'Icons: drawn for musth.\n',
+  );
+
+  // The moving background needs the encoded video; without it (command-line
+  // export) the theme keeps its still background.
+  const motion = motionOn(t) && Boolean(assets.motionVideo);
+  for (const [path, text] of Object.entries(schemeFiles(t, motion))) add(path, text);
+
+  if (assets.preview) add(`${RES}/preview.png`, assets.preview);
+  if (motion) {
+    // As the stock theme does: an H.264 MP4 under image/wall/<screen>.mp4, or
+    // image/background.mp4 for every screen. The first frame as PNG is what
+    // shows when the console's Video Wallpaper setting is off.
+    const all = t.wallpaper.motion.scope === 'all';
+    add(all ? `${RES}/image/background.mp4` : `${RES}/image/wall/muxlaunch.mp4`, assets.motionVideo);
+    if (assets.motionPoster) add(all ? `${RES}/image/wall/default.png` : `${RES}/image/wall/muxlaunch.png`, assets.motionPoster);
+    if (t.wallpaper.motion.saver) add(`${RES}/image/screensaver.mp4`, assets.motionVideo);
+  }
+  if (t.wallpaper.mode === 'image' && assets.wallpaper && !(motion && t.wallpaper.motion.scope === 'all')) {
+    add(`${RES}/image/wall/default.png`, assets.wallpaper);
+  }
+
+  // Icons: built-in line icons as white SVG the frontend recolours, or, with
+  // tinting off, drawn in their final colour. A user icon replaces the file
+  // under the same name; .svg is looked up before .png, so only one is shipped.
+  const stroke = t.icons.stroke;
+  const custom = t.icons.custom;
+  const builtInColour = (group, name, dir) => {
+    if (t.icons.tint || group === 'header') return '#ffffff';
+    if (group === 'footer') return col(t, `hint.${name === 'start' ? 'menu' : name}.glyph`);
+    return dir.includes('/grid/') ? col(t, 'menuIcon.normal') : col(t, 'listIcon.normal');
+  };
+  const iconFile = (dir, group, name, parts) => {
+    const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
+    const hidden = group === 'header' && !t.header.battery;
+    if (custom[key] && !hidden) {
+      add(`${dir}/${name}.${iconKind(custom[key])}`, dataBytes(custom[key]));
+    } else {
+      // Glyph alpha keys only stop the recolouring, so a hidden battery or
+      // network icon has to be an empty picture.
+      add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke, builtInColour(group, name, dir)));
+    }
+  };
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const [name, parts] of Object.entries(icons)) iconFile(`glyph/${group}`, group, name, parts);
+  }
+  if (L.grid) {
+    for (const [name, parts] of Object.entries(ICONS.muxlaunch)) iconFile(`${RES}/image/grid/muxlaunch`, 'muxlaunch', name, parts);
+  }
+  // Icons musth does not draw: the console uses its system icon unless the
+  // user supplied one, which is shipped under the name the frontend looks up.
+  for (const [key, url] of Object.entries(custom)) {
+    const [group, name] = key.split('/');
+    if (key === 'header/battery' || (ICONS[group] && ICONS[group][name])) continue;
+    add(`glyph/${group}/${name}.${iconKind(url)}`, dataBytes(url));
+  }
+
+  if (!assets.font) throw new Error('font bytes missing');
+  add('font/default.ttf', assets.font);
+  add('font/OFL.txt', assets.fontLicense || '');
+  // 2606.0 draws list text with the "panel" font section, and outside grid
+  // mode that section always gets the device default size (20 px at 640x480),
+  // whatever FONT_LIST_SIZE says. A copy of the font with a smaller em square
+  // renders larger at the same pixel size, which gives lists the chosen size.
+  // The grid copy keeps the original so FONT_PANEL_SIZE still applies there.
+  if (t.font.list !== PANEL_DEFAULT_SIZE) {
+    add('font/panel/default.ttf', scaleFont(assets.font, PANEL_DEFAULT_SIZE / t.font.list, panelFamily(font)));
+    add('font/panel/grid/default.ttf', assets.font);
+  }
+
+  const saved = clone(t);
+  if (saved.wallpaper.image) saved.wallpaper.image = '';
+  if (saved.wallpaper.motion.video) saved.wallpaper.motion.video = '';
+  add('musth.json', JSON.stringify(saved, null, 2) + '\n');
+  return entries;
+}

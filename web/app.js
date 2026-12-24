@@ -1,0 +1,600 @@
+// The builder page: screens, overlays and parts on the left, the preview in
+// the middle (zoomable, drawn at the console's 640x480), one inspector on
+// the right for the selected part or, with nothing selected, the theme.
+import * as K from './ui.js';
+import * as Z from './zoom.js';
+
+const { state, el } = K;
+const $ = (id) => document.getElementById(id);
+let view = 'screen'; // or 'icons'
+let regions = [];
+let hover = null;
+
+// ---------------------------------------------------------------- collapsible sections
+
+// A <details> section whose open state is kept between reloads.
+function section(key, title, { open = true, cls = '' } = {}) {
+  const d = el('details', cls);
+  const k = `${key}:${title}`;
+  d.open = state.ui.open[k] ?? open;
+  d.append(el('summary', '', title));
+  d.addEventListener('toggle', () => K.setUi('open', { ...state.ui.open, [k]: d.open }));
+  return d;
+}
+
+// ---------------------------------------------------------------- top bar
+
+function buildTop() {
+  const top = $('top');
+  const find = K.findBox(go, { placeholder: 'Find a setting  (/)' });
+  const open = el('button', 'ghost', 'Open…');
+  const save = el('button', 'ghost', 'Save');
+  const exp = el('button', 'mini', 'Export .muxthm');
+  open.title = 'Open a theme file (.json)';
+  save.title = 'Save the theme as a file (.json)';
+  open.addEventListener('click', K.openJson);
+  save.addEventListener('click', K.saveJson);
+  exp.addEventListener('click', K.exportArchive);
+  const menu = el('button', 'icon-btn', '☰');
+  menu.type = 'button';
+  menu.dataset.popAnchor = '1';
+  menu.setAttribute('aria-label', 'Page menu');
+  menu.addEventListener('click', () => {
+    const m = el('div', 'menu');
+    const keys = el('div', 'menu-note');
+    keys.textContent = 'Keys: 1–4 screens, 5 icons, arrows move the focus, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
+    const classic = el('a', 'menu-item', 'Open the classic page');
+    classic.href = 'classic/';
+    m.append(keys, classic);
+    K.popAt(menu, m);
+  });
+  const warn = el('span', 'storage-warn');
+  warn.setAttribute('role', 'status');
+  const warnSave = el('button', 'mini', 'Save to a file');
+  warnSave.type = 'button';
+  warnSave.addEventListener('click', K.saveJson);
+  warn.append(el('span', '', 'Too large to keep after a reload'), warnSave);
+  warn.title = 'Browsers keep about 5 MB per site; this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.';
+  const syncWarn = () => (warn.hidden = state.storage !== 'too-big');
+  syncWarn();
+  K.on((what) => what === 'storage' && syncWarn());
+  top.append(el('span', 'brand', 'musth'), K.nameField(), warn, K.historyButtons(), find, el('span', 'spacer'), open, save, exp, K.consoleWidget(), menu);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !e.target.closest('input, select, textarea')) {
+      e.preventDefault();
+      find.focusInput();
+    }
+  });
+}
+
+function go(e) {
+  if (e.part) {
+    showScreen();
+    K.goToPart(e.part);
+  } else if (e.overlay) {
+    showScreen();
+    K.setOverlay(e.overlay);
+  } else if (e.screen === 'icons') showIcons();
+  else if (e.screen) {
+    showScreen();
+    K.setScreen(e.screen);
+  } else if (e.group) {
+    K.setUi('group', e.group);
+    K.select(null);
+    buildInspector();
+  } else if (e.console) K.toast('Console actions are at the top right: Send, and ••• for the others.');
+  else if (e.zoom) K.toast('Zoom: the buttons above the preview, ⌘ or Ctrl with the wheel, or + − 0.');
+}
+
+// ---------------------------------------------------------------- left column
+
+const thumbs = [];
+let partsList;
+let libBtn;
+function buildLeft() {
+  const left = $('left');
+  left.replaceChildren();
+  thumbs.length = 0;
+  const vs = K.variantSelect();
+  const ss = section('left', 'Screens');
+  const sg = el('div', 'screens');
+  K.SCREENS.forEach(([id, name], i) => {
+    const b = el('button', 'thumb');
+    b.type = 'button';
+    const c = el('canvas');
+    const cap = el('span');
+    cap.append(document.createTextNode(name + ' '), Object.assign(el('kbd'), { textContent: String(i + 1) }));
+    b.append(c, cap);
+    b.addEventListener('click', () => {
+      showScreen();
+      K.setScreen(id);
+    });
+    sg.append(b);
+    thumbs.push({ b, c, screen: id, overlay: 'none', kind: 'screen' });
+  });
+  libBtn = el('button', 'mini lib-link', 'Icon library  (5)');
+  libBtn.addEventListener('click', showIcons);
+  ss.append(sg, libBtn);
+  const os = section('left', 'Over the screen');
+  const og = el('div', 'overlays');
+  for (const [id, name] of K.OVERLAY_LIST) {
+    const b = el('button', 'thumb');
+    b.type = 'button';
+    const c = el('canvas');
+    b.append(c, el('span', '', name));
+    b.title = `Show ${name} over the screen (click again to hide)`;
+    b.addEventListener('click', () => {
+      showScreen();
+      K.setOverlay(state.overlay === id ? 'none' : id);
+    });
+    og.append(b);
+    thumbs.push({ b, c, screen: null, overlay: id, kind: 'overlay', name });
+  }
+  os.append(og);
+  const ps = section('left', 'Parts on this screen');
+  partsList = el('div', 'parts');
+  ps.append(partsList);
+  left.append(vs, ss, os, ps);
+}
+
+function syncLeft() {
+  for (const t of thumbs) {
+    const on = t.kind === 'screen' ? view === 'screen' && state.screen === t.screen : state.overlay === t.overlay;
+    t.b.setAttribute('aria-current', String(on));
+    if (t.kind === 'overlay') {
+      const ok = K.overlayAllowed(t.overlay, state.screen);
+      t.b.disabled = !ok;
+      t.b.title = ok ? `Show ${t.name} over the screen (click again to hide)` : `${t.name} is not shown over the ${K.SCREENS.find(([s]) => s === state.screen)[1]} screen on the console`;
+    }
+  }
+  if (libBtn) libBtn.setAttribute('aria-current', String(view === 'icons'));
+  partsList.replaceChildren(...K.partsOf(regions).map((p) => {
+    const b = el('button', '', K.partTitle(p.id));
+    b.type = 'button';
+    b.setAttribute('aria-current', String(state.part?.id === p.id));
+    b.addEventListener('click', () => K.select({ id: p.id, name: p.region.name, group: p.region.group }));
+    b.addEventListener('mouseenter', () => {
+      hover = { id: p.id };
+      drawMarks();
+    });
+    b.addEventListener('mouseleave', () => {
+      hover = null;
+      drawMarks();
+    });
+    return b;
+  }));
+}
+
+let thumbTimer = 0;
+function drawThumbs() {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(async () => {
+    for (const t of thumbs) {
+      const under = t.screen || (K.overlayAllowed(t.overlay, state.screen) ? state.screen : K.overlayScreens(t.overlay)[0]);
+      await K.draw(t.c, { screen: under, overlay: t.overlay, scale: t.kind === 'screen' ? 0.25 : 0.18 });
+    }
+  }, 250);
+}
+
+// ---------------------------------------------------------------- stage and zoom
+
+let viewC;
+let viewport;
+let wrap;
+let marks;
+let zoomOut;
+let overlayChip;
+let z = 1;
+
+function buildStage() {
+  const bar = $('stage-bar');
+  const minus = el('button', 'icon-btn', '−');
+  const plus = el('button', 'icon-btn', '+');
+  zoomOut = el('output', 'zoom-value');
+  const fit = el('button', 'mini', 'Fit');
+  const one = el('button', 'mini', '100%');
+  minus.setAttribute('aria-label', 'Zoom out');
+  plus.setAttribute('aria-label', 'Zoom in');
+  minus.title = 'Zoom out (−)';
+  plus.title = 'Zoom in (+)';
+  fit.title = 'Fit the preview to the window';
+  one.title = 'The console’s own size (0)';
+  for (const b of [minus, plus, fit, one]) b.type = 'button';
+  minus.addEventListener('click', () => zoomTo(Z.step(z, -1)));
+  plus.addEventListener('click', () => zoomTo(Z.step(z, 1)));
+  fit.addEventListener('click', () => zoomTo('fit'));
+  one.addEventListener('click', () => zoomTo(1));
+  const zoomBox = el('div', 'zoom');
+  zoomBox.append(minus, zoomOut, plus, fit, one);
+  overlayChip = el('span', 'chip-overlay');
+  bar.append(zoomBox, overlayChip, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows move the focus · Esc lets go'));
+
+  wrap = $('view-wrap');
+  viewport = $('viewport');
+  viewC = $('view');
+  marks = $('marks');
+  viewC.width = K.SCREEN.w;
+  viewC.height = K.SCREEN.h;
+  viewC.addEventListener('mousemove', (e) => {
+    if (panning) return;
+    const g = regionUnder(e);
+    const next = g ? { id: g.id, name: g.name } : null;
+    if (JSON.stringify(next) !== JSON.stringify(hover)) {
+      hover = next;
+      drawMarks();
+    }
+  });
+  viewC.addEventListener('mouseleave', () => {
+    hover = null;
+    drawMarks();
+  });
+  viewC.addEventListener('click', (e) => {
+    if (dragged || spaceDown) return;
+    viewC.focus();
+    const g = regionUnder(e);
+    K.select(g ? { id: g.id, name: g.name, group: g.group } : null);
+  });
+  viewport.addEventListener('scroll', drawMarks);
+  new ResizeObserver(() => {
+    if (state.ui.zoom === 'fit') applyZoom('fit');
+    drawMarks();
+  }).observe(viewport);
+  wireZoomInput();
+  $('shot-close').addEventListener('click', () => {
+    K.consoleState.shot = null;
+    syncShot();
+  });
+}
+
+function regionUnder(e) {
+  const r = viewC.getBoundingClientRect();
+  const p = Z.toBitmap(e.clientX, e.clientY, r, r.width / K.SCREEN.w);
+  return Z.hit(regions, p.x, p.y);
+}
+
+// The bitmap stays 640x480; only its displayed size changes. At 100% and
+// above it is scaled nearest-neighbour (hard pixels); below 100% the
+// browser's smooth downscaling is used.
+function applyZoom(target, anchor) {
+  const mode = target === 'fit' ? 'fit' : Z.clamp(Number(target) || 1);
+  const pad = 2 * (24 + 14);
+  const next = mode === 'fit' ? Z.fit(viewport.clientWidth - pad, viewport.clientHeight - pad, 640, 480, window.devicePixelRatio || 1) : mode;
+  const before = viewC.getBoundingClientRect();
+  const z0 = z;
+  z = next;
+  viewC.style.width = `${Math.round(K.SCREEN.w * z)}px`;
+  viewC.style.height = `${Math.round(K.SCREEN.h * z)}px`;
+  viewC.classList.toggle('pixelated', z >= 1);
+  zoomOut.textContent = Z.percent(z);
+  if (anchor) {
+    const after = viewC.getBoundingClientRect();
+    const s = Z.anchoredScroll({ scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop, before, after, z0, z1: z, clientX: anchor.x, clientY: anchor.y });
+    viewport.scrollLeft = s.scrollLeft;
+    viewport.scrollTop = s.scrollTop;
+  }
+  drawMarks();
+}
+
+function zoomTo(target, anchor) {
+  K.setUi('zoom', target);
+  if (!anchor) {
+    const r = viewport.getBoundingClientRect();
+    anchor = { x: r.left + viewport.clientWidth / 2, y: r.top + viewport.clientHeight / 2 };
+  }
+  applyZoom(target, anchor);
+}
+
+let panning = false;
+let spaceDown = false;
+let dragged = false;
+function wireZoomInput() {
+  // ⌘/Ctrl + wheel and trackpad pinch (which arrives as Ctrl + wheel) step
+  // through the zoom levels, keeping the point under the pointer.
+  let acc = 0;
+  viewport.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    acc += e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY;
+    if (Math.abs(acc) < 40) return;
+    const dir = acc < 0 ? 1 : -1;
+    acc = 0;
+    zoomTo(Z.step(z, dir), { x: e.clientX, y: e.clientY });
+  }, { passive: false });
+  // Space + drag or the middle button pans.
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && view === 'screen' && !e.target.closest('input, select, textarea, button, a')) {
+      if (!spaceDown) {
+        spaceDown = true;
+        viewport.classList.add('grab');
+      }
+      e.preventDefault();
+    }
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      spaceDown = false;
+      viewport.classList.remove('grab');
+    }
+  });
+  viewport.addEventListener('mousedown', (e) => {
+    if (!(e.button === 1 || (e.button === 0 && spaceDown))) return;
+    e.preventDefault();
+    panning = true;
+    dragged = false;
+    const start = { x: e.clientX, y: e.clientY, l: viewport.scrollLeft, t: viewport.scrollTop };
+    viewport.classList.add('grabbing');
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - start.x) + Math.abs(ev.clientY - start.y) > 3) dragged = true;
+      viewport.scrollLeft = start.l - (ev.clientX - start.x);
+      viewport.scrollTop = start.t - (ev.clientY - start.y);
+    };
+    const up = () => {
+      panning = false;
+      viewport.classList.remove('grabbing');
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      setTimeout(() => (dragged = false), 0);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  });
+  viewport.addEventListener('auxclick', (e) => e.button === 1 && e.preventDefault());
+  // + − 0 zoom (not while typing).
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest('input[type="text"], input[type="search"], select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (view !== 'screen') return;
+    if (e.key === '+' || e.key === '=') zoomTo(Z.step(z, 1));
+    else if (e.key === '-' || e.key === '_') zoomTo(Z.step(z, -1));
+    else if (e.key === '0') zoomTo(1);
+    else return;
+    e.preventDefault();
+  });
+}
+
+// Outlines and the part's name are drawn on a canvas the size of the view
+// area in screen pixels, so they stay one line thick at any zoom.
+function drawMarks() {
+  if (!marks || view !== 'screen') return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = wrap.clientWidth;
+  const H = wrap.clientHeight;
+  if (marks.width !== Math.round(W * dpr) || marks.height !== Math.round(H * dpr)) {
+    marks.width = Math.round(W * dpr);
+    marks.height = Math.round(H * dpr);
+    marks.style.width = `${W}px`;
+    marks.style.height = `${H}px`;
+  }
+  const ctx = marks.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const w = wrap.getBoundingClientRect();
+  const r = viewC.getBoundingClientRect();
+  const zz = r.width / K.SCREEN.w;
+  const ox = r.left - w.left;
+  const oy = r.top - w.top;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, viewport.clientWidth, viewport.clientHeight);
+  ctx.clip();
+  const find = (p) => p && (regions.find((g) => g.id === p.id && (p.name === undefined || g.name === p.name)) || regions.find((g) => g.id === p.id));
+  const box = (g) => ({
+    x: Math.round(ox + g.x * zz) + 0.5,
+    y: Math.round(oy + g.y * zz) + 0.5,
+    w: Math.max(2, Math.round(g.w * zz) - 1),
+    h: Math.max(2, Math.round(g.h * zz) - 1),
+  });
+  const sel = find(state.part);
+  if (sel) {
+    const b = box(sel);
+    ctx.strokeStyle = '#2f5bd3';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+  }
+  const hov = find(hover);
+  if (hov) {
+    const b = box(hov);
+    ctx.strokeStyle = '#2f5bd3';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.setLineDash([]);
+    const text = K.partTitle(hov.id);
+    ctx.font = '700 12px "UI", system-ui, sans-serif';
+    const tw = ctx.measureText(text).width + 12;
+    const lx = Math.min(viewport.clientWidth - tw - 2, Math.max(2, b.x));
+    const ly = b.y >= 22 ? b.y - 20 : b.y + b.h + 2;
+    ctx.fillStyle = '#2f5bd3';
+    ctx.beginPath();
+    ctx.roundRect(lx, ly, tw, 18, 4);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, lx + 6, ly + 13);
+  }
+  ctx.restore();
+}
+
+function syncChip() {
+  overlayChip.replaceChildren();
+  overlayChip.hidden = state.overlay === 'none';
+  if (state.overlay === 'none') return;
+  const x = el('button', '', '×');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'Hide the overlay');
+  x.addEventListener('click', () => K.setOverlay('none'));
+  overlayChip.append(document.createTextNode(`Over it: ${K.OVERLAYS.find(([i]) => i === state.overlay)[1]}`), x);
+}
+
+let drawing = false;
+let drawAgain = false;
+async function drawMain() {
+  if (view !== 'screen') return;
+  if (drawing) {
+    drawAgain = true;
+    return;
+  }
+  drawing = true;
+  try {
+    regions = await K.draw(viewC, { live: true });
+  } catch (e) {
+    K.fail(e);
+  }
+  drawing = false;
+  drawMarks();
+  syncLeft();
+  if (drawAgain) {
+    drawAgain = false;
+    drawMain();
+  }
+}
+const redraw = K.frameThrottle(drawMain);
+
+// Keep drawing while something on the preview moves: the moving background,
+// a long name scrolling, the counter about to hide.
+setInterval(() => {
+  if (view !== 'screen' || document.hidden) return;
+  const t = state.theme;
+  const m = t.wallpaper.motion;
+  const moving = K.motionOn(t) && (m.scope === 'all' || state.screen === 'main') && state.preview.playMotion;
+  const since = performance.now() - state.lastMove;
+  const counter = state.screen === 'content' && t.list.counterHide > 0 && since < t.list.counterHide * 1000 + 200;
+  if (moving || regions.animating || counter) redraw();
+}, 50);
+
+function showIcons() {
+  view = 'icons';
+  K.select(null);
+  $('view-wrap').hidden = true;
+  $('stage-bar').hidden = true;
+  const lib = $('library');
+  if (!lib.children.length) lib.append(K.iconLibrary());
+  lib.hidden = false;
+  K.syncControls();
+  syncLeft();
+}
+
+function showScreen() {
+  if (view === 'screen') return;
+  view = 'screen';
+  $('library').hidden = true;
+  $('view-wrap').hidden = false;
+  $('stage-bar').hidden = false;
+  applyZoom(state.ui.zoom);
+  redraw();
+}
+
+function syncShot() {
+  const s = K.consoleState.shot;
+  $('shot').hidden = !s;
+  if (s) {
+    $('shot-img').src = s.url;
+    $('shot-caption').textContent = s.caption;
+  }
+}
+
+// ---------------------------------------------------------------- inspector
+
+function buildInspector() {
+  const box = $('inspector');
+  box.replaceChildren();
+  const head = el('div', 'insp-head');
+  const body = el('div', 'insp-body');
+  box.append(head, body);
+  const part = state.part;
+  const sec = part && K.partSections(part);
+  if (sec) {
+    const reset = el('button', 'mini', 'Reset');
+    reset.title = `Put this part back as in ${state.baseName}`;
+    reset.addEventListener('click', () => K.resetPart(part));
+    const close = el('button', 'icon-btn', '×');
+    close.setAttribute('aria-label', 'Close the part and show the theme settings');
+    close.addEventListener('click', () => K.select(null));
+    head.append(el('h2', '', sec.title));
+    if (sec.note) head.append(K.noteMark(sec.note));
+    head.append(reset, close);
+    for (const [title, rows, note] of [['Colour', sec.colour], ['Shape', sec.shape], ['Text', sec.text, sec.textNote]]) {
+      if (!rows.length && !note) continue;
+      const d = section('insp', title, { cls: 'insp-sec' });
+      if (note) d.querySelector('summary').append(K.noteMark(note));
+      d.append(...rows);
+      if (!rows.length) d.append(el('div', 'dim', 'Nothing to set here in 2606.0.'));
+      body.append(d);
+    }
+    K.syncControls();
+    return;
+  }
+  head.append(el('h2', '', 'Theme'), el('span', 'dim', 'Select a part to inspect it'));
+  const groups = [...K.themeGroups(), { title: 'Scheme files', rows: () => [K.schemeView()] }];
+  for (const g of groups) {
+    const d = el('details', 'insp-sec');
+    d.open = g.title === state.ui.group;
+    d.append(el('summary', '', g.title));
+    let filled = false;
+    const fill = () => {
+      if (filled) return;
+      filled = true;
+      d.append(...g.rows());
+      K.syncControls();
+    };
+    if (d.open) fill();
+    d.addEventListener('toggle', () => {
+      if (d.open) {
+        fill();
+        K.setUi('group', g.title);
+      }
+    });
+    body.append(d);
+  }
+  K.syncControls();
+}
+
+// ---------------------------------------------------------------- wiring
+
+let lastPart = null;
+K.on((what) => {
+  if (what === 'select' || what === 'screen') {
+    if (what === 'screen' && view !== 'screen') showScreen();
+    const key = JSON.stringify(state.part);
+    if (key !== lastPart || what === 'screen') {
+      lastPart = key;
+      buildInspector();
+    }
+    syncChip();
+  }
+  if (what === 'console') {
+    syncShot();
+    return;
+  }
+  redraw();
+  if (what === 'theme' || what === 'screen' || what === 'preview') drawThumbs();
+  if (what === 'select' || what === 'screen') drawMarks();
+});
+
+K.wireKeys({
+  onEscape: () => {
+    if (view === 'icons') showScreen();
+    else K.select(null);
+  },
+  onIcons: showIcons,
+  onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body),
+});
+
+(async () => {
+  K.restore();
+  buildTop();
+  buildStage();
+  buildLeft();
+  buildInspector();
+  syncChip();
+  applyZoom(state.ui.zoom);
+  redraw();
+  K.checkConsole();
+  try {
+    await K.loadVariants();
+  } catch (e) {
+    K.fail(e);
+  }
+  buildLeft();
+  buildInspector();
+  drawThumbs();
+  redraw();
+})();

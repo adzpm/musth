@@ -1,0 +1,1698 @@
+// The builder page's state and building blocks: the theme with undo and
+// redo, the page state kept between reloads, drawing the preview with the
+// renderer, controls built from the control definitions (defs.js), files,
+// console actions, the icon library and the media helpers. app.js places
+// these on the page.
+
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes } from './scheme.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from './render.js';
+import { fontById } from './fonts.js';
+import { makeZip } from './zip.js';
+import { makeMp4, mp4VideoCodec } from './mp4.js';
+import { paintMotion } from './motion.js';
+import { ICONS } from './icons.js';
+import { GLYPHS } from './glyphs.js';
+import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens } from './defs.js';
+export { overlayAllowed, overlayScreens };
+import { createHistory } from './history.js';
+import { partReset } from './reset.js';
+import { serverTransport, STATE_TEXT, glyphWarning } from './console.js';
+import { confirmDiscard } from './discard.js';
+
+export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
+
+// The console transport (console.js): the local server's for now.
+export const transport = serverTransport();
+
+export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
+export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
+
+
+// ---------------------------------------------------------------- state
+
+// Each history step holds the theme and what it started from (the variant
+// or file loaded last), so undo across "Start from" brings both back.
+const entry = (theme, base = theme, baseName = theme.name) => ({ theme, base, baseName });
+// What a step adds: the media strings the step before did not hold, plus a
+// little for the rest. Media are shared between steps (copy() keeps strings),
+// so only new pictures and videos count; the history keeps at most ~150 MB.
+function stepCost(prev, next) {
+  const had = new Set([...mediaOf(prev.theme), ...mediaOf(prev.base)]);
+  let bytes = 20_000;
+  for (const m of [...mediaOf(next.theme), ...mediaOf(next.base)]) if (!had.has(m)) bytes += m.length;
+  return bytes;
+}
+const hist = createHistory(entry(normalize(DEFAULT_THEME), normalize(DEFAULT_THEME), 'Default'), { now: () => performance.now(), cost: stepCost, maxCost: 150 * 1024 * 1024 });
+
+export const state = {
+  get theme() {
+    return hist.present.theme;
+  },
+  // The variant or file loaded last: "reset" and "Start from" refer to it.
+  get base() {
+    return hist.present.base;
+  },
+  get baseName() {
+    return hist.present.baseName;
+  },
+  screen: 'main',
+  overlay: 'none',
+  focus: { main: 0, content: 1, settings: 0, passcode: 0 },
+  part: null, // { id, name?, group? }
+  preview: { showTitle: false, playMotion: true },
+  variants: [],
+  // Page layout, kept between reloads.
+  ui: { zoom: 'fit', open: {}, group: 'Colours' },
+  storage: 'kept', // or 'too-big': the theme is not kept between reloads
+  lastMove: performance.now(),
+};
+
+const listeners = new Set();
+export function on(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+export function emit(what = 'theme') {
+  for (const fn of listeners) fn(what);
+  saveSoon();
+}
+
+// Every edit of the theme goes through here.
+export function commit(next, key = '') {
+  hist.commit(entry(normalize(next), state.base, state.baseName), key);
+  emit('theme');
+}
+export const canUndo = () => hist.canUndo;
+export const canRedo = () => hist.canRedo;
+export function undo() {
+  if (!hist.canUndo) return;
+  hist.undo();
+  emit('theme');
+}
+export function redo() {
+  if (!hist.canRedo) return;
+  hist.redo();
+  emit('theme');
+}
+
+// Changes since the theme was last loaded, opened or saved.
+export const isDirty = () => hist.dirty;
+
+export function loadTheme(obj, name) {
+  const t = normalize(obj);
+  hist.commit(entry(t, t, name || t.name));
+  hist.markClean();
+  emit('theme');
+  state.part = null;
+  state.focus = { main: 0, content: 1, settings: 0, passcode: 0 };
+  emit('select');
+}
+
+export async function loadVariants() {
+  // Plain files next to the page, so they load with or without the server.
+  const files = await (await fetch('variants/index.json')).json();
+  state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await (await fetch(`variants/${file}`)).json()) })));
+  if (!restored && state.variants.length) {
+    hist.reset(entry(state.variants[0].theme));
+  }
+  emit('theme');
+}
+
+export function select(part) {
+  state.part = part;
+  emit('select');
+}
+
+export function setScreen(s) {
+  state.screen = s;
+  if (!overlayAllowed(state.overlay, s)) state.overlay = 'none';
+  state.part = null;
+  state.lastMove = performance.now();
+  emit('screen');
+}
+
+export function setOverlay(o) {
+  if (!overlayAllowed(o, state.screen)) state.screen = OVERLAY_SCREENS[o][0];
+  state.overlay = o;
+  state.part = null;
+  emit('screen');
+}
+
+export function moveFocus(delta) {
+  const s = state.screen;
+  const n = itemCount(s);
+  state.focus[s] = (((state.focus[s] + delta) % n) + n) % n;
+  state.lastMove = performance.now();
+  emit('focus');
+}
+
+// ---------------------------------------------------------------- kept between reloads
+
+// The page remembers the theme (with the variant it started from), the
+// screen, the overlay, the zoom and which sections are open. Undo history
+// starts afresh on reload.
+// Kept per page path, so other pages on the same host (a GitHub Pages site
+// shares one origin) do not see or overwrite it. The key before that is read
+// once so work kept by an older page is not lost.
+const KEY = `musth.page.v2:${location.pathname}`;
+const OLD_KEY = 'musth.page.v1';
+let restored = false;
+let saveTimer = 0;
+let quotaWarned = false;
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 400);
+}
+// Browsers keep about 5 MB per site; a theme with large pictures or a video
+// does not fit. That is shown on the page (state.storage), never silent.
+const STORE_LIMIT = 4 * 1024 * 1024;
+function save() {
+  const page = { screen: state.screen, overlay: state.overlay, focus: state.focus, preview: state.preview, ui: state.ui, baseName: state.baseName, dirty: hist.dirty };
+  const media = [...new Set([...mediaOf(state.theme), ...mediaOf(state.base)])].reduce((n, m) => n + m.length, 0);
+  let kept = false;
+  if (media < STORE_LIMIT) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ ...page, theme: state.theme, base: state.base }));
+      kept = true;
+    } catch {
+      /* over the browser's limit */
+    }
+  }
+  if (!kept) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(page));
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  const was = state.storage;
+  state.storage = kept ? 'kept' : 'too-big';
+  if (was !== state.storage) for (const fn of listeners) fn('storage');
+  if (!kept && !quotaWarned) {
+    quotaWarned = true;
+    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true);
+  }
+}
+export function restore() {
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY) || 'null');
+  } catch {
+    saved = null;
+  }
+  if (!saved || typeof saved !== 'object') return;
+  if (saved.theme) {
+    const t = normalize(saved.theme);
+    hist.reset(entry(t, normalize(saved.base || saved.theme), saved.baseName || t.name), Boolean(saved.dirty));
+    restored = true;
+  }
+  if (SCREENS.some(([s]) => s === saved.screen)) state.screen = saved.screen;
+  if (OVERLAYS.some(([o]) => o === saved.overlay) && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
+  // Only known keys of the expected types; anything else keeps its default.
+  for (const k of Object.keys(state.focus)) if (Number.isInteger(saved.focus?.[k]) && saved.focus[k] >= 0) state.focus[k] = saved.focus[k];
+  for (const k of ['showTitle', 'playMotion']) if (typeof saved.preview?.[k] === 'boolean') state.preview[k] = saved.preview[k];
+  const ui = saved.ui || {};
+  if (ui.zoom === 'fit' || (Number.isFinite(ui.zoom) && ui.zoom > 0)) state.ui.zoom = ui.zoom;
+  if (ui.open && typeof ui.open === 'object') for (const [k, v] of Object.entries(ui.open)) if (typeof v === 'boolean') state.ui.open[k] = v;
+  if (typeof ui.group === 'string') state.ui.group = ui.group;
+}
+export function setUi(key, value) {
+  state.ui[key] = value;
+  saveSoon();
+}
+
+// ---------------------------------------------------------------- assets
+
+const fontCache = new Map();
+export function loadFont(id) {
+  if (fontCache.has(id)) return fontCache.get(id);
+  const f = fontById(id);
+  const p = (async () => {
+    const bytes = new Uint8Array(await (await fetch(`fonts/${f.id}/${f.file}`)).arrayBuffer());
+    const license = await (await fetch(`fonts/${f.id}/OFL.txt`)).text();
+    const family = 'musth-' + f.id;
+    const face = new FontFace(family, bytes);
+    await face.load();
+    document.fonts.add(face);
+    return { family, bytes, license, metrics: fontMetrics(bytes) };
+  })();
+  fontCache.set(id, p);
+  return p;
+}
+
+const imageCache = new Map();
+function image(url) {
+  if (!imageCache.has(url)) {
+    imageCache.set(url, (async () => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    })());
+  }
+  return imageCache.get(url);
+}
+
+export async function customIconMap(t = state.theme) {
+  const out = new Map();
+  for (const [key, url] of Object.entries(t.icons.custom)) out.set(key, { img: await image(url), kind: iconKind(url) });
+  return out;
+}
+
+// The wallpaper at 640x480 with its darkening, as exported.
+async function wallpaperCanvas(t) {
+  if (t.wallpaper.mode !== 'image' || !t.wallpaper.image) return null;
+  const img = await image(t.wallpaper.image);
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const x = c.getContext('2d');
+  x.drawImage(img, 0, 0, SCREEN.w, SCREEN.h);
+  if (t.wallpaper.darken > 0) {
+    x.fillStyle = `rgba(0,0,0,${t.wallpaper.darken / 255})`;
+    x.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  }
+  return c;
+}
+
+// The user's video, kept playing (muted, looped) for the preview.
+let motionVideoEl = null;
+let motionVideoSrc = '';
+export function motionVideo(t = state.theme) {
+  const src = t.wallpaper.motion.kind === 'video' ? t.wallpaper.motion.video : '';
+  if (src !== motionVideoSrc) {
+    motionVideoSrc = src;
+    if (motionVideoEl) URL.revokeObjectURL(motionVideoEl.src);
+    motionVideoEl = null;
+    if (src) {
+      motionVideoEl = document.createElement('video');
+      motionVideoEl.muted = true;
+      motionVideoEl.loop = true;
+      motionVideoEl.playsInline = true;
+      motionVideoEl.src = URL.createObjectURL(new Blob([dataUrlBytes(src)], { type: 'video/mp4' }));
+      motionVideoEl.play().catch(() => {});
+    }
+  }
+  if (motionVideoEl) {
+    if (state.preview.playMotion && motionVideoEl.paused) motionVideoEl.play().catch(() => {});
+    if (!state.preview.playMotion && !motionVideoEl.paused) motionVideoEl.pause();
+  }
+  return motionVideoEl;
+}
+
+const motionStart = performance.now();
+function motionPhase(t) {
+  if (!state.preview.playMotion) return 0;
+  return ((performance.now() - motionStart) / 1000 / t.wallpaper.motion.seconds) % 1;
+}
+
+// Draw one screen (with an overlay) into canvas at 640x480 times `scale`
+// and return the hit regions in 640x480 coordinates. `live` adds what only
+// the main preview shows: the moving background, scrolling names and the
+// counter hiding.
+export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
+  const [font, customIcons, wallpaper] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t)]);
+  const w = Math.round(SCREEN.w * scale);
+  const h = Math.round(SCREEN.h * scale);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const regions = [];
+  const since = performance.now() - state.lastMove;
+  const env = {
+    regions,
+    customIcons,
+    family: font.family,
+    metrics: font.metrics,
+    wallpaper,
+    showTitle: state.preview.showTitle,
+    overlay,
+    focus: focus ?? state.focus[screen],
+    motionPhase: live ? motionPhase(t) : 0,
+    motionVideo: live ? motionVideo(t) : null,
+    stillBackground: !live && t.wallpaper.motion.kind === 'video',
+  };
+  if (live) {
+    env.now = since;
+    env.counterVisible = t.list.counterHide === 0 || since < t.list.counterHide * 1000;
+  }
+  drawScreen(ctx, t, screen, env);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  regions.animating = Boolean(env.animating);
+  return regions;
+}
+
+export function partTitle(id) {
+  return (EDITORS[id] && EDITORS[id][0]) || id;
+}
+
+// The parts drawn on a screen, in drawing order, without repeats.
+export function partsOf(regions) {
+  const seen = new Set();
+  const out = [];
+  for (const g of regions) {
+    if (!EDITORS[g.id] || seen.has(g.id)) continue;
+    seen.add(g.id);
+    out.push({ id: g.id, region: g });
+  }
+  return out;
+}
+
+// Which screen and overlay show a part with the theme as it is now: the
+// current screen first, then the others, then the overlays.
+export async function homeOf(id) {
+  const c = document.createElement('canvas');
+  const has = async (screen, overlay) => (await draw(c, { screen, overlay, scale: 0.2 })).some((g) => g.id === id);
+  if (await has(state.screen, state.overlay)) return { screen: state.screen, overlay: state.overlay };
+  for (const [s] of SCREENS) if (await has(s, 'none')) return { screen: s, overlay: 'none' };
+  for (const [o] of OVERLAY_LIST) if (overlayAllowed(o, state.screen) && (await has(state.screen, o))) return { screen: state.screen, overlay: o };
+  for (const [o] of OVERLAY_LIST) {
+    const s = overlayAllowed(o, 'main') ? 'main' : OVERLAY_SCREENS[o][0];
+    if (await has(s, o)) return { screen: s, overlay: o };
+  }
+  return null;
+}
+
+export async function goToPart(id) {
+  const h = await homeOf(id);
+  if (!h) {
+    toast(`${partTitle(id)} is not shown with this theme's layout.`);
+    return;
+  }
+  state.screen = h.screen;
+  state.overlay = h.overlay;
+  state.part = { id };
+  emit('screen');
+  emit('select');
+}
+
+// ---------------------------------------------------------------- small pieces
+
+export function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+let uid = 0;
+const nextId = (p) => `${p}-${++uid}`;
+
+// A note about the format: a small mark that shows the text on hover and
+// keeps it open on click.
+export function noteMark(text) {
+  const wrap = el('span', 'note');
+  const b = el('button', 'note-mark', 'i');
+  b.type = 'button';
+  b.title = text;
+  b.setAttribute('aria-label', 'About the format: ' + text);
+  const p = el('span', 'note-text', text);
+  p.hidden = true;
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    p.hidden = !p.hidden;
+  });
+  wrap.append(b, p);
+  return wrap;
+}
+
+let toastTimer = 0;
+export function toast(text, error = false) {
+  let t = document.querySelector('.toast');
+  if (!t) {
+    t = el('div', 'toast');
+    t.setAttribute('role', 'status');
+    t.setAttribute('aria-live', 'polite');
+    document.body.append(t);
+  }
+  t.textContent = text;
+  t.classList.toggle('error', error);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), error ? 7000 : 3500);
+}
+export function fail(e) {
+  toast(String(e && e.message ? e.message : e), true);
+}
+
+let openPop = null;
+export function closePop() {
+  if (openPop) openPop.remove();
+  openPop = null;
+}
+document.addEventListener('pointerdown', (e) => {
+  if (openPop && !openPop.contains(e.target) && !e.target.closest('[data-pop-anchor]')) closePop();
+});
+
+// A small menu anchored to an element.
+export function popAt(anchor, content) {
+  closePop();
+  const p = el('div', 'pop');
+  p.append(content);
+  document.body.append(p);
+  const r = anchor.getBoundingClientRect();
+  const w = p.offsetWidth;
+  const h = p.offsetHeight;
+  const left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left));
+  const top = r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
+  p.style.left = `${left}px`;
+  p.style.top = `${top}px`;
+  openPop = p;
+  return p;
+}
+
+// Pick files with a hidden input.
+export function pickFiles(accept, multiple = false) {
+  return new Promise((resolve) => {
+    document.querySelector('input.file-pick')?.remove();
+    const f = el('input', 'file-pick');
+    f.type = 'file';
+    f.accept = accept;
+    f.multiple = multiple;
+    f.setAttribute('aria-label', 'Choose a file');
+    f.addEventListener('change', () => {
+      resolve([...f.files]);
+      f.remove();
+    });
+    document.body.append(f);
+    f.click();
+  });
+}
+
+// ---------------------------------------------------------------- controls
+
+function read(path) {
+  return path.startsWith('preview.') ? state.preview[path.slice(8)] : getPath(state.theme, path);
+}
+
+function write(path, v) {
+  if (path.startsWith('preview.')) {
+    state.preview[path.slice(8)] = v;
+    emit('preview');
+    return;
+  }
+  const next = copy(state.theme);
+  setPath(next, path, v);
+  commit(next, path);
+}
+
+const syncers = new Set();
+// Bring every control on the page up to date with the theme.
+export function syncControls() {
+  const now = performance.now();
+  for (const s of [...syncers]) {
+    // Rows that left the page are dropped; rows not shown yet get a moment.
+    if (!s.row.isConnected) {
+      if (s.seen || now - s.born > 5000) syncers.delete(s);
+      continue;
+    }
+    s.seen = true;
+    s.row.hidden = s.when ? !s.when(state.theme) : false;
+    s.sync();
+  }
+}
+on(() => syncControls());
+
+function track(row, sync, when) {
+  syncers.add({ row, sync, when, born: performance.now(), seen: false });
+  sync();
+  row.hidden = when ? !when(state.theme) : false;
+  return row;
+}
+
+// One control row from a definition spec [path, kind, label, options, when, note].
+export function specRow(spec) {
+  const [path, kind, text, opts, when, note] = spec;
+  if (kind === 'slot') return slotRow(path, text, when);
+  if (kind === 'palette') return paletteEditor();
+  const row = el('div', 'ctl');
+  const id = nextId('c');
+  const lab = el(kind === 'seg' ? 'span' : 'label', 'ctl-label', text);
+  if (kind !== 'seg') lab.htmlFor = id;
+  const box = el('div', 'ctl-input');
+  row.append(lab, box);
+  if (note) lab.append(noteMark(note));
+  let sync = () => {};
+  if (kind === 'range' || kind === 'auto') {
+    const [min, max, stepV, autoOf] = opts;
+    const r = el('input');
+    Object.assign(r, { type: 'range', id, min, max, step: stepV });
+    const out = el('output');
+    r.addEventListener('input', () => write(path, Number(r.value)));
+    box.append(r, out);
+    let auto = null;
+    if (kind === 'auto') {
+      auto = el('button', 'mini', 'Auto');
+      auto.type = 'button';
+      auto.title = 'Let the builder work this out';
+      auto.addEventListener('click', () => write(path, null));
+      box.append(auto);
+    }
+    sync = () => {
+      const v = read(path);
+      const shown = v === null && autoOf ? autoOf(state.theme, layout(state.theme)) : v;
+      r.value = shown;
+      out.textContent = shown;
+      if (auto) {
+        auto.disabled = v === null;
+        row.classList.toggle('changed', v !== null);
+      }
+    };
+  } else if (kind === 'seg') {
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', text);
+    for (const [value, name] of opts) {
+      const b = el('button', '', name);
+      b.type = 'button';
+      b.dataset.value = value;
+      b.addEventListener('click', () => write(path, /^\d+$/.test(value) ? Number(value) : value === '' ? null : value));
+      seg.append(b);
+    }
+    box.append(seg);
+    sync = () => {
+      for (const b of seg.children) b.setAttribute('aria-pressed', String(String(read(path) ?? '') === b.dataset.value));
+    };
+  } else if (kind === 'select') {
+    const s = el('select');
+    s.id = id;
+    for (const [value, name] of opts) s.append(new Option(name, value));
+    s.addEventListener('change', () => write(path, s.value));
+    box.append(s);
+    sync = () => {
+      s.value = read(path);
+    };
+  } else if (kind === 'check') {
+    const c = el('input');
+    Object.assign(c, { type: 'checkbox', id });
+    c.addEventListener('change', () => write(path, c.checked));
+    box.append(c);
+    sync = () => {
+      c.checked = Boolean(read(path));
+    };
+  } else if (kind === 'file') {
+    const b = el('button', 'mini', 'Choose picture…');
+    b.type = 'button';
+    b.id = id;
+    const clear = el('button', 'mini', 'Clear');
+    clear.type = 'button';
+    b.addEventListener('click', async () => {
+      const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+      if (!file) return;
+      try {
+        write(path, await coverImage(file));
+        toast('Wallpaper picture set (cropped to 640×480).');
+      } catch (e) {
+        fail(e);
+      }
+    });
+    clear.addEventListener('click', () => write(path, ''));
+    box.append(b, clear);
+    sync = () => {
+      clear.disabled = !read(path);
+    };
+  } else if (kind === 'video') {
+    const b = el('button', 'mini', 'Choose video or pictures…');
+    b.type = 'button';
+    b.id = id;
+    const clear = el('button', 'mini', 'Clear');
+    clear.type = 'button';
+    b.addEventListener('click', async () => {
+      const files = await pickFiles('video/mp4,.mp4,image/png,image/jpeg,image/webp', true);
+      if (!files.length) return;
+      try {
+        write(path, await readMotionFiles(files));
+      } catch (e) {
+        fail(e);
+      }
+    });
+    clear.addEventListener('click', () => write(path, ''));
+    box.append(b, clear);
+    sync = () => {
+      clear.disabled = !read(path);
+    };
+  } else if (kind === 'resetIcons') {
+    const info = el('span', 'dim');
+    const b = el('button', 'mini', 'Use all built-in');
+    b.type = 'button';
+    b.addEventListener('click', () => write(path, {}));
+    box.append(info, b);
+    sync = () => {
+      const n = Object.keys(read(path) || {}).length;
+      info.textContent = n ? `${n} replaced` : 'none replaced';
+      b.disabled = !n;
+    };
+  }
+  return track(row, sync, when);
+}
+
+// A colour slot: [swatch + name] opens the named colours with swatches; the
+// round swatch beside it sets a colour of the part's own.
+export function slotRow(id, text, when) {
+  const slot = SLOTS[id];
+  const row = el('div', 'ctl slot');
+  const lab = el('span', 'ctl-label', text || slot.label);
+  if (slot.shared) {
+    const tag = el('span', 'shared', 'shared');
+    tag.title = `Shared: ${slot.shared}`;
+    lab.append(tag);
+  }
+  const box = el('div', 'ctl-input');
+  row.append(lab, box);
+  if (slot.alpha) {
+    const r = el('input');
+    Object.assign(r, { type: 'range', min: 0, max: 255, step: 5 });
+    r.setAttribute('aria-label', lab.textContent);
+    const out = el('output');
+    r.addEventListener('input', () => {
+      const next = copy(state.theme);
+      next.overrides[id] = Number(r.value);
+      commit(next, 'slot:' + id);
+    });
+    box.append(r, out);
+    return track(row, () => {
+      r.value = col(state.theme, id);
+      out.textContent = col(state.theme, id);
+    }, when ?? SLOT_WHEN[id]);
+  }
+  const pick = el('button', 'swatch-btn');
+  pick.type = 'button';
+  pick.dataset.popAnchor = '1';
+  pick.setAttribute('aria-label', `${lab.textContent}: choose colour`);
+  const chip = el('span', 'chip');
+  const name = el('span', 'swatch-name');
+  pick.append(chip, name);
+  const own = el('input');
+  own.type = 'color';
+  own.className = 'own';
+  own.title = 'Own colour';
+  own.setAttribute('aria-label', `${lab.textContent}: own colour`);
+  own.addEventListener('input', () => commit(ownSlot(state.theme, id, own.value), 'own:' + id));
+  pick.addEventListener('click', () => {
+    const menu = el('div', 'swatches');
+    for (const c of state.theme.colors) {
+      const b = el('button', 'swatch-item');
+      b.type = 'button';
+      const ch = el('span', 'chip');
+      ch.style.background = c.value;
+      b.append(ch, el('span', '', c.name));
+      if (slotState(state.theme, id).link === c.id) b.setAttribute('aria-current', 'true');
+      b.addEventListener('click', () => {
+        commit(linkSlot(state.theme, id, c.id));
+        closePop();
+      });
+      menu.append(b);
+    }
+    const ownB = el('button', 'swatch-item own-item');
+    ownB.type = 'button';
+    const ch = el('span', 'chip');
+    ch.style.background = col(state.theme, id);
+    ownB.append(ch, el('span', '', 'Own colour…'));
+    ownB.addEventListener('click', () => {
+      commit(ownSlot(state.theme, id, col(state.theme, id)));
+      closePop();
+      own.click();
+    });
+    menu.append(ownB);
+    popAt(pick, menu);
+    (menu.querySelector('[aria-current]') || menu.querySelector('button')).focus();
+  });
+  box.append(pick, own);
+  return track(row, () => {
+    const s = slotState(state.theme, id);
+    const v = col(state.theme, id);
+    chip.style.background = v;
+    const named = s.link !== undefined && state.theme.colors.find((c) => c.id === s.link);
+    name.textContent = named ? named.name : `${v} (own)`;
+    row.classList.toggle('changed', !named);
+    own.value = v;
+  }, when ?? SLOT_WHEN[id]);
+}
+
+// The theme's named colours: add, rename, change, remove (asking first when
+// parts use one; they keep it as their own).
+export function paletteEditor() {
+  const wrap = el('div', 'palette');
+  const list = el('div', 'palette-list');
+  const add = el('button', 'mini', '+ Add colour');
+  add.type = 'button';
+  add.addEventListener('click', () => {
+    const last = state.theme.colors[state.theme.colors.length - 1];
+    commit(addColor(state.theme, '', last ? last.value : '#808080'));
+    const inputs = list.querySelectorAll('.pal-name');
+    inputs[inputs.length - 1]?.select();
+  });
+  wrap.append(list, add);
+  let sig = '';
+  const rows = new Map();
+  const build = () => {
+    list.replaceChildren();
+    rows.clear();
+    for (const c of state.theme.colors) {
+      const r = el('div', 'pal-row');
+      const sw = el('input');
+      sw.type = 'color';
+      sw.setAttribute('aria-label', `${c.name}: colour`);
+      sw.addEventListener('input', () => commit(setColor(state.theme, c.id, sw.value), 'pal:' + c.id));
+      const nm = el('input', 'pal-name');
+      nm.type = 'text';
+      nm.maxLength = 32;
+      nm.setAttribute('aria-label', 'Colour name');
+      nm.addEventListener('change', () => commit(renameColor(state.theme, c.id, nm.value)));
+      const uses = el('span', 'dim pal-uses');
+      const del = el('button', 'icon-btn', '×');
+      del.type = 'button';
+      del.title = 'Remove colour';
+      del.setAttribute('aria-label', `Remove ${c.name}`);
+      del.addEventListener('click', () => {
+        const n = slotsUsing(state.theme, c.id).length;
+        if (!n) return commit(removeColor(state.theme, c.id));
+        r.nextElementSibling?.classList.contains('ask') && r.nextElementSibling.remove();
+        const ask = el('div', 'ask');
+        ask.append(el('span', '', `${n} part colour${n === 1 ? '' : 's'} use it and keep it as their own.`));
+        const yes = el('button', 'mini danger', 'Remove');
+        const no = el('button', 'mini', 'Keep');
+        yes.addEventListener('click', () => commit(removeColor(state.theme, c.id)));
+        no.addEventListener('click', () => ask.remove());
+        ask.append(yes, no);
+        r.after(ask);
+        no.focus();
+      });
+      r.append(sw, nm, uses, del);
+      list.append(r);
+      rows.set(c.id, { sw, nm, uses });
+    }
+  };
+  return track(wrap, () => {
+    const now = JSON.stringify(state.theme.colors.map((c) => c.id));
+    if (now !== sig) {
+      sig = now;
+      build();
+    }
+    for (const c of state.theme.colors) {
+      const r = rows.get(c.id);
+      r.sw.value = c.value;
+      if (document.activeElement !== r.nm) r.nm.value = c.name;
+      const n = slotsUsing(state.theme, c.id).length;
+      r.uses.textContent = n ? `${n}` : '–';
+      r.uses.title = n ? `${n} part colours use it` : 'Unused';
+    }
+    add.disabled = state.theme.colors.length >= MAX_COLORS;
+  });
+}
+
+// ---------------------------------------------------------------- icons
+
+export function setCustomIcon(key, url) {
+  const next = copy(state.theme);
+  if (url) next.icons.custom[key] = url;
+  else delete next.icons.custom[key];
+  commit(next);
+}
+
+export async function replaceIcon(key) {
+  const [file] = await pickFiles('.svg,.png,image/svg+xml,image/png');
+  if (!file) return;
+  try {
+    const { url, removed } = await readIconFile(file);
+    setCustomIcon(key, url);
+    toast(removed.length ? `Icon ${key} replaced. The console does not draw ${removed.join(', ')}, so those parts were left out.` : `Icon ${key} replaced.`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function iconKeyOf(region) {
+  if (!region || !region.group) return null;
+  return region.group === 'header' ? 'header/battery' : `${region.group}/${region.name}`;
+}
+
+function iconRow(key) {
+  const row = el('div', 'ctl');
+  row.append(el('span', 'ctl-label', key === 'header/battery' ? 'Battery icon (all levels)' : `Icon “${key.split('/')[1]}”`));
+  const box = el('div', 'ctl-input');
+  const b = el('button', 'mini', 'Replace…');
+  b.type = 'button';
+  const back = el('button', 'mini', 'Built-in');
+  back.type = 'button';
+  b.addEventListener('click', () => replaceIcon(key));
+  back.addEventListener('click', () => setCustomIcon(key, null));
+  box.append(b, back);
+  row.append(box);
+  return track(row, () => {
+    back.disabled = !state.theme.icons.custom[key];
+  });
+}
+
+// ---------------------------------------------------------------- part panel
+
+// The controls of one part, split into Colour, Shape and Text, plus its
+// notes, from the same definitions the builder always used.
+export function partSections(part) {
+  const def = EDITORS[part.id];
+  if (!def) return null;
+  const [title, paths, note, extra] = def;
+  const ids = extra && extra.length ? extra : Object.keys(SLOTS).filter((sid) => SLOTS[sid].part === part.id && (!SLOTS[sid].button || SLOTS[sid].button === part.name));
+  const colour = ids.map((sid) => slotRow(sid));
+  const shape = [];
+  const text = [];
+  for (const p of paths) for (const spec of specsFor(p)) (p.startsWith('font.') ? text : shape).push(specRow(spec));
+  const [tpaths, tnote] = TEXT[part.id] || [[], ''];
+  for (const p of tpaths) for (const spec of specsFor(p)) text.push(specRow(spec));
+  const key = iconKeyOf(part);
+  if (key) {
+    shape.unshift(iconRow(key));
+    for (const spec of specsFor('icons.tint')) shape.push(specRow(spec));
+  }
+  return { title, note, colour, shape, text, textNote: tnote };
+}
+
+// Put a part back the way the loaded variant had it: its colours, every
+// setting its editor shows and its icon. Settings shared with other parts
+// go back too.
+export function resetPart(part) {
+  const def = EDITORS[part.id];
+  if (!def) return;
+  const slots = def[3] && def[3].length ? def[3] : Object.keys(SLOTS).filter((sid) => SLOTS[sid].part === part.id);
+  const paths = [...def[1], ...((TEXT[part.id] || [[]])[0])];
+  commit(partReset(state.theme, state.base, { slots, paths, iconKey: iconKeyOf(part) }));
+  toast(`${def[0]} put back as in ${state.baseName}.`);
+}
+
+export function themeGroups() {
+  return GROUPS.map(([title, specs]) => ({ title, rows: () => specs.map((s) => specRow(s)) }));
+}
+
+// ---------------------------------------------------------------- find
+
+let index = null;
+function buildIndex() {
+  index = [];
+  for (const [title, specs] of GROUPS) {
+    index.push({ label: title, where: 'Theme settings', group: title });
+    for (const s of specs) if (s[2]) index.push({ label: s[2], where: title, group: title });
+  }
+  for (const [id, def] of Object.entries(EDITORS)) {
+    index.push({ label: def[0], where: 'Part', part: id });
+    for (const p of [...def[1], ...((TEXT[id] || [[]])[0])]) for (const s of specsFor(p)) index.push({ label: s[2], where: def[0], part: id });
+  }
+  for (const s of Object.values(SLOTS)) if (EDITORS[s.part]) index.push({ label: s.label, where: EDITORS[s.part][0], part: s.part });
+  for (const [o, n] of OVERLAY_LIST) index.push({ label: n, where: 'Over the screen', overlay: o });
+  for (const [s, n] of SCREENS) index.push({ label: n, where: 'Screen', screen: s });
+  index.push({ label: 'Icon library', where: 'Icons', screen: 'icons' });
+  index.push({ label: 'Scheme files', where: 'Files', group: 'Scheme files' });
+  index.push({ label: 'Console', where: 'Send, capture, put back, remove', console: true });
+  index.push({ label: 'Zoom', where: 'Preview', zoom: true });
+}
+
+export function find(q) {
+  if (!index) buildIndex();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const seen = new Set();
+  const out = [];
+  for (const e of index) {
+    const hay = `${e.label} ${e.where}`.toLowerCase();
+    if (!words.every((w) => hay.includes(w))) continue;
+    const key = `${e.label}|${e.where}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export function findBox(go, { placeholder = 'Find a setting' } = {}) {
+  const wrap = el('div', 'find');
+  const input = el('input');
+  input.type = 'search';
+  input.placeholder = placeholder;
+  input.setAttribute('aria-label', 'Find a setting by name');
+  const list = el('div', 'find-list');
+  list.hidden = true;
+  let items = [];
+  let at = 0;
+  const mark = () => [...list.querySelectorAll('.find-item')].forEach((b, i) => b.classList.toggle('on', i === at));
+  const choose = (i) => {
+    const e = items[i];
+    if (!e) return;
+    input.value = '';
+    list.hidden = true;
+    input.blur();
+    go(e);
+  };
+  const show = () => {
+    items = find(input.value);
+    at = 0;
+    list.replaceChildren(...items.map((e, i) => {
+      const b = el('button', 'find-item');
+      b.type = 'button';
+      b.append(el('span', '', e.label), el('span', 'dim', e.where));
+      b.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        choose(i);
+      });
+      return b;
+    }));
+    if (!items.length && input.value) list.append(el('div', 'dim find-none', 'Nothing by that name.'));
+    list.hidden = !input.value;
+    mark();
+  };
+  input.addEventListener('input', show);
+  input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 100));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      at = Math.min(items.length - 1, at + 1);
+      mark();
+      e.preventDefault();
+    } else if (e.key === 'ArrowUp') {
+      at = Math.max(0, at - 1);
+      mark();
+      e.preventDefault();
+    } else if (e.key === 'Enter') choose(at);
+    else if (e.key === 'Escape') {
+      input.value = '';
+      list.hidden = true;
+      input.blur();
+    }
+  });
+  wrap.append(input, list);
+  wrap.focusInput = () => input.focus();
+  return wrap;
+}
+
+// ---------------------------------------------------------------- variants
+
+// The bundled variants as a plain list. Picking one asks first when the
+// theme has changes; Cancel puts the list back.
+export function variantSelect() {
+  const wrap = el('label', 'start-from');
+  wrap.append(el('span', '', 'Start from'));
+  const s = el('select');
+  s.setAttribute('aria-label', 'Start from a variant');
+  const other = new Option('(your own theme)', '');
+  other.disabled = true;
+  s.append(other, ...state.variants.map((v) => new Option(v.theme.name, v.file)));
+  const current = () => (state.variants.find((v) => v.theme.name === state.baseName) || { file: '' }).file;
+  s.addEventListener('change', async () => {
+    const v = state.variants.find((x) => x.file === s.value);
+    if (!v) return;
+    const ok = await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: `Starting from ${v.theme.name}` });
+    if (!ok) {
+      s.value = current();
+      return;
+    }
+    loadTheme(v.theme, v.theme.name);
+    toast(`Started from ${v.theme.name}. Undo goes back.`);
+  });
+  wrap.append(s);
+  return track(wrap, () => {
+    if (document.activeElement !== s) s.value = current();
+  });
+}
+
+// A question in the page (not window.confirm): Cancel is the default and
+// Esc; resolves to true only for the discard button.
+let dialogOpen = false;
+export const isDialogOpen = () => dialogOpen;
+export function askDialog({ title, text, discard }) {
+  return new Promise((resolve) => {
+    closePop();
+    dialogOpen = true;
+    const back = el('div', 'modal-back');
+    const box = el('div', 'modal');
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    const h = el('h2', '', title);
+    h.id = nextId('dlg');
+    box.setAttribute('aria-labelledby', h.id);
+    const p = el('p', '', text);
+    const row = el('div', 'modal-buttons');
+    const cancel = el('button', 'mini', 'Cancel');
+    const yes = el('button', 'mini danger-solid', discard);
+    cancel.type = yes.type = 'button';
+    row.append(cancel, yes);
+    box.append(h, p, row);
+    back.append(box);
+    document.body.append(back);
+    const done = (v) => {
+      dialogOpen = false;
+      document.removeEventListener('keydown', key, true);
+      back.remove();
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        done(false);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        (document.activeElement === cancel ? yes : cancel).focus();
+      } else e.stopPropagation(); // the page's own keys wait
+    };
+    document.addEventListener('keydown', key, true);
+    cancel.addEventListener('click', () => done(false));
+    yes.addEventListener('click', () => done(true));
+    back.addEventListener('mousedown', (e) => e.target === back && done(false));
+    cancel.focus();
+  });
+}
+
+// ---------------------------------------------------------------- files
+
+export function download(name, bytes, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const a = el('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function fileName(ext) {
+  return (state.theme.name.replace(/[^A-Za-z0-9 ._()+-]/g, '').trim() || 'theme') + ext;
+}
+
+export function saveJson() {
+  download(fileName('.json'), JSON.stringify(state.theme, null, 2) + '\n', 'application/json');
+  hist.markClean();
+  emit('saved');
+  toast(`Saved ${fileName('.json')}.`);
+}
+
+export async function openJson() {
+  if (!(await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: 'Opening a file' }))) return;
+  const [file] = await pickFiles('application/json,.json');
+  if (!file) return;
+  try {
+    loadTheme(JSON.parse(await file.text()), file.name);
+    toast(`Opened ${file.name}.`);
+  } catch {
+    toast(`${file.name} is not a musth theme file.`, true);
+  }
+}
+
+async function canvasPng(canvas) {
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+// MP4 and its first frame for the export.
+async function motionAssets(t) {
+  if (!motionOn(t)) return {};
+  const m = t.wallpaper.motion;
+  const poster = document.createElement('canvas');
+  poster.width = SCREEN.w;
+  poster.height = SCREEN.h;
+  const pctx = poster.getContext('2d');
+  if (m.kind === 'video') {
+    const v = motionVideo(t);
+    if (v && v.readyState >= 2) pctx.drawImage(v, 0, 0, SCREEN.w, SCREEN.h);
+    return { motionVideo: dataUrlBytes(m.video), motionPoster: await canvasPng(poster) };
+  }
+  const frames = m.seconds * MOTION_FPS;
+  toast(`Encoding the moving background (${frames} frames)…`);
+  const video = await encodeFrames(frames, MOTION_FPS, (ctx, i) => paintMotion(ctx, t, m.kind, i / frames));
+  paintMotion(pctx, t, m.kind, 0);
+  return { motionVideo: video, motionPoster: await canvasPng(poster) };
+}
+
+// The whole archive: scheme, font, icons, wallpaper, moving background and
+// the Theme Picker picture (the main menu as the preview draws it).
+export async function buildArchive() {
+  const t = state.theme;
+  const font = await loadFont(t.font.id);
+  const shot = document.createElement('canvas');
+  await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
+  const wp = await wallpaperCanvas(t);
+  const entries = themeEntries(t, {
+    ...(await motionAssets(t)),
+    font: font.bytes,
+    fontLicense: font.license,
+    preview: await canvasPng(shot),
+    wallpaper: wp ? await canvasPng(wp) : undefined,
+  });
+  return makeZip(entries);
+}
+
+export async function exportArchive() {
+  try {
+    toast('Building the archive…');
+    const zip = await buildArchive();
+    download(fileName('.muxthm'), zip, 'application/zip');
+    toast(`Exported ${fileName('.muxthm')} (${Math.round(zip.length / 1024)} KB). Put it in ARCHIVE on the SD card and install it with Archive Manager, or use Send to console.`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function schemeView() {
+  const wrap = el('div', 'files');
+  const pick = el('select');
+  pick.setAttribute('aria-label', 'Scheme file');
+  const pre = el('pre');
+  wrap.append(pick, pre);
+  pick.addEventListener('change', () => syncControls());
+  return track(wrap, () => {
+    const files = schemeFiles(state.theme);
+    const names = Object.keys(files);
+    if (pick.options.length !== names.length) pick.replaceChildren(...names.map((n) => new Option(n.split('/').pop(), n)));
+    pre.textContent = files[pick.value || names[0]];
+  });
+}
+
+// ---------------------------------------------------------------- console
+
+export const consoleState = { status: { connected: false, state: transport.available ? 'checking' : 'none' }, running: false, shot: null };
+
+export async function checkConsole() {
+  if (!transport.available) return;
+  let next = await transport.status();
+  const prev = consoleState.status;
+  // A busy or slow answer keeps what we knew, so the line does not flap.
+  if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
+  consoleState.status = next;
+  emit('console');
+}
+
+export function consoleLine(s = consoleState.status) {
+  if (!transport.available) return transport.unavailableText;
+  if (s.state === 'checking') return 'Checking the console…';
+  if (s.connected) return `Connected · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
+  return `${STATE_TEXT[s.state] || 'not connected'}${s.state === 'error' && s.message ? `: ${s.message}` : ''}`.replace(/^./, (c) => c.toUpperCase());
+}
+
+export async function consoleAction(fn) {
+  if (consoleState.running) return;
+  consoleState.running = true;
+  emit('console');
+  try {
+    await fn();
+  } catch (e) {
+    fail(e);
+  } finally {
+    consoleState.running = false;
+    await checkConsole();
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Sends from this page load form one chain for "Put back"; a reload starts a
+// new one, so Put back never reaches past what was active when it started.
+const PAGE_SESSION = Math.random().toString(36).slice(2, 12);
+
+export async function capture(caption) {
+  const blob = await transport.capture();
+  if (consoleState.shot) URL.revokeObjectURL(consoleState.shot.url);
+  consoleState.shot = { url: URL.createObjectURL(blob), caption: caption || 'Console screen' };
+  emit('console');
+}
+
+export async function sendToConsole() {
+  const name = slug(state.theme.name);
+  toast(`Building and sending musth-${name}…`);
+  const zip = await buildArchive();
+  await transport.send(name, zip, PAGE_SESSION);
+  toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
+  await sleep(10000);
+  await capture(`Console: musth-${name}`);
+  toast(`musth-${name} is active on the console.`);
+}
+
+export async function putBack() {
+  toast('Putting the previous theme back…');
+  const r = await transport.putBack();
+  toast(`The console is back on “${r.active}”.`);
+}
+
+// The console's own Glyph Sizes setting against this theme (console.js).
+export function glyphOverrideText(s = consoleState.status, t = state.theme) {
+  const o = (s && s.glyphOverrides) || {};
+  return Object.keys(o).length ? glyphWarning(o, themeGlyphSizes(normalize(t))) : '';
+}
+
+export function removable(s = consoleState.status) {
+  return (s.installed || []).filter((f) => f !== s.active);
+}
+
+// Removes one musth- folder sent from this machine (never the active one),
+// named in the menu, so themes kept on purpose are not swept away.
+export async function removeSent(folder) {
+  await transport.remove(folder);
+  toast(`Removed ${folder} from the console.`);
+}
+
+// The status line, the main action and a menu with the others.
+export function consoleWidget() {
+  const wrap = el('div', 'console');
+  const dot = el('span', 'dot');
+  const text = el('span', 'console-text');
+  const send = el('button', 'primary', 'Send to console');
+  const more = el('button', 'mini', '•••');
+  more.dataset.popAnchor = '1';
+  more.setAttribute('aria-label', 'More console actions');
+  for (const b of [send, more]) b.type = 'button';
+  send.addEventListener('click', () => consoleAction(sendToConsole));
+  more.addEventListener('click', () => {
+    const s = consoleState.status;
+    const m = el('div', 'menu');
+    const items = [
+      ['Capture console screen', () => consoleAction(() => capture()), s.connected],
+      [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
+      ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
+      ['Check again', () => checkConsole(), true],
+    ];
+    for (const [label, fn, ok] of items) {
+      const b = el('button', 'menu-item', label);
+      b.type = 'button';
+      b.disabled = !ok || consoleState.running;
+      b.addEventListener('click', () => {
+        closePop();
+        fn();
+      });
+      m.append(b);
+    }
+    popAt(more, m);
+  });
+  const glyphWarn = el('button', 'storage-warn console-warn', 'Icon sizes set on the console');
+  glyphWarn.type = 'button';
+  glyphWarn.addEventListener('click', () => toast(glyphOverrideText()));
+  wrap.append(dot, text, glyphWarn, send, more);
+  if (!transport.available) {
+    more.hidden = true;
+    send.hidden = true;
+  }
+  const sync = () => {
+    const s = consoleState.status;
+    dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
+    text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
+    wrap.title = `Console: ${consoleLine(s)}`;
+    send.disabled = !s.connected || consoleState.running;
+    const gw = s.connected ? glyphOverrideText(s) : '';
+    glyphWarn.hidden = !gw;
+    glyphWarn.title = gw;
+  };
+  on((what) => (what === 'console' || what === 'theme') && sync());
+  sync();
+  return wrap;
+}
+
+setInterval(() => {
+  if (transport.available && !document.hidden && !consoleState.running) checkConsole();
+}, 15000);
+
+// ---------------------------------------------------------------- icon library
+
+const SCREEN_NAMES = {
+  muxlaunch: 'Main menu', muxconfig: 'Configuration', muxplore: 'Content list', muxhistory: 'History',
+  muxcollect: 'Collections', muxapp: 'Applications', footer: 'Button hints', header: 'Header status',
+  bar: 'Volume and brightness bar', muxtweakgen: 'General settings', muxtweakadv: 'Advanced settings',
+  muxcustom: 'Customisation', muxtheme: 'Theme picker', muxconnect: 'Connectivity', muxnetwork: 'Wi-Fi network',
+  muxpower: 'Power', muxstorage: 'Storage', muxbackup: 'Backup', muxinfo: 'Information', muxsysinfo: 'System details',
+  muxretro: 'In-game menu', muxmedia: 'Media player', muxaccess: 'Profiles / accessibility',
+  muxvisual: 'Interface options', muxactivity: 'Activity', muxsearch: 'Search', muxtask: 'Task toolkit',
+  muxarchive: 'Archive manager', muxpicker: 'Package picker', muxtester: 'Input tester', section: 'Section markers',
+};
+const SHOWN = new Set(['muxlaunch', 'muxplore', 'footer', 'header', 'muxconfig']);
+
+function tileColour(group, name) {
+  const t = state.theme;
+  if (group === 'footer') return SLOTS[`hint.${name}.glyph`] ? col(t, `hint.${name}.glyph`) : col(t, 'hint.glyph');
+  if (group === 'header') return col(t, 'battery.normal');
+  return col(t, 'listIcon.normal');
+}
+
+// Every icon a theme can supply, drawn in the theme's colours; click one to
+// replace it with your own file.
+export function iconLibrary() {
+  const wrap = el('div', 'library');
+  const head = el('div', 'library-head');
+  const filter = el('input');
+  filter.type = 'search';
+  filter.placeholder = 'Filter icons by name or screen';
+  filter.setAttribute('aria-label', 'Filter icons');
+  const count = el('span', 'dim');
+  head.append(filter, count);
+  const body = el('div', 'library-body');
+  wrap.append(head, body, el('p', 'dim', 'Click an icon to replace it with an SVG or PNG. “musth” icons are drawn by this builder; “system” ones come from the console unless you supply a file.'));
+  const groups = new Map();
+  const add = (g, n) => {
+    if (!groups.has(g)) groups.set(g, new Set());
+    groups.get(g).add(n);
+  };
+  for (const [g, names] of Object.entries(GLYPHS)) for (const [n] of names) add(g, n);
+  for (const [g, icons] of Object.entries(ICONS)) for (const n of Object.keys(icons)) add(g, n);
+  const order = [...groups.keys()].sort((a, b) => Number(SHOWN.has(b)) - Number(SHOWN.has(a)) || a.localeCompare(b));
+  const tiles = [];
+  for (const group of order) {
+    const sec = el('section', 'lib-group');
+    sec.append(el('h4', '', `${SCREEN_NAMES[group] || group} · ${group}`));
+    const grid = el('div', 'lib-grid');
+    for (const name of [...groups.get(group)].sort()) {
+      const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
+      const tile = el('div', 'lib-tile');
+      tile.tabIndex = 0;
+      tile.setAttribute('role', 'button');
+      const c = el('canvas');
+      c.width = 80;
+      c.height = 80;
+      const label = el('span', 'lib-name', name);
+      const st = el('span', 'dim');
+      const back = el('button', 'mini', 'Built-in');
+      back.type = 'button';
+      back.hidden = true;
+      tile.append(c, label, st, back);
+      tile.addEventListener('click', (e) => {
+        if (e.target !== back) replaceIcon(key);
+      });
+      tile.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          replaceIcon(key);
+        }
+      });
+      back.addEventListener('click', () => setCustomIcon(key, null));
+      grid.append(tile);
+      tiles.push({ key, group, name, tile, c, st, back, sec, text: `${group} ${name} ${SCREEN_NAMES[group] || ''}`.toLowerCase() });
+    }
+    sec.append(grid);
+    body.append(sec);
+  }
+  const apply = () => {
+    const q = filter.value.trim().toLowerCase();
+    let n = 0;
+    const vis = new Set();
+    for (const t of tiles) {
+      const ok = !q || t.text.includes(q);
+      t.tile.hidden = !ok;
+      if (ok) {
+        n++;
+        vis.add(t.sec);
+      }
+    }
+    for (const t of tiles) t.sec.hidden = !vis.has(t.sec);
+    count.textContent = `${n} of ${tiles.length} icons`;
+  };
+  filter.addEventListener('input', apply);
+  apply();
+  let sig = '';
+  const paint = async () => {
+    const t = state.theme;
+    const now = JSON.stringify([t.colors, t.links, t.overrides, t.icons.tint, t.icons.stroke, Object.keys(t.icons.custom).map((k) => k + t.icons.custom[k].length)]);
+    if (now === sig) return;
+    sig = now;
+    const custom = await customIconMap(t);
+    for (const e of tiles) {
+      const ctx = e.c.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = col(t, 'screen.background');
+      ctx.fillRect(0, 0, 80, 80);
+      const colour = tileColour(e.group, e.name);
+      const tint = t.icons.tint || e.group === 'header';
+      const user = custom.get(e.key);
+      const builtIn = ICONS[e.group] && ICONS[e.group][e.name];
+      if (user) {
+        const iw = user.img.naturalWidth || 1;
+        const ih = user.img.naturalHeight || 1;
+        const s = Math.min(56 / iw, 56 / ih);
+        const w = iw * s;
+        const h = ih * s;
+        if (tint) {
+          const off = document.createElement('canvas');
+          off.width = Math.ceil(w);
+          off.height = Math.ceil(h);
+          const o = off.getContext('2d');
+          o.drawImage(user.img, 0, 0, off.width, off.height);
+          o.globalCompositeOperation = 'source-in';
+          o.fillStyle = colour;
+          o.fillRect(0, 0, off.width, off.height);
+          ctx.drawImage(off, 40 - w / 2, 40 - h / 2);
+        } else ctx.drawImage(user.img, 40 - w / 2, 40 - h / 2, w, h);
+        e.st.textContent = 'yours';
+      } else if (builtIn) {
+        drawIcon(ctx, builtIn, 12, 12, 56, tint ? colour : col(t, 'listIcon.normal'), t.icons.stroke);
+        e.st.textContent = 'musth';
+      } else {
+        ctx.strokeStyle = colour;
+        ctx.globalAlpha = 0.5;
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(14.5, 14.5, 51, 51);
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = colour;
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('system', 40, 44);
+        e.st.textContent = 'system';
+      }
+      e.tile.classList.toggle('replaced', Boolean(user));
+      e.back.hidden = !user;
+      e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? 'drawn by musth' : "the console's system icon"}${e.key === 'header/battery' ? ' (all battery levels)' : ''}. Click to replace.`;
+    }
+  };
+  return track(wrap, () => {
+    paint().catch(fail);
+  });
+}
+
+// ---------------------------------------------------------------- media
+
+// SVG elements the console's renderer (plutosvg) draws. Everything else is
+// dropped, which is also what the console would do; scripts, event handlers
+// and external references go too. The SVG is parsed as an inert XML
+// document and only ever shown through an <img>.
+
+function sanitizeSvg(text) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (doc.getElementsByTagName('parsererror').length || root.localName !== 'svg') throw new Error('That file is not a valid SVG.');
+  const removed = new Set();
+  const clean = (e) => {
+    for (const a of [...e.attributes]) {
+      const name = a.name.toLowerCase();
+      const href = name === 'href' || name === 'xlink:href';
+      if (name.startsWith('on') || (name === 'style' && /url\(/i.test(a.value)) || (href && !a.value.startsWith('#'))) e.removeAttribute(a.name);
+    }
+  };
+  const walk = (e) => {
+    for (const child of [...e.children]) {
+      if (!SVG_ALLOWED.has(child.localName)) {
+        removed.add(child.localName);
+        child.remove();
+        continue;
+      }
+      clean(child);
+      walk(child);
+    }
+  };
+  clean(root);
+  walk(root);
+  if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) throw new Error('The SVG needs a viewBox or a width and height.');
+  const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(root));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return { url: 'data:image/svg+xml;base64,' + btoa(bin), removed: [...removed] };
+}
+
+async function readIconFile(file) {
+  if (file.size > 2 * 1024 * 1024) throw new Error('Icon files are limited to 2 MB.');
+  const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+  let result;
+  if (isSvg) result = sanitizeSvg(await file.text());
+  else {
+    // PNGs are scaled down to at most 256 px; icons are drawn at most 140 px.
+    const bmp = await createImageBitmap(file);
+    const s = Math.min(1, 256 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * s));
+    c.height = Math.max(1, Math.round(bmp.height * s));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    result = { url: c.toDataURL('image/png'), removed: [] };
+  }
+  if (result.url.length > MAX_ICON_BYTES * 1.33) throw new Error('That icon is too large; keep it under 256 KB.');
+  return result;
+}
+
+// Crop an uploaded picture to 640x480 (cover) and keep it as a PNG data URL.
+async function coverImage(file) {
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const ctx = c.getContext('2d');
+  const s = Math.max(SCREEN.w / bmp.width, SCREEN.h / bmp.height);
+  ctx.drawImage(bmp, (SCREEN.w - bmp.width * s) / 2, (SCREEN.h - bmp.height * s) / 2, bmp.width * s, bmp.height * s);
+  return c.toDataURL('image/png');
+}
+
+// Encode canvas frames to H.264 with the browser's VideoEncoder, wrapped in
+// an MP4 the console's FFmpeg-based player reads.
+async function encodeFrames(count, fps, paint) {
+  if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot encode video (VideoEncoder is missing); use a recent Chrome.');
+  const base = { width: SCREEN.w, height: SCREEN.h, bitrate: 600_000, framerate: fps, avc: { format: 'avc' } };
+  let config = null;
+  for (const codec of ['avc1.4d401f', 'avc1.42001f', 'avc1.640028']) {
+    const c = { ...base, codec };
+    if ((await VideoEncoder.isConfigSupported(c)).supported) {
+      config = c;
+      break;
+    }
+  }
+  if (!config) throw new Error('This browser cannot encode H.264 video.');
+  const samples = [];
+  let avcC = null;
+  let error = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (meta && meta.decoderConfig && meta.decoderConfig.description) avcC = new Uint8Array(meta.decoderConfig.description);
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      samples.push({ data, key: chunk.type === 'key' });
+    },
+    error: (e) => {
+      error = e;
+    },
+  });
+  enc.configure(config);
+  const c = document.createElement('canvas');
+  c.width = SCREEN.w;
+  c.height = SCREEN.h;
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < count; i++) {
+    paint(ctx, i);
+    const frame = new VideoFrame(c, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+    enc.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    if (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 0));
+  }
+  await enc.flush();
+  enc.close();
+  if (error) throw error;
+  if (!avcC) throw new Error('The video encoder gave no stream description.');
+  return makeMp4({ width: SCREEN.w, height: SCREEN.h, fps, avcC, samples });
+}
+
+function bytesToDataUrl(bytes, type) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(bin)}`;
+}
+
+function dataUrlBytes(url) {
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const PLAYABLE = new Set(['avc1', 'avc3', 'hvc1', 'hev1', 'mp4v']);
+
+// One MP4, or several pictures that become one (12 frames a second, each
+// covering the screen like the still wallpaper does).
+async function readMotionFiles(files) {
+  if (files.length === 1 && /\.mp4$/i.test(files[0].name)) {
+    if (files[0].size > MAX_VIDEO_BYTES) throw new Error('Keep the video under 12 MB; it goes into the theme archive.');
+    const bytes = new Uint8Array(await files[0].arrayBuffer());
+    const codec = mp4VideoCodec(bytes);
+    if (!codec) throw new Error('That file is not an MP4 with a video track.');
+    if (!PLAYABLE.has(codec)) throw new Error(`The console plays H.264 (avc1) MP4 video; this one is ${codec}.`);
+    toast(`Video loaded (${codec}, ${Math.round(bytes.length / 1024)} KB).`);
+    return bytesToDataUrl(bytes, 'video/mp4');
+  }
+  const images = files.filter((f) => f.type.startsWith('image/')).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (images.length < 2) throw new Error('Choose one MP4, or two or more pictures (they play in file-name order).');
+  if (images.length > 360) throw new Error('At most 360 pictures (30 seconds).');
+  toast(`Encoding ${images.length} pictures…`);
+  const bitmaps = await Promise.all(images.map((f) => createImageBitmap(f)));
+  const mp4 = await encodeFrames(bitmaps.length, 12, (ctx, i) => {
+    const b = bitmaps[i];
+    const s = Math.max(SCREEN.w / b.width, SCREEN.h / b.height);
+    ctx.drawImage(b, (SCREEN.w - b.width * s) / 2, (SCREEN.h - b.height * s) / 2, b.width * s, b.height * s);
+  });
+  toast(`${images.length} pictures became a ${Math.round(mp4.length / 1024)} KB video.`);
+  return bytesToDataUrl(mp4, 'video/mp4');
+}
+
+// ---------------------------------------------------------------- page bits
+
+// Undo, redo and the builder's keys: 1-4 screens, 5 icons, arrows move the
+// focus, Esc lets go of the part.
+export function wireKeys({ onEscape, onIcons, onArrows }) {
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target.closest('input[type="text"], input[type="search"], select, textarea');
+    const mod = e.metaKey || e.ctrlKey;
+    const editingText = e.target.closest('input[type="text"], input[type="search"], textarea');
+    if (mod && e.key.toLowerCase() === 'z' && !editingText) {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'y' && !editingText) {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (typing || mod || e.altKey) return;
+    if (['1', '2', '3', '4'].includes(e.key)) setScreen(SCREENS[Number(e.key) - 1][0]);
+    else if (e.key === '5') onIcons();
+    else if (e.key === 'Escape') {
+      closePop();
+      onEscape();
+    } else if (e.key.startsWith('Arrow') && onArrows(e)) {
+      const grid = state.screen === 'main' && state.theme.launcher.layout === 'grid';
+      const step = { ArrowUp: grid ? -4 : -1, ArrowDown: grid ? 4 : 1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      e.preventDefault();
+      moveFocus(step);
+    }
+  });
+}
+
+export function historyButtons() {
+  const wrap = el('div', 'history');
+  const u = el('button', 'icon-btn', '↶');
+  const r = el('button', 'icon-btn', '↷');
+  u.type = r.type = 'button';
+  u.title = 'Undo (⌘Z)';
+  r.title = 'Redo (⇧⌘Z)';
+  u.setAttribute('aria-label', 'Undo');
+  r.setAttribute('aria-label', 'Redo');
+  u.addEventListener('click', undo);
+  r.addEventListener('click', redo);
+  wrap.append(u, r);
+  return track(wrap, () => {
+    u.disabled = !canUndo();
+    r.disabled = !canRedo();
+  });
+}
+
+export function nameField() {
+  const i = el('input', 'name');
+  i.type = 'text';
+  i.maxLength = 48;
+  i.spellcheck = false;
+  i.setAttribute('aria-label', 'Theme name');
+  i.addEventListener('change', () => commit({ ...state.theme, name: i.value || 'Untitled' }));
+  return track(i, () => {
+    if (document.activeElement !== i) i.value = state.theme.name;
+  });
+}
+
+export function frameThrottle(fn) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      fn();
+    });
+  };
+}

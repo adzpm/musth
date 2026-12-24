@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="musth-token" content="__MUSTH_TOKEN__">
+  <title>musth: muOS theme builder</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top" id="top"></header>
+  <nav class="left" id="left" aria-label="Variants, screens, overlays and parts"></nav>
+  <main class="stage" id="stage">
+    <div class="stage-bar" id="stage-bar"></div>
+    <div class="view-wrap" id="view-wrap">
+      <div class="viewport" id="viewport">
+        <div class="sheet"><div class="bezel"><canvas id="view" class="view" tabindex="0" aria-label="Preview at the console's 640×480: click a part to inspect it; arrow keys move the focus"></canvas></div></div>
+      </div>
+      <canvas class="marks" id="marks" aria-hidden="true"></canvas>
+      <figure class="shot" id="shot" hidden>
+        <img id="shot-img" alt="Console screen" width="640" height="480">
+        <figcaption><span id="shot-caption">Console screen</span><button type="button" id="shot-close" class="icon-btn" aria-label="Close the console screen">×</button></figcaption>
+      </figure>
+    </div>
+    <div class="library-wrap" id="library" hidden></div>
+  </main>
+  <aside class="inspector" id="inspector" aria-label="Inspector"></aside>
+</body>
+</html>

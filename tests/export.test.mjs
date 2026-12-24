@@ -1,0 +1,1111 @@
+// node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '../web/scheme.js';
+import { ICONS } from '../web/icons.js';
+import { crc32 } from '../web/zip.js';
+import { exportTheme } from '../tools/export.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// Read every file of a zip through its central directory.
+function unzip(buf) {
+  const b = Buffer.from(buf);
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(end >= 0, 'end of central directory');
+  const count = b.readUInt16LE(end + 10);
+  let p = b.readUInt32LE(end + 16);
+  const files = new Map();
+  for (let i = 0; i < count; i++) {
+    assert.equal(b.readUInt32LE(p), 0x02014b50);
+    const method = b.readUInt16LE(p + 10);
+    const crc = b.readUInt32LE(p + 16);
+    const size = b.readUInt32LE(p + 20);
+    const nameLen = b.readUInt16LE(p + 28);
+    const extra = b.readUInt16LE(p + 30);
+    const comment = b.readUInt16LE(p + 32);
+    const local = b.readUInt32LE(p + 42);
+    const name = b.toString('utf8', p + 46, p + 46 + nameLen);
+    const lName = b.readUInt16LE(local + 26);
+    const lExtra = b.readUInt16LE(local + 28);
+    const body = b.subarray(local + 30 + lName + lExtra, local + 30 + lName + lExtra + size);
+    const data = method === 8 ? inflateRawSync(body) : Buffer.from(body);
+    assert.equal(crc32(data), crc, `crc of ${name}`);
+    files.set(name, data);
+    p += 46 + nameLen + extra + comment;
+  }
+  return files;
+}
+
+function headOffset(b) {
+  const n = b.readUInt16BE(4);
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    if (b.toString('latin1', o, o + 4) === 'head') return b.readUInt32BE(o + 8);
+  }
+  throw new Error('no head table');
+}
+
+async function variants() {
+  const dir = join(root, 'web', 'variants');
+  const names = (await readdir(dir)).filter((n) => n.endsWith('.json') && n !== 'index.json').sort();
+  return Promise.all(names.map(async (n) => ({ file: n, theme: JSON.parse(await readFile(join(dir, n), 'utf8')) })));
+}
+
+test('bundled variants each have their own main menu layout', async () => {
+  // Variants are starting points with different structure; two variants with
+  // the same layout are duplicates however different their colours are.
+  const vs = await variants();
+  const layouts = vs.map((v) => normalize(v.theme).launcher.layout);
+  assert.equal(new Set(layouts).size, layouts.length, `layouts: ${layouts.join(', ')}`);
+  assert.equal(new Set(vs.map((v) => v.theme.name)).size, vs.length);
+});
+
+for (const { file, theme } of await variants()) {
+  test(`${file}: archive has the layout Theme Picker expects`, async () => {
+    const files = unzip(await exportTheme(theme));
+    const names = [...files.keys()];
+    // Extracted straight into theme/<name>/, so no wrapper folder and no escapes.
+    for (const n of names) {
+      assert.ok(!n.startsWith('/') && !n.split('/').includes('..'), n);
+    }
+    assert.ok(!names.some((n) => n.startsWith(normalize(theme).name + '/')));
+    // muxtheme.c lists a folder as a theme only if it has version.txt, and
+    // accepts it only if the version matches and a resolution folder exists.
+    assert.equal(files.get('version.txt').toString().trim(), THEME_VERSION);
+    assert.ok('2606.0_ANDROMEDA'.startsWith(files.get('version.txt').toString().trim()));
+    assert.ok(names.some((n) => n.startsWith('640x480/')));
+    assert.equal(files.get('name.txt').toString().trim(), normalize(theme).name);
+    for (const f of ['default', 'muxlaunch', 'muxplore', 'muxhistory', 'muxcollect']) {
+      assert.ok(files.has(`640x480/scheme/${f}.ini`), f);
+    }
+    // TTF, loaded by the frontend from font/default.ttf.
+    const ttf = files.get('font/default.ttf');
+    assert.ok(ttf && ttf.readUInt32BE(0) === 0x00010000, 'TrueType font');
+    assert.match(files.get('font/OFL.txt').toString(), /SIL OPEN FONT LICENSE/i);
+    for (const [group, icons] of Object.entries(ICONS)) {
+      for (const name of Object.keys(icons)) {
+        const svg = files.get(`glyph/${group}/${name}.svg`);
+        assert.ok(svg, `glyph/${group}/${name}.svg`);
+        assert.match(svg.toString(), /^<svg [^>]*viewBox="0 0 24 24"/);
+      }
+    }
+    const grid = normalize(theme).launcher.layout !== 'list';
+    for (const name of Object.keys(ICONS.muxlaunch)) {
+      assert.equal(files.has(`640x480/image/grid/muxlaunch/${name}.svg`), grid, name);
+    }
+  });
+
+  test(`${file}: scheme files carry the editor values`, async () => {
+    const t = normalize(theme);
+    const L = layout(t);
+    const files = unzip(await exportTheme(theme));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const up = (h) => h.slice(1).toUpperCase();
+    assert.equal(def.background.BACKGROUND, up(col(t, 'screen.background')));
+    if (t.wallpaper.mode === 'gradient') {
+      assert.equal(def.background.BACKGROUND_GRADIENT_COLOR, up(col(t, 'screen.gradient')));
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, t.wallpaper.direction === 'vertical' ? '1' : '2');
+    } else {
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '0');
+    }
+    assert.equal(def.list.LIST_DEFAULT_TEXT, up(col(t, 'item.text')));
+    assert.equal(def.list.LIST_FOCUS_TEXT, up(col(t, 'focusItem.text')));
+    assert.equal(def.list.LIST_FOCUS_BACKGROUND, up(col(t, 'focusItem.fill')));
+    assert.equal(def.list.LIST_FOCUS_BACKGROUND_ALPHA, String(t.list.focusFill));
+    assert.equal(def.list.LIST_DEFAULT_BACKGROUND_ALPHA, String(t.list.panelAlpha));
+    assert.equal(def.list.LIST_DISABLED_TEXT, up(col(t, 'item.disabled')));
+    assert.equal(def.list.LIST_FOCUS_INDICATOR, up(col(t, 'focusItem.mark')));
+    assert.equal(def.list.LIST_FOCUS_INDICATOR_ALPHA, t.list.mark === 'none' ? '0' : '255');
+    assert.equal(def.list.LIST_FOCUS_BORDER_SIDE, { none: '0', bottom: '1', left: '4', frame: '15' }[t.list.mark]);
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR, up(col(t, 'listIcon.normal')));
+    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR, up(col(t, 'listIcon.focus')));
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_ALPHA, t.list.glyphs ? '255' : '0');
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_PAD_LEFT, String(t.list.padLeft));
+    assert.equal(def.list.LIST_DEFAULT_RADIUS, String(L.list.radius));
+    assert.equal(def.font.FONT_LIST_SIZE, String(t.font.list));
+    assert.equal(def.font.FONT_HEADER_SIZE, String(t.font.header));
+    assert.equal(def.font.FONT_FOOTER_SIZE, String(t.font.footer));
+    assert.equal(def.font.FONT_PANEL_SIZE, String(t.font.panel));
+    assert.equal(def.header.HEADER_HEIGHT, String(t.header.height));
+    assert.equal(def.header.HEADER_BACKGROUND, up(col(t, 'header.bar')));
+    assert.equal(def.header.HEADER_BACKGROUND_ALPHA, String(t.header.barAlpha));
+    assert.equal(def.footer.FOOTER_HEIGHT, String(t.footer.height));
+    assert.equal(def.footer.FOOTER_BACKGROUND, up(col(t, 'footer.bar')));
+    assert.equal(def.date.DATETIME_ALPHA, t.header.clock === 'hidden' ? '0' : '255');
+    assert.equal(def.battery.BATTERY_NORMAL_ALPHA, t.header.battery ? '255' : '0');
+    assert.equal(def.navigation.NAV_A_TEXT_ALPHA, t.footer.hints === 'hidden' ? '0' : '255');
+    assert.equal(def.navigation.NAV_A_GLYPH, up(col(t, 'hint.a.glyph')));
+    assert.equal(def.misc.CONTENT_ITEM_COUNT, String(t.list.items));
+    assert.equal(def.misc.CONTENT_HEIGHT, String(480 - t.header.height - t.footer.height - 4));
+    assert.equal(def.misc.CONTENT_PADDING_LEFT, String(t.list.margin));
+    assert.equal(def.misc.CONTENT_WIDTH, String(640 - 2 * t.list.margin));
+    assert.equal(def.grid.COLUMN_COUNT, '0');
+
+    const plore = parseIni(files.get('640x480/scheme/muxplore.ini').toString());
+    assert.equal(plore.misc.CONTENT_WIDTH, String(t.boxart.listWidth - t.list.margin));
+
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    if (t.launcher.layout === 'list') {
+      assert.equal(launch.grid.COLUMN_COUNT, '0');
+    } else {
+      const shape = { grid: [4, 2], row: [t.launcher.columns, 1], rail: [1, 4] }[t.launcher.layout];
+      assert.equal(launch.grid.COLUMN_COUNT, String(shape[0]));
+      assert.equal(launch.grid.ROW_COUNT, String(shape[1]));
+      assert.equal(launch.grid.CURRENT_ITEM_LABEL_ALIGNMENT, t.launcher.layout === 'rail' ? '7' : '5');
+      assert.equal(launch.grid.CELL_FOCUS_BACKGROUND, up(col(t, 'cellFocus.fill')));
+      assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR, up(col(t, 'menuIcon.normal')));
+      assert.equal(launch.grid.CELL_FOCUS_IMAGE_RECOLOUR, up(col(t, 'menuIcon.focus')));
+      assert.equal(launch.grid.CELL_DEFAULT_BACKGROUND_ALPHA, String(t.launcher.cellAlpha));
+      assert.equal(launch.grid.CELL_DEFAULT_TEXT_ALPHA, t.launcher.labels === 'below' ? '255' : '0');
+      assert.equal(launch.grid.CURRENT_ITEM_LABEL_TEXT_ALPHA, t.launcher.labels === 'current' ? '255' : '0');
+      // Cells fit on screen.
+      const g = L.grid;
+      assert.ok(g.x >= 0 && g.x + g.cols * g.colW <= 640);
+      assert.ok(g.y >= t.header.height && g.y + g.rows * g.rowH <= 480 - t.footer.height);
+      assert.equal(def.glyph.GRID, String(g.iconPx));
+    }
+    // Lists use the "panel" font section, which 2606.0 sizes at 20 px outside
+    // grid mode; the export ships a copy with a scaled em square.
+    if (t.font.list !== 20) {
+      const upm = (b) => b.readUInt16BE(headOffset(b) + 18);
+      const ttf = files.get('font/default.ttf');
+      const panel = files.get('font/panel/default.ttf');
+      assert.equal(upm(panel), Math.round((upm(ttf) * 20) / t.font.list));
+      assert.ok(files.get('font/panel/grid/default.ttf').equals(ttf));
+    } else {
+      assert.ok(!files.has('font/panel/default.ttf'));
+    }
+    const battery = files.get('glyph/header/capacity_50.svg').toString();
+    assert.equal(battery.includes('<path'), t.header.battery);
+
+    const saved = JSON.parse(files.get('musth.json').toString());
+    assert.deepEqual(normalize(saved), t);
+  });
+}
+
+test('an edited value reaches the scheme', () => {
+  const t = normalize({ colors: { accent: '#12ab34' }, list: { items: 6, mark: 'bottom', markWidth: 5 } });
+  const def = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+  assert.equal(def.list.LIST_FOCUS_INDICATOR, '12AB34');
+  assert.equal(def.list.LIST_FOCUS_BORDER_SIDE, '1');
+  assert.equal(def.list.LIST_FOCUS_BORDER_WIDTH, '5');
+  assert.equal(def.misc.CONTENT_ITEM_COUNT, '6');
+});
+
+test('normalize clamps and rejects bad input', () => {
+  const t = normalize({ name: '  x  ', colors: { text: 'red', accent: '#ABC' }, list: { items: 99, mark: 'zigzag' }, font: { id: 'nope' }, launcher: { columns: 4 } });
+  assert.equal(t.name, 'x');
+  const named = (id) => t.colors.find((c) => c.id === id).value;
+  assert.equal(named('text'), normalize({}).colors.find((c) => c.id === 'text').value);
+  assert.equal(named('accent'), '#aabbcc');
+  assert.equal(t.list.items, 12);
+  assert.equal(t.list.mark, 'none');
+  assert.equal(t.font.id, 'atkinson');
+  assert.equal(t.launcher.columns, 3);
+  assert.equal(slug('Dusk / Two!'), 'dusk-two');
+});
+
+test('every glyph name used by the 2606.0 screens in the preview exists', () => {
+  for (const n of ['explore', 'collection', 'history', 'apps', 'info', 'config', 'reboot', 'shutdown']) assert.ok(ICONS.muxlaunch[n]);
+  for (const n of ['general', 'custom', 'connect', 'access', 'core', 'power', 'storage', 'backup']) assert.ok(ICONS.muxconfig[n]);
+  for (const n of ['folder', 'rom', 'collection', 'history']) assert.ok(ICONS.muxplore[n]);
+  for (let i = 0; i <= 100; i += 10) {
+    assert.ok(ICONS.header[`capacity_${i}`]);
+    assert.ok(ICONS.header[`capacity_charging_${i}`]);
+  }
+});
+
+// A 1x1 PNG and a small SVG, as the page stores user icons.
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const SVG_URL = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>').toString('base64');
+
+test('user icons replace the built-in file in the place the frontend looks', async () => {
+  const theme = {
+    launcher: { layout: 'grid' },
+    icons: { custom: { 'muxlaunch/history': SVG_URL, 'footer/a': PNG_1PX, 'header/battery': PNG_1PX, 'muxconfig/power': PNG_1PX, 'nope/x': PNG_1PX } },
+  };
+  const files = unzip(await exportTheme(theme));
+  // SVG replaces SVG, in the glyph folder and as the grid image.
+  assert.match(files.get('glyph/muxlaunch/history.svg').toString(), /<rect width="24"/);
+  assert.match(files.get('640x480/image/grid/muxlaunch/history.svg').toString(), /<rect width="24"/);
+  // A PNG replaces the SVG: the .svg must be gone, since it is looked up first.
+  assert.ok(files.has('glyph/footer/a.png') && !files.has('glyph/footer/a.svg'));
+  assert.ok(files.has('glyph/muxconfig/power.png') && !files.has('glyph/muxconfig/power.svg'));
+  assert.equal(files.get('glyph/footer/a.png').readUInt32BE(0), 0x89504e47);
+  // One battery picture for every charge level.
+  for (const n of ['capacity_0', 'capacity_50', 'capacity_100', 'capacity_charging_30']) {
+    assert.ok(files.has(`glyph/header/${n}.png`) && !files.has(`glyph/header/${n}.svg`), n);
+  }
+  // Unknown names are dropped by normalize.
+  assert.ok(![...files.keys()].some((n) => n.includes('nope')));
+  assert.deepEqual(Object.keys(normalize(theme).icons.custom).sort(), ['footer/a', 'header/battery', 'muxconfig/power', 'muxlaunch/history']);
+});
+
+test('icon tinting maps to the recolour keys', async () => {
+  for (const tint of [true, false]) {
+    const t = { launcher: { layout: 'grid' }, icons: { tint }, colors: { icon: '#123456' } };
+    const files = unzip(await exportTheme(t));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    const want = tint ? '255' : '0';
+    assert.equal(def.list.LIST_DEFAULT_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(def.list.LIST_FOCUS_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(def.navigation.NAV_A_GLYPH_RECOLOUR_ALPHA, want);
+    assert.equal(launch.grid.CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA, want);
+    // Without tinting the built-in icons are drawn in their final colour.
+    const svg = files.get('glyph/muxlaunch/explore.svg').toString();
+    assert.ok(svg.includes(tint ? 'stroke="#ffffff"' : 'stroke="#123456"'));
+    // The battery is always recoloured (its alpha also hides the percentage).
+    assert.equal(def.battery.BATTERY_NORMAL_ALPHA, '255');
+  }
+});
+
+import { makeMp4, readBoxes, mp4VideoCodec } from '../web/mp4.js';
+
+test('moving background: files and keys where the frontend looks', async () => {
+  const video = makeMp4({ width: 640, height: 480, fps: 24, avcC: new Uint8Array([1, 77, 0, 31, 255, 225, 0, 0, 1, 0, 0]), samples: [{ data: new Uint8Array([0, 0, 0, 1, 101]), key: true }] });
+  const poster = Buffer.from(PNG_1PX.split(',')[1], 'base64');
+  for (const scope of ['main', 'all']) {
+    const t = normalize({ font: { list: 20 }, wallpaper: { mode: 'gradient', motion: { kind: 'drift', scope, saver: true } } });
+    const { themeEntries } = await import('../web/scheme.js');
+    const entries = themeEntries(t, { font: new Uint8Array([0, 1, 0, 0]), fontLicense: 'OFL', motionVideo: video, motionPoster: poster });
+    const files = new Map(entries.map((e) => [e.path, Buffer.from(e.data)]));
+    const def = parseIni(files.get('640x480/scheme/default.ini').toString());
+    const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString());
+    if (scope === 'main') {
+      assert.ok(files.has('640x480/image/wall/muxlaunch.mp4') && files.has('640x480/image/wall/muxlaunch.png'));
+      assert.equal(launch.background.BACKGROUND_ALPHA, '0');
+      assert.equal(def.background.BACKGROUND_ALPHA, '255');
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '1');
+    } else {
+      assert.ok(files.has('640x480/image/background.mp4') && files.has('640x480/image/wall/default.png'));
+      assert.equal(def.background.BACKGROUND_ALPHA, '0');
+      assert.equal(def.background.BACKGROUND_GRADIENT_DIRECTION, '0');
+      assert.equal(launch.background, undefined);
+    }
+    assert.ok(files.get('640x480/image/screensaver.mp4').equals(Buffer.from(video)));
+    assert.equal(mp4VideoCodec(files.get(scope === 'main' ? '640x480/image/wall/muxlaunch.mp4' : '640x480/image/background.mp4')), 'avc1');
+  }
+  // Without an encoded video (command-line export) nothing changes.
+  const files = unzip(await exportTheme({ wallpaper: { motion: { kind: 'tide' } } }));
+  assert.ok(![...files.keys()].some((n) => n.endsWith('.mp4')));
+  assert.equal(parseIni(files.get('640x480/scheme/default.ini').toString()).background.BACKGROUND_ALPHA, '255');
+});
+
+test('mp4 writer: boxes, sample table and chunk offset are consistent', () => {
+  const samples = [10, 20, 30].map((n, i) => ({ data: new Uint8Array(n).fill(i + 1), key: i === 0 }));
+  const mp4 = makeMp4({ width: 640, height: 480, fps: 24, avcC: new Uint8Array([1, 2, 3]), samples });
+  const top = readBoxes(mp4).map((b) => b.type);
+  assert.deepEqual(top, ['ftyp', 'moov', 'mdat']);
+  const buf = Buffer.from(mp4);
+  const find = (type) => buf.indexOf(Buffer.from(type)) - 4;
+  const stsz = find('stsz');
+  assert.equal(buf.readUInt32BE(stsz + 16), 3);
+  assert.deepEqual([0, 1, 2].map((i) => buf.readUInt32BE(stsz + 20 + i * 4)), [10, 20, 30]);
+  const stco = find('stco');
+  const offset = buf.readUInt32BE(stco + 16);
+  assert.equal(buf[offset], 1);
+  assert.equal(buf[offset + 10], 2);
+  const stss = find('stss');
+  assert.equal(buf.readUInt32BE(stss + 12), 1);
+  assert.equal(mp4VideoCodec(mp4), 'avc1');
+  assert.equal(mp4VideoCodec(new Uint8Array([0, 0, 0, 8, 102, 114, 101, 101])), null);
+});
+
+test('motion settings are kept in range', () => {
+  const m = normalize({ wallpaper: { motion: { kind: 'spin', scope: 'x', seconds: 999, video: 'javascript:1' } } }).wallpaper.motion;
+  assert.deepEqual(m, { kind: 'none', scope: 'main', seconds: 30, saver: false, video: '' });
+});
+
+test('animation keys a theme controls', () => {
+  const ini = (t) => parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+  assert.equal(ini({}).list.LIST_DEFAULT_LABEL_LONG_MODE, '1'); // dotted, so the console scrolls it
+  assert.equal(ini({ list: { longNames: 'wrap' } }).list.LIST_DEFAULT_LABEL_LONG_MODE, '0');
+  assert.equal(ini({}).counter.COUNTER_TEXT_FADE_TIME, '0');
+  assert.equal(ini({ list: { counterHide: 2 } }).counter.COUNTER_TEXT_FADE_TIME, '33'); // 60 ms units
+  assert.equal(normalize({ list: { counterHide: 1.3 } }).list.counterHide, 1.5);
+});
+
+import { SLOTS, col } from '../web/scheme.js';
+
+// Where each per-part colour lands in the scheme.
+const SLOT_KEYS = {
+  'header.title': ['default', 'header', 'HEADER_TEXT'],
+  'clock.text': ['default', 'date', 'DATETIME_TEXT'],
+  'battery.normal': ['default', 'battery', 'BATTERY_NORMAL'],
+  'battery.charging': ['default', 'battery', 'BATTERY_ACTIVE'],
+  'battery.low': ['default', 'battery', 'BATTERY_LOW'],
+  'status.active': ['default', 'network', 'NETWORK_ACTIVE'],
+  'status.normal': ['default', 'bluetooth', 'BLUETOOTH_NORMAL'],
+  'hint.glyph': ['default', 'navigation', 'NAV_LR_GLYPH'],
+  'hint.text': ['default', 'navigation', 'NAV_UD_TEXT'],
+  'item.text': ['default', 'list', 'LIST_DEFAULT_TEXT'],
+  'item.fill': ['default', 'list', 'LIST_DEFAULT_BACKGROUND'],
+  'item.disabled': ['default', 'list', 'LIST_DISABLED_TEXT'],
+  'item.mark': ['default', 'list', 'LIST_DEFAULT_INDICATOR'],
+  'item.markAlpha': ['default', 'list', 'LIST_DEFAULT_INDICATOR_ALPHA'],
+  'focusItem.fill': ['default', 'list', 'LIST_FOCUS_BACKGROUND'],
+  'focusItem.text': ['default', 'list', 'LIST_FOCUS_TEXT'],
+  'focusItem.mark': ['default', 'list', 'LIST_FOCUS_INDICATOR'],
+  'listIcon.normal': ['default', 'list', 'LIST_DEFAULT_GLYPH_RECOLOUR'],
+  'listIcon.focus': ['default', 'list', 'LIST_FOCUS_GLYPH_RECOLOUR'],
+  'counter.text': ['default', 'counter', 'COUNTER_TEXT'],
+  'counter.fill': ['default', 'counter', 'COUNTER_BACKGROUND'],
+  'counter.fillAlpha': ['default', 'counter', 'COUNTER_BACKGROUND_ALPHA'],
+  'counter.border': ['default', 'counter', 'COUNTER_BORDER_COLOUR'],
+  'counter.borderAlpha': ['default', 'counter', 'COUNTER_BORDER_ALPHA'],
+  'boxart.tint': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR'],
+  'boxart.tintAlpha': ['default', 'image_list', 'IMAGE_LIST_RECOLOUR_ALPHA'],
+  'cell.fill': ['muxlaunch', 'grid', 'CELL_DEFAULT_BACKGROUND'],
+  'cell.fillEnd': ['muxlaunch', 'grid', 'CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR'],
+  'cell.text': ['muxlaunch', 'grid', 'CELL_DEFAULT_TEXT'],
+  'cell.mark': ['muxlaunch', 'grid', 'CELL_DEFAULT_BORDER'],
+  'cell.markAlpha': ['muxlaunch', 'grid', 'CELL_DEFAULT_BORDER_ALPHA'],
+  'cellFocus.fill': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND'],
+  'cellFocus.fillEnd': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND_GRADIENT_COLOR'],
+  'cellFocus.fillAlpha': ['muxlaunch', 'grid', 'CELL_FOCUS_BACKGROUND_ALPHA'],
+  'cellFocus.mark': ['muxlaunch', 'grid', 'CELL_FOCUS_BORDER'],
+  'cellFocus.text': ['muxlaunch', 'grid', 'CELL_FOCUS_TEXT'],
+  'menuIcon.normal': ['muxlaunch', 'grid', 'CELL_DEFAULT_IMAGE_RECOLOUR'],
+  'menuIcon.focus': ['muxlaunch', 'grid', 'CELL_FOCUS_IMAGE_RECOLOUR'],
+  'label.text': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_TEXT'],
+  'label.fill': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND'],
+  'label.fillEnd': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR'],
+  'label.fillAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_ALPHA'],
+  'label.border': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER'],
+  'label.borderAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER_ALPHA'],
+  'msg.fill': ['default', 'notification', 'MSG_BACKGROUND'],
+  'msg.fillAlpha': ['default', 'notification', 'MSG_BACKGROUND_ALPHA'],
+  'msg.border': ['default', 'notification', 'MSG_BORDER'],
+  'msg.borderAlpha': ['default', 'notification', 'MSG_BORDER_ALPHA'],
+  'msg.text': ['default', 'notification', 'MSG_TEXT'],
+  'msg.success': ['default', 'notification', 'MSG_LEVEL_SUCCESS'],
+  'msg.warning': ['default', 'notification', 'MSG_LEVEL_WARNING'],
+  'msg.error': ['default', 'notification', 'MSG_LEVEL_ERROR'],
+  'help.fill': ['default', 'help', 'HELP_BACKGROUND'],
+  'help.fillAlpha': ['default', 'help', 'HELP_BACKGROUND_ALPHA'],
+  'help.border': ['default', 'help', 'HELP_BORDER'],
+  'help.borderAlpha': ['default', 'help', 'HELP_BORDER_ALPHA'],
+  'help.title': ['default', 'help', 'HELP_TITLE'],
+  'help.text': ['default', 'help', 'HELP_CONTENT'],
+  'dlg.fill': ['default', 'dialogue', 'DIALOGUE_BACKGROUND'],
+  'dlg.fillAlpha': ['default', 'dialogue', 'DIALOGUE_BACKGROUND_ALPHA'],
+  'dlg.border': ['default', 'dialogue', 'DIALOGUE_BORDER'],
+  'dlg.borderAlpha': ['default', 'dialogue', 'DIALOGUE_BORDER_ALPHA'],
+  'dlg.title': ['default', 'dialogue', 'DIALOGUE_TITLE'],
+  'dlg.text': ['default', 'dialogue', 'DIALOGUE_CONTENT'],
+  'dlg.option': ['default', 'dialogue', 'DIALOGUE_OPTION'],
+  'dlg.selection': ['default', 'dialogue', 'DIALOGUE_SELECTION'],
+  'dlg.selectionAlpha': ['default', 'dialogue', 'DIALOGUE_SELECTION_ALPHA'],
+  'dlg.dim': ['default', 'dialogue', 'DIALOGUE_DIM_ALPHA'],
+  'bar.fill': ['default', 'bar', 'BAR_BACKGROUND'],
+  'bar.fillAlpha': ['default', 'bar', 'BAR_BACKGROUND_ALPHA'],
+  'bar.border': ['default', 'bar', 'BAR_BORDER'],
+  'bar.borderAlpha': ['default', 'bar', 'BAR_BORDER_ALPHA'],
+  'bar.icon': ['default', 'bar', 'BAR_ICON'],
+  'bar.iconAlpha': ['default', 'bar', 'BAR_ICON_ALPHA'],
+  'bar.track': ['default', 'bar', 'BAR_PROGRESS_BACKGROUND'],
+  'bar.trackAlpha': ['default', 'bar', 'BAR_PROGRESS_BACKGROUND_ALPHA'],
+  'bar.value': ['default', 'bar', 'BAR_PROGRESS_ACTIVE_BACKGROUND'],
+  'bar.valueAlpha': ['default', 'bar', 'BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA'],
+  'osk.fill': ['default', 'keyboard', 'OSK_BACKGROUND'],
+  'osk.fillAlpha': ['default', 'keyboard', 'OSK_BACKGROUND_ALPHA'],
+  'osk.border': ['default', 'keyboard', 'OSK_BORDER'],
+  'osk.borderAlpha': ['default', 'keyboard', 'OSK_BORDER_ALPHA'],
+  'osk.text': ['default', 'keyboard', 'OSK_TEXT'],
+  'osk.textFocus': ['default', 'keyboard', 'OSK_TEXT_FOCUS'],
+  'osk.key': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND'],
+  'osk.keyAlpha': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_ALPHA'],
+  'osk.keyFocus': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_FOCUS'],
+  'osk.keyFocusAlpha': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_FOCUS_ALPHA'],
+  'osk.keyBorder': ['default', 'keyboard', 'OSK_ITEM_BORDER'],
+  'osk.keyBorderAlpha': ['default', 'keyboard', 'OSK_ITEM_BORDER_ALPHA'],
+  'osk.keyBorderFocus': ['default', 'keyboard', 'OSK_ITEM_BORDER_FOCUS'],
+  'osk.keyBorderFocusAlpha': ['default', 'keyboard', 'OSK_ITEM_BORDER_FOCUS_ALPHA'],
+  'load.fill': ['default', 'verbose', 'VERBOSE_BOOT_BACKGROUND'],
+  'load.fillAlpha': ['default', 'verbose', 'VERBOSE_BOOT_BACKGROUND_ALPHA'],
+  'load.text': ['default', 'verbose', 'VERBOSE_BOOT_TEXT'],
+  'charge.fill': ['default', 'charging', 'CHARGER_BACKGROUND'],
+  'charge.fillAlpha': ['default', 'charging', 'CHARGER_BACKGROUND_ALPHA'],
+  'charge.text': ['default', 'charging', 'CHARGER_TEXT'],
+  'screen.background': ['default', 'background', 'BACKGROUND'],
+  'screen.gradient': ['default', 'background', 'BACKGROUND_GRADIENT_COLOR'],
+  'header.bar': ['default', 'header', 'HEADER_BACKGROUND'],
+  'footer.bar': ['default', 'footer', 'FOOTER_BACKGROUND'],
+  'footer.text': ['default', 'footer', 'FOOTER_TEXT'],
+  'roll.text': ['default', 'roll', 'ROLL_TEXT'],
+  'roll.fill': ['default', 'roll', 'ROLL_BACKGROUND'],
+  'roll.selectText': ['default', 'roll', 'ROLL_SELECT_TEXT'],
+  'roll.selectFill': ['default', 'roll', 'ROLL_SELECT_BACKGROUND'],
+  'roll.border': ['default', 'roll', 'ROLL_BORDER_COLOUR'],
+  'roll.textAlpha': ['default', 'roll', 'ROLL_TEXT_ALPHA'],
+  'roll.fillAlpha': ['default', 'roll', 'ROLL_BACKGROUND_ALPHA'],
+  'roll.selectTextAlpha': ['default', 'roll', 'ROLL_SELECT_TEXT_ALPHA'],
+  'roll.selectFillAlpha': ['default', 'roll', 'ROLL_SELECT_BACKGROUND_ALPHA'],
+  'roll.borderAlpha': ['default', 'roll', 'ROLL_BORDER_ALPHA'],
+  'terminal.text': ['default', 'terminal', 'FOREGROUND'],
+  'terminal.background': ['default', 'terminal', 'BACKGROUND'],
+};
+// Colours with no scheme key of their own: they paint the moving background.
+const MOTION_SLOTS = ['motion.colour', 'motion.light'];
+for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
+  SLOT_KEYS[`hint.${b}.glyph`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_GLYPH`];
+  SLOT_KEYS[`hint.${b}.text`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_TEXT`];
+}
+
+test('every per-part colour reaches its own scheme key, and only that part', async () => {
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).sort());
+  const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
+  const before = schemeFiles(base);
+  for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
+    const value = SLOTS[id].alpha ? 77 : '#123abc';
+    const files = schemeFiles({ ...base, overrides: { [id]: value } });
+    const ini = parseIni(files[`640x480/scheme/${file}.ini`]);
+    assert.equal(ini[sec][key], SLOTS[id].alpha ? '77' : '123ABC', id);
+    // Nothing else outside that part changes (gradient direction follows a fill end).
+    const changed = [];
+    for (const f of Object.keys(files)) {
+      const a = parseIni(before[f]);
+      const b = parseIni(files[f]);
+      for (const s of Object.keys(b)) for (const k of Object.keys(b[s])) if (a[s][k] !== b[s][k]) changed.push(k);
+    }
+    const allowed = new Set([key]);
+    if (id.endsWith('.fill') || id.endsWith('.fillEnd')) for (const k of changed) if (k.endsWith('GRADIENT_DIRECTION') || k.endsWith('GRADIENT_COLOR')) allowed.add(k);
+    if (id === 'hint.glyph' || id === 'hint.text') for (const k of changed) if (/^NAV_[A-Z]+_(GLYPH|TEXT)$/.test(k)) allowed.add(k);
+    if (id === 'boxart.tint') allowed.add('IMAGE_PREVIEW_RECOLOUR'); // shared, at opacity 0
+    if (id === 'status.active' || id === 'status.normal') for (const k of changed) if (/^(NETWORK|BLUETOOTH)_/.test(k)) allowed.add(k);
+    assert.deepEqual(changed.filter((k) => !allowed.has(k)), [], id);
+  }
+});
+
+test('overrides stay put when the palette changes, linked colours follow it', () => {
+  const t = normalize({ colors: { accent: '#ff0000' }, overrides: { 'cellFocus.mark': '#00ff00' } });
+  assert.equal(col(t, 'cellFocus.mark'), '#00ff00');
+  assert.equal(col(t, 'focusItem.mark'), '#ff0000');
+  assert.equal(col(t, 'hint.a.glyph'), '#ff0000');
+  const t2 = normalize({ overrides: { 'hint.glyph': '#0000ff', 'hint.b.glyph': '#00ffff' } });
+  assert.equal(col(t2, 'hint.a.glyph'), '#0000ff');
+  assert.equal(col(t2, 'hint.b.glyph'), '#00ffff');
+  // A different bottom colour turns the fill into a vertical gradient.
+  const g = parseIni(schemeFiles({ launcher: { layout: 'grid' }, overrides: { 'cell.fillEnd': '#123456' } })['640x480/scheme/muxlaunch.ini']);
+  assert.equal(g.grid.CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION, '1');
+});
+
+test('old saved themes without overrides load, and bad overrides are dropped', async () => {
+  const old = JSON.parse(await readFile(join(root, 'web', 'variants', '1-paper.json'), 'utf8'));
+  old.colors = { background: '#f3eee4', text: '#24211c', accent: '#b4492c' };
+  delete old.overrides;
+  delete old.links;
+  const t = normalize(old);
+  // Roles become named colours and the parts that followed them link to them.
+  assert.deepEqual(t.colors.slice(0, 2).map((c) => [c.id, c.name, c.value]), [['background', 'Background', '#f3eee4'], ['text', 'Text', '#24211c']]);
+  assert.equal(t.links['item.text'], 'text');
+  assert.equal(t.links['screen.background'], 'background');
+  assert.equal(t.links['msg.fill'], 'surface');
+  // Only colours that were worked out from others become a part's own.
+  assert.deepEqual(Object.keys(t.overrides).sort(), ['battery.low', 'motion.colour', 'motion.light', 'msg.error', 'msg.success', 'msg.warning', 'screen.gradient']);
+  const b = normalize({ overrides: { 'cellFocus.mark': 'red', 'nope': '#ffffff', 'counter.fillAlpha': 999, 'item.text': '#ABC' } });
+  assert.equal(b.overrides['counter.fillAlpha'], 255);
+  assert.equal(b.overrides['item.text'], '#aabbcc');
+  assert.equal(b.overrides.nope, undefined);
+  assert.equal(b.links['cellFocus.mark'], 'accent');
+});
+
+test('exported archive carries the overrides in musth.json and the scheme', async () => {
+  const files = unzip(await exportTheme({ launcher: { layout: 'grid' }, overrides: { 'cellFocus.mark': '#3fa7d6' } }));
+  assert.equal(JSON.parse(files.get('musth.json').toString()).overrides['cellFocus.mark'], '#3fa7d6');
+  assert.equal(parseIni(files.get('640x480/scheme/muxlaunch.ini').toString()).grid.CELL_FOCUS_BORDER, '3FA7D6');
+});
+
+test('geometry values reach their 2606.0 keys', () => {
+  const geo = {
+    counterRadius: 16, counterPad: 10, counterBorder: 2, counterAlign: 'left', counterSide: 30, counterTop: 60,
+    clockPadLeft: 20, clockPadRight: 22, statusPadLeft: 5, statusPadRight: 7, titlePadLeft: 40, titlePadRight: 41,
+    headerTextPadTop: 3, headerTextPadBottom: 1, footerTextPadTop: 2, footerTextPadBottom: 4,
+    hintSpacing: 9, hintIconSize: 28, listTop: 24, listTextPadRight: 30, glyphGap: 14, listIconSize: 26, itemMarkWidth: 1,
+    boxartRadius: 20, cellSize: 120, cellGap: 20, cellBorder: 5, gridOffsetX: 10, gridOffsetY: -6,
+    cellTextPadBottom: 11, cellTextPadSide: 7,
+    labelWidth: 300, labelHeight: 50, labelOffsetX: 12, labelOffsetY: -4, labelRadius: 9, labelBorder: 3,
+    labelPadLeft: 15, labelPadRight: 16, labelPadTop: 2, labelPadBottom: 3,
+  };
+  const t = normalize({ launcher: { layout: 'grid', labels: 'current' }, list: { mark: 'left', markWidth: 4 }, geo });
+  const files = schemeFiles(t);
+  const d = parseIni(files['640x480/scheme/default.ini']);
+  const g = parseIni(files['640x480/scheme/muxlaunch.ini']).grid;
+  const expect = [
+    [d.counter, { COUNTER_RADIUS: 16, COUNTER_PADDING_AROUND: 10, COUNTER_BORDER_WIDTH: 2, COUNTER_ALIGNMENT: 0, COUNTER_PADDING_SIDE: 30, COUNTER_PADDING_TOP: 60 }],
+    [d.date, { PADDING_LEFT: 20, PADDING_RIGHT: 22 }],
+    [d.status, { PADDING_LEFT: 5, PADDING_RIGHT: 7 }],
+    [d.header, { PADDING_LEFT: 40, PADDING_RIGHT: 41 }],
+    [d.font, { FONT_HEADER_PAD_TOP: 3, FONT_HEADER_PAD_BOTTOM: 1, FONT_FOOTER_PAD_TOP: 2, FONT_FOOTER_PAD_BOTTOM: 4, FONT_LIST_PAD_RIGHT: 30 }],
+    [d.navigation, { SPACING: 9 }],
+    [d.glyph, { FOOTER: 28, LIST: 26 }],
+    [d.misc, { CONTENT_PADDING_TOP: 24 }],
+    [d.list, { LIST_DEFAULT_GLYPH_PAD_RIGHT: 14, LIST_DEFAULT_BORDER_WIDTH: 1, LIST_FOCUS_BORDER_WIDTH: 4 }],
+    [d.image_list, { IMAGE_LIST_RADIUS: 20 }],
+    [g, { CELL_WIDTH: 120, CELL_HEIGHT: 120, COLUMN_WIDTH: 140, ROW_HEIGHT: 140, CELL_BORDER_WIDTH: 5, CELL_TEXT_PADDING_BOTTOM: 11, CELL_TEXT_PADDING_SIDE: 7 }],
+    [g, { CURRENT_ITEM_LABEL_WIDTH: 300, CURRENT_ITEM_LABEL_HEIGHT: 50, CURRENT_ITEM_LABEL_RADIUS: 9, CURRENT_ITEM_LABEL_BORDER_WIDTH: 3 }],
+    [g, { CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT: 15, CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT: 16, CURRENT_ITEM_LABEL_TEXT_PADDING_TOP: 2, CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM: 3 }],
+  ];
+  for (const [sec, want] of expect) for (const [k, v] of Object.entries(want)) assert.equal(sec[k], String(v), k);
+  // Offsets move the auto layout: the 4 columns of 140 px are centred, then moved.
+  assert.equal(g.LOCATION_X, String(Math.floor((640 - 4 * 140) / 2) + 10));
+  const auto = parseIni(schemeFiles({ launcher: { layout: 'grid', labels: 'current' } })['640x480/scheme/muxlaunch.ini']).grid;
+  assert.equal(Number(g.CURRENT_ITEM_LABEL_OFFSET_Y), Number(auto.CURRENT_ITEM_LABEL_OFFSET_Y) - 4);
+  assert.equal(Number(g.CURRENT_ITEM_LABEL_OFFSET_X), Number(auto.CURRENT_ITEM_LABEL_OFFSET_X) + 12);
+});
+
+test('geometry left on auto keeps the layout, and old files load', async () => {
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const old = JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8'));
+    delete old.geo;
+    const t = normalize(old);
+    assert.equal(t.geo.counterRadius, null);
+    assert.equal(t.geo.cellSize, null);
+  }
+  const t = normalize({ geo: { counterRadius: null, cellSize: '', counterPad: 999, counterAlign: 'middle', labelOffsetX: -9999 } });
+  assert.equal(t.geo.counterRadius, null);
+  assert.equal(t.geo.cellSize, null);
+  assert.equal(t.geo.counterPad, 24);
+  assert.equal(t.geo.counterAlign, 'right');
+  assert.equal(t.geo.labelOffsetX, -320);
+  // Auto counter values are the ones the builder used before.
+  const d = parseIni(schemeFiles({ list: { radius: 6 }, header: { height: 40 } })['640x480/scheme/default.ini']);
+  assert.equal(d.counter.COUNTER_RADIUS, '6');
+  assert.equal(d.counter.COUNTER_PADDING_TOP, '40');
+});
+
+test('exported archive carries the geometry in musth.json', async () => {
+  const files = unzip(await exportTheme({ geo: { counterRadius: 12, listTop: 8 } }));
+  const saved = JSON.parse(files.get('musth.json').toString());
+  assert.equal(saved.geo.counterRadius, 12);
+  assert.equal(saved.geo.listTop, 8);
+});
+
+import { GLYPHS } from '../web/glyphs.js';
+import { ICON_KEYS } from '../web/scheme.js';
+import { execFileSync } from 'node:child_process';
+
+test('an icon for a screen the preview does not show ships under the looked-up name', async () => {
+  assert.ok(GLYPHS.muxtweakgen.some(([n]) => n === 'brightness'));
+  const files = unzip(await exportTheme({ icons: { custom: { 'muxtweakgen/brightness': PNG_1PX, 'muxretro/option': SVG_URL } } }));
+  assert.equal(files.get('glyph/muxtweakgen/brightness.png').readUInt32BE(0), 0x89504e47);
+  assert.match(files.get('glyph/muxretro/option.svg').toString(), /<rect width="24"/);
+  // Names the frontend never looks up are dropped.
+  assert.deepEqual(Object.keys(normalize({ icons: { custom: { 'muxtweakgen/nope': PNG_1PX } } }).icons.custom), []);
+});
+
+test('glyph list: musth-drawn icons and every source-found name are included', () => {
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const name of Object.keys(icons)) {
+      if (group === 'header' && name.startsWith('capacity_')) continue;
+      assert.ok(ICON_KEYS.has(`${group}/${name}`), `${group}/${name}`);
+    }
+  }
+  let source = 0;
+  for (const [group, names] of Object.entries(GLYPHS)) {
+    for (const [name, found] of names) {
+      assert.match(found, /^s?y?$/);
+      if (found.includes('s')) source++;
+      if (!(group === 'header' && name.startsWith('capacity_'))) assert.ok(ICON_KEYS.has(`${group}/${name}`));
+    }
+  }
+  assert.ok(source > 400, `${source} names from the source scan`);
+});
+
+// With MUSTH_FRONTEND (a 2606.0_Andromeda frontend checkout) and
+// MUSTH_SYSTEM_GLYPHS (the system icon file list) set, web/glyphs.js must be
+// exactly what tools/glyph_names.py generates.
+test('web/glyphs.js is what tools/glyph_names.py generates', { skip: !process.env.MUSTH_FRONTEND }, async () => {
+  const out = execFileSync('python3', [join(root, 'tools', 'glyph_names.py'), process.env.MUSTH_FRONTEND, process.env.MUSTH_SYSTEM_GLYPHS], { encoding: 'utf8' });
+  assert.equal(out, await readFile(join(root, 'web', 'glyphs.js'), 'utf8'));
+});
+
+import { hintPositions } from '../web/render.js';
+
+test('overlay geometry reaches its keys', () => {
+  const geo = { msgRadius: 6, msgPadTop: 11, msgPadBottom: 12, helpRadius: 7, dlgRadius: 8, dlgSelRadius: 3, barWidth: 400, barHeight: 30, barY: 50, barRadius: 9, barProgressWidth: 300, barProgressHeight: 5, barProgressRadius: 2, oskRadius: 4, oskKeyRadius: 1, loadY: -20, chargeY: 30 };
+  const d = parseIni(schemeFiles({ geo })['640x480/scheme/default.ini']);
+  const want = {
+    notification: { MSG_RADIUS: 6 }, font: { FONT_MESSAGE_PAD_TOP: 11, FONT_MESSAGE_PAD_BOTTOM: 12 }, help: { HELP_RADIUS: 7 },
+    dialogue: { DIALOGUE_RADIUS_MAIN: 8, DIALOGUE_RADIUS_SELECTED: 3 },
+    bar: { BAR_WIDTH: 400, BAR_HEIGHT: 30, BAR_Y_POS: 50, BAR_RADIUS: 9, BAR_PROGRESS_WIDTH: 300, BAR_PROGRESS_HEIGHT: 5, BAR_PROGRESS_RADIUS: 2 },
+    keyboard: { OSK_RADIUS: 4, OSK_ITEM_RADIUS: 1 }, verbose: { VERBOSE_BOOT_Y_POS: -20 }, charging: { CHARGER_Y_POS: 30 },
+  };
+  for (const [sec, keys] of Object.entries(want)) for (const [k, v] of Object.entries(keys)) assert.equal(d[sec][k], String(v), k);
+  // Defaults are the frontend's own: a 615 x 42 bar 384 px from the top.
+  const def = parseIni(schemeFiles({})['640x480/scheme/default.ini']);
+  assert.deepEqual([def.bar.BAR_WIDTH, def.bar.BAR_HEIGHT, def.bar.BAR_Y_POS, def.bar.BAR_PROGRESS_WIDTH], ['615', '42', '384', '550']);
+});
+
+test('each variant has its own overlay look', async () => {
+  const looks = new Set();
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8')));
+    const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+    looks.add(JSON.stringify([d.notification, d.help, d.dialogue, d.bar, d.keyboard]));
+    assert.ok(Object.keys(t.overrides).some((k) => /^(msg|help|dlg|bar|osk)\./.test(k)), f);
+  }
+  assert.equal(looks.size, 4);
+});
+
+test('footer hints: spacing sits around each hint, icon to text is a fixed 6 px', () => {
+  const t = normalize({ footer: { hints: 'left' }, geo: { hintSpacing: 20 } });
+  const [a, b] = hintPositions(t, 30, [50, 40]);
+  assert.equal(a.glyphX, 12 + 20); // the bar's fixed 12 px, then SPACING
+  assert.equal(a.textX, a.glyphX + 30 + 6);
+  assert.equal(b.glyphX, a.end + 20 + 20); // SPACING after the text and before the next icon
+  const r = hintPositions(normalize({ footer: { hints: 'right' }, geo: { hintSpacing: 20 } }), 30, [50, 40]);
+  assert.equal(r[1].end, 640 - 12 - 20);
+});
+
+test('text placement: alignment and padding keys reach the scheme', () => {
+  const ini = (g, extra = {}) => parseIni(schemeFiles({ geo: g, ...extra })['640x480/scheme/default.ini']);
+  for (const [a, v] of [['left', '1'], ['center', '2'], ['right', '3']]) assert.equal(ini({ titleAlign: a }).header.HEADER_TEXT_ALIGN, v, a);
+  assert.equal(ini({}).header.HEADER_TEXT_ALIGN, '2'); // centred unless changed
+  assert.equal(ini({ listTextPadTop: 5 }).font.FONT_LIST_PAD_TOP, '5');
+  assert.equal(ini({ listTextPadTop: 5 }).font.FONT_LIST_PAD_BOTTOM, '0');
+  for (const [h, v] of [['left', '0'], ['center', '1'], ['right', '2'], ['around', '3'], ['between', '4'], ['evenly', '5']]) {
+    assert.equal(ini({}, { footer: { hints: h } }).navigation.ALIGNMENT, v, h);
+  }
+  // Out-of-range choices fall back to the default.
+  const n = normalize({ geo: { titleAlign: 'middle', listAlign: 7, labelTextAlign: 'up' } });
+  assert.deepEqual([n.geo.titleAlign, n.geo.listAlign, n.geo.labelTextAlign], ['center', 'left', null]);
+});
+
+test('content list alignment is written only for the content list screens', () => {
+  const files = schemeFiles({ geo: { listAlign: 'center' } });
+  const d = parseIni(files['640x480/scheme/default.ini']);
+  assert.equal(d.misc.CONTENT_ALIGNMENT, '0');
+  assert.equal(d.misc.CONTENT_SIZE_TO_CONTENT, '0');
+  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) {
+    const e = parseIni(files[`640x480/scheme/${m}.ini`]);
+    assert.equal(e.misc.CONTENT_SIZE_TO_CONTENT, '1', m);
+    assert.equal(e.misc.CONTENT_ALIGNMENT, '1', m);
+  }
+  assert.equal(parseIni(schemeFiles({ geo: { listAlign: 'right' } })['640x480/scheme/muxplore.ini']).misc.CONTENT_ALIGNMENT, '2');
+  const left = parseIni(schemeFiles({})['640x480/scheme/muxplore.ini']);
+  assert.equal(left.misc.CONTENT_ALIGNMENT, undefined);
+  assert.equal(left.misc.CONTENT_SIZE_TO_CONTENT, undefined);
+});
+
+test('name label text alignment: auto follows the layout, a choice overrides it', () => {
+  const label = (lay, a) => parseIni(schemeFiles({ launcher: { layout: lay, labels: 'current' }, geo: { labelTextAlign: a } })['640x480/scheme/muxlaunch.ini']).grid.CURRENT_ITEM_LABEL_TEXT_ALIGNMENT;
+  assert.equal(label('grid', null), '2');
+  assert.equal(label('rail', null), '1');
+  assert.equal(label('grid', 'right'), '3');
+  assert.equal(label('rail', 'center'), '2');
+});
+
+test('footer hints spread evenly: every icon and every text is its own flex child', () => {
+  const t = normalize({ footer: { hints: 'evenly' }, geo: { hintSpacing: 0 } });
+  const [a, b] = hintPositions(t, 30, [50, 40]);
+  // Children: 36, 50, 36, 40 = 162 px; 478 px shared by five gaps.
+  const gap = (640 - 162) / 5;
+  assert.equal(a.glyphX, Math.floor(gap));
+  assert.equal(a.textX, Math.floor(gap + 36 + gap));
+  assert.equal(b.textX, Math.floor(4 * gap + 36 + 50 + 36));
+});
+
+test('named colours: links resolve to plain values at export and follow changes', async () => {
+  const { addColor, setColor, renameColor, removeColor, linkSlot, ownSlot, slotsUsing } = await import('../web/scheme.js');
+  let t = addColor(normalize({}), 'Sky', '#3399ff');
+  const sky = t.colors[t.colors.length - 1].id;
+  for (const id of ['item.text', 'msg.border', 'header.bar']) t = linkSlot(t, id, sky);
+  const keys = () => {
+    const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+    return [d.list.LIST_DEFAULT_TEXT, d.notification.MSG_BORDER, d.header.HEADER_BACKGROUND];
+  };
+  assert.deepEqual(keys(), ['3399FF', '3399FF', '3399FF']);
+  t = setColor(t, sky, '#123456');
+  assert.deepEqual(keys(), ['123456', '123456', '123456']);
+  // Renaming keeps the links; an own colour stays put.
+  t = renameColor(t, sky, 'Deep sky');
+  t = ownSlot(t, 'msg.border', '#ff0000');
+  assert.equal(t.colors.find((c) => c.id === sky).name, 'Deep sky');
+  assert.deepEqual(slotsUsing(t, sky).sort(), ['header.bar', 'item.text']);
+  t = setColor(t, sky, '#00ff00');
+  assert.deepEqual(keys(), ['00FF00', 'FF0000', '00FF00']);
+  // Removing it leaves those parts with the colour they had, as their own.
+  t = removeColor(t, sky);
+  assert.equal(t.colors.some((c) => c.id === sky), false);
+  assert.deepEqual(keys(), ['00FF00', 'FF0000', '00FF00']);
+  assert.equal(t.overrides['item.text'], '#00ff00');
+  assert.equal(t.links['item.text'], undefined);
+  // The saved theme reloads to the same thing.
+  assert.deepEqual(normalize(JSON.parse(JSON.stringify(t))), t);
+});
+
+test('variants ship their own named colours and use them', async () => {
+  const lists = new Set();
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const raw = JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8'));
+    assert.ok(Array.isArray(raw.colors) && raw.colors.length >= 5, f);
+    const t = normalize(raw);
+    for (const c of t.colors) assert.ok(Object.values(t.links).includes(c.id), `${f}: ${c.name} is used`);
+    lists.add(t.colors.map((c) => c.name).join());
+  }
+  assert.equal(lists.size, 4);
+});
+
+test('every colour slot belongs to a part the preview draws', async () => {
+  const src = await readFile(join(root, 'web', 'render.js'), 'utf8');
+  const drawn = new Set([...src.matchAll(/hit\(\s*(?:focused \? '(\w+)' : '(\w+)'|'(\w+)')/g)].flatMap((m) => m.slice(1).filter(Boolean)));
+  for (const k of ["'ovLoading'", "'ovCharging'"]) assert.ok(src.includes(k));
+  drawn.add('ovLoading').add('ovCharging').add('ovProgress');
+  const missing = [...new Set(Object.values(SLOTS).map((s) => s.part))].filter((p) => !drawn.has(p));
+  assert.deepEqual(missing, []);
+});
+
+test('passcode and terminal geometry reach their keys', () => {
+  const ini = (g, o = {}) => parseIni(schemeFiles({ geo: g, overrides: o })['640x480/scheme/default.ini']);
+  const d = ini({ rollRadius: 6, rollSelectRadius: 9, rollBorderRadius: 40, terminalSize: 20 }, { 'roll.fillAlpha': 100, 'roll.borderAlpha': 0 });
+  assert.deepEqual([d.roll.ROLL_RADIUS, d.roll.ROLL_SELECT_RADIUS, d.roll.ROLL_BORDER_RADIUS, d.roll.ROLL_BACKGROUND_ALPHA, d.roll.ROLL_BORDER_ALPHA, d.terminal.FONT_SIZE], ['6', '9', '40', '100', '0', '20']);
+  // Left on auto they keep the values musth wrote before.
+  const a = ini({});
+  assert.deepEqual([a.roll.ROLL_RADIUS, a.roll.ROLL_SELECT_RADIUS, a.roll.ROLL_BORDER_RADIUS, a.terminal.FONT_SIZE], ['8', '8', '8', '15']);
+});
+
+// ---------------------------------------------------------------- page maths
+
+test('zoom: steps are whole numbers above 100% and stay in range', async () => {
+  const Z = await import('../web/zoom.js');
+  assert.deepEqual([Z.step(1, 1), Z.step(2, 1), Z.step(3, 1), Z.step(1.76, 1), Z.step(1.76, -1)], [2, 3, 4, 2, 1]);
+  assert.equal(Z.step(8, 1), 8);
+  assert.equal(Z.step(0.25, -1), 0.25);
+  assert.equal(Z.fit(1280, 960), 2);
+  assert.equal(Z.fit(700, 500), 1, 'one device pixel per CSS pixel: whole steps only');
+  assert.equal(Z.fit(1126, 845, 640, 480, 2), 1.5, 'HiDPI: 3 device pixels per console pixel');
+  assert.equal(Z.fit(500, 400, 640, 480, 2), Math.min(500 / 640, 400 / 480), 'below 100% unchanged');
+});
+
+test('zoom: the bitmap pixel under the pointer stays put', async () => {
+  const Z = await import('../web/zoom.js');
+  // A centred 640x480 bitmap in a 1000x800 view, then zoomed about a point.
+  const view = { w: 1000, h: 800 };
+  const layout = (z, scroll) => {
+    const w = 640 * z + 48;
+    const h = 480 * z + 48;
+    const left = Math.max(0, (view.w - w) / 2) + 24 - scroll.l;
+    const top = Math.max(0, (view.h - h) / 2) + 24 - scroll.t;
+    return { left, top };
+  };
+  for (const [z0, z1] of [[1, 2], [2, 3], [3, 4], [4, 2], [0.5, 1]]) {
+    const scroll = { l: 100 * (z0 > 1 ? 1 : 0), t: 50 * (z0 > 1 ? 1 : 0) };
+    const before = layout(z0, scroll);
+    const px = { x: 400, y: 300 };
+    const pOld = Z.toBitmap(px.x, px.y, before, z0);
+    const after = layout(z1, scroll);
+    const s = Z.anchoredScroll({ scrollLeft: scroll.l, scrollTop: scroll.t, before, after, z0, z1, clientX: px.x, clientY: px.y });
+    const settled = layout(z1, { l: s.scrollLeft, t: s.scrollTop });
+    const pNew = Z.toBitmap(px.x, px.y, settled, z1);
+    assert.ok(Math.abs(pNew.x - pOld.x) < 1e-9 && Math.abs(pNew.y - pOld.y) < 1e-9, `${z0} -> ${z1}`);
+  }
+});
+
+test('zoom: a click selects the part under the pointer at 50, 100, 200 and 400%', async () => {
+  const Z = await import('../web/zoom.js');
+  const regions = [
+    { id: 'background', x: 0, y: 0, w: 640, h: 480 },
+    { id: 'header', x: 0, y: 0, w: 640, h: 44 },
+    { id: 'item', x: 0, y: 100, w: 640, h: 50 },
+    { id: 'icon', x: 20, y: 110, w: 30, h: 30 },
+  ];
+  for (const z of [0.5, 1, 2, 4]) {
+    const origin = { left: 37, top: 91 };
+    const at = (x, y) => {
+      const s = Z.toScreen(x, y, origin, z);
+      const b = Z.toBitmap(s.x, s.y, origin, z);
+      return Z.hit(regions, b.x, b.y)?.id;
+    };
+    assert.equal(at(35, 125), 'icon', `icon at ${z}`);
+    assert.equal(at(300, 125), 'item', `item at ${z}`);
+    assert.equal(at(300, 20), 'header', `header at ${z}`);
+    assert.equal(at(300, 300), 'background', `background at ${z}`);
+    assert.equal(at(51, 125), 'item', `just right of the icon at ${z}`);
+  }
+});
+
+test('undo covers every kind of change to the theme', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const S = await import('../web/scheme.js');
+  let clock = 0;
+  const h = createHistory(S.normalize({}), { now: () => (clock += 1000) });
+  const steps = [
+    ['a setting', (t) => S.normalize({ ...t, list: { ...t.list, radius: 20 } })],
+    ['a part colour', (t) => S.ownSlot(t, 'item.text', '#123456')],
+    ['a link to a named colour', (t) => S.linkSlot(t, 'msg.border', 'accent')],
+    ['adding a named colour', (t) => S.addColor(t, 'Sky', '#3399ff')],
+    ['renaming it', (t) => S.renameColor(t, t.colors[t.colors.length - 1].id, 'Deep sky')],
+    ['changing it', (t) => S.setColor(t, t.colors[t.colors.length - 1].id, '#000033')],
+    ['removing it', (t) => S.removeColor(t, t.colors[t.colors.length - 1].id)],
+    ['an icon', (t) => S.normalize({ ...t, icons: { ...t.icons, custom: { 'muxlaunch/explore': 'data:image/png;base64,iVBORw0KGgo=' } } })],
+    ['the wallpaper picture', (t) => S.normalize({ ...t, wallpaper: { ...t.wallpaper, mode: 'image', image: 'data:image/png;base64,iVBORw0KGgo=' } })],
+    ['geometry', (t) => S.normalize({ ...t, geo: { ...t.geo, msgRadius: 7 } })],
+    ['the name', (t) => S.normalize({ ...t, name: 'Changed' })],
+  ];
+  const seen = [h.present];
+  for (const [, f] of steps) seen.push(h.commit(f(h.present)));
+  for (let i = steps.length; i > 0; i--) {
+    assert.deepEqual(h.undo(), seen[i - 1], `undo ${steps[i - 1][0]}`);
+  }
+  assert.equal(h.canUndo, false);
+  for (let i = 1; i <= steps.length; i++) assert.deepEqual(h.redo(), seen[i], `redo ${steps[i - 1][0]}`);
+  // A slider dragged in one go is one step.
+  const g = createHistory(1, { now: () => 0 });
+  g.commit(2, 'list.radius');
+  g.commit(3, 'list.radius');
+  g.commit(4, 'list.radius');
+  assert.equal(g.undo(), 1);
+  // A new edit after undo drops the redo steps.
+  g.redo();
+  g.undo();
+  g.commit(9, 'other');
+  assert.equal(g.canRedo, false);
+});
+
+test('reset a part puts back its colours, opacities, settings and icon', async () => {
+  const S = await import('../web/scheme.js');
+  const { partReset } = await import('../web/reset.js');
+  const { EDITORS } = await import('../web/defs.js');
+  const base = S.normalize(JSON.parse(await readFile(join(root, 'web', 'variants', '2-mustard.json'), 'utf8')));
+  let t = S.ownSlot(base, 'dlg.title', '#ffffff');
+  t = S.normalize({ ...t, overrides: { ...t.overrides, 'dlg.fillAlpha': 40 }, geo: { ...t.geo, dlgRadius: 60 } });
+  const slots = Object.keys(S.SLOTS).filter((sid) => S.SLOTS[sid].part === 'ovDialog');
+  const back = S.normalize(partReset(t, base, { slots, paths: EDITORS.ovDialog[1] }));
+  assert.equal(S.col(back, 'dlg.title'), S.col(base, 'dlg.title'));
+  assert.equal(back.links['dlg.title'], base.links['dlg.title']);
+  assert.equal(S.col(back, 'dlg.fillAlpha'), S.col(base, 'dlg.fillAlpha'));
+  assert.equal(back.geo.dlgRadius, base.geo.dlgRadius);
+  // An icon goes back too, and other parts are left alone.
+  const withIcon = S.normalize({ ...S.ownSlot(base, 'item.text', '#010203'), icons: { ...base.icons, custom: { 'muxlaunch/explore': 'data:image/png;base64,iVBORw0KGgo=' } } });
+  const iconBack = S.normalize(partReset(withIcon, base, { slots: ['menuIcon.normal'], iconKey: 'muxlaunch/explore' }));
+  assert.equal(iconBack.icons.custom['muxlaunch/explore'], undefined);
+  assert.equal(S.col(iconBack, 'item.text'), '#010203');
+});
+
+test('the page loads everything by relative paths, so it works from a sub-path', async () => {
+  const files = ['index.html', 'style.css', ...(await readdir(join(root, 'web'))).filter((n) => n.endsWith('.js')).sort(), 'classic/index.html', 'classic/app.js', 'classic/style.css'];
+  const absolute = [
+    /\bfrom\s+['"]\//, /\bimport\(\s*['"`]\//, /\bfetch\(\s*['"`]\//, /\b(src|href)\s*=\s*["']\//,
+    /url\(\s*["']?\//, /['"`]\/api\//, /\.href\s*=\s*['"`]\//, /new URL\(\s*['"`]\//,
+  ];
+  for (const f of files) {
+    const text = await readFile(join(root, 'web', f), 'utf8');
+    for (const re of absolute) assert.doesNotMatch(text, re, `${f}: ${re}`);
+  }
+  // The variants the page lists are the files that are there.
+  const listed = JSON.parse(await readFile(join(root, 'web', 'variants', 'index.json'), 'utf8'));
+  const present = (await readdir(join(root, 'web', 'variants'))).filter((n) => n.endsWith('.json') && n !== 'index.json').sort();
+  assert.deepEqual(listed, present);
+});
+
+test('the scaled list font is renamed: no reserved font name, valid checksums, same glyphs', async () => {
+  const { readNames, checksumsValid } = await import('../web/ttf.js');
+  const { FONTS } = await import('../web/fonts.js');
+  for (const f of FONTS) {
+    const dir = join(root, 'web', 'fonts', f.id);
+    const bytes = new Uint8Array(await readFile(join(dir, f.file)));
+    const licence = await readFile(join(dir, 'OFL.txt'), 'utf8');
+    // Reserved names as the licence states them, plus the font's own family.
+    const reserved = [];
+    const m = licence.match(/Reserved Font Names?\s+(.+?)(?:\.\s|\.$|\n\n)/s);
+    if (m) for (const q of m[1].matchAll(/['"‘’“”]?([A-Z][A-Za-z ]+?)['"‘’“”]?(?:,| and |$)/g)) reserved.push(q[1].trim());
+    const own = readNames(bytes).find((r) => r.nameID === 1 && r.platformID === 3).text;
+    reserved.push(own);
+    const files = unzip(await exportTheme({ font: { id: f.id, list: 26 } }));
+    const panel = new Uint8Array(files.get('font/panel/default.ttf'));
+    assert.ok(checksumsValid(panel), `${f.id}: checksums`);
+    const names = readNames(panel);
+    for (const r of names.filter((x) => [1, 3, 4, 6, 16, 17, 18, 21, 22].includes(x.nameID))) {
+      for (const word of reserved) assert.ok(!r.text.toLowerCase().includes(word.toLowerCase()), `${f.id}: name ${r.nameID} "${r.text}" keeps "${word}"`);
+    }
+    assert.ok(names.some((r) => r.nameID === 1 && r.text.startsWith('musth panel')), f.id);
+    // Only the name and head tables differ from the original.
+    assert.equal(panel.length - bytes.length < 4096, true);
+    const credits = files.get('credits.txt').toString();
+    assert.match(credits, new RegExp(`modified copy of ${f.name}`));
+    // The unscaled copies keep the font as it is.
+    assert.ok(files.get('font/default.ttf').equals(Buffer.from(bytes)));
+  }
+  assert.ok(['Lato', 'Varela', 'Varela Round'].every((n) => n), 'reserved names exist');
+});
+
+test('has changes: set by edits, cleared by load, open or save, and by undo back', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const h = createHistory('a', { now: () => 0 });
+  assert.equal(h.dirty, false);
+  h.commit('b');
+  assert.equal(h.dirty, true);
+  h.markClean(); // saved
+  assert.equal(h.dirty, false);
+  h.commit('c', 'x');
+  assert.equal(h.dirty, true);
+  h.undo();
+  assert.equal(h.dirty, false, 'undo back to the saved theme');
+  h.redo();
+  assert.equal(h.dirty, true);
+  h.reset('d', true); // a reload that kept unsaved changes
+  assert.equal(h.dirty, true);
+  h.reset('e');
+  assert.equal(h.dirty, false);
+});
+
+test('switching variants or opening a file asks only when there are changes; Cancel keeps the theme', async () => {
+  const { confirmDiscard } = await import('../web/discard.js');
+  let asked = 0;
+  const no = async () => (asked++, false);
+  const yes = async () => (asked++, true);
+  assert.equal(await confirmDiscard({ dirty: false, ask: no, what: 'Paper', loading: 'Starting from Noir' }), true);
+  assert.equal(asked, 0);
+  assert.equal(await confirmDiscard({ dirty: true, ask: no, what: 'Paper', loading: 'Starting from Noir' }), false);
+  assert.equal(await confirmDiscard({ dirty: true, ask: yes, what: 'Paper', loading: 'Opening a file' }), true);
+  let seen;
+  await confirmDiscard({ dirty: true, ask: async (q) => ((seen = q), false), what: 'My theme', loading: 'Starting from Rail' });
+  assert.match(seen.text, /Starting from Rail replaces “My theme”/);
+  assert.match(seen.text, /lost/);
+  assert.equal(seen.discard, 'Discard changes');
+});
+
+test('windows are offered only over screens the console shows them on', async () => {
+  const { overlayAllowed } = await import('../web/defs.js');
+  assert.equal(overlayAllowed('keyboard', 'passcode'), false);
+  assert.equal(overlayAllowed('keyboard', 'settings'), true);
+  assert.equal(overlayAllowed('dialog', 'passcode'), false);
+  assert.equal(overlayAllowed('help', 'passcode'), false);
+  assert.equal(overlayAllowed('progress', 'main'), false);
+  for (const o of ['message', 'volume', 'brightness', 'loading', 'charging', 'terminal', 'video', 'none']) assert.equal(overlayAllowed(o, 'passcode'), true, o);
+});
+
+test('edits share media between undo steps instead of copying them', async () => {
+  const S = await import('../web/scheme.js');
+  const { setPath } = await import('../web/defs.js');
+  const { createHistory } = await import('../web/history.js');
+  const video = 'data:video/mp4;base64,' + 'A'.repeat(16 * 1024 * 1024);
+  let t = S.normalize({ wallpaper: { motion: { kind: 'video', video } } });
+  assert.equal(t.wallpaper.motion.video.length, video.length);
+  const h = createHistory(t, { now: () => 0 });
+  const before = process.memoryUsage().heapUsed;
+  for (let i = 0; i < 40; i++) {
+    const next = S.copy(h.present); // what the page does for every edit
+    setPath(next, 'list.radius', i % 30);
+    h.commit(S.normalize(next));
+  }
+  const grown = process.memoryUsage().heapUsed - before;
+  // JSON copies kept 40 x 16 MB (about 670 MB); shared strings keep a few MB.
+  assert.ok(grown < 150 * 1024 * 1024, `heap grew by ${Math.round(grown / 1048576)} MB`);
+  assert.equal(h.present.wallpaper.motion.video.length, video.length);
+});
+
+test('undo history is bounded by the size of new media as well as by steps', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const h = createHistory({ v: 0, media: 'x' }, { now: () => 0, cost: (a, b) => (a.media === b.media ? 1000 : b.media.length), maxCost: 50_000_000 });
+  for (let i = 1; i <= 40; i++) h.commit({ v: i, media: String(i).padEnd(5_000_000, '.') });
+  assert.ok(h.steps <= 10 && h.steps >= 9, `steps kept: ${h.steps}`);
+  for (let i = 0; i < 100; i++) h.commit({ v: 100 + i, media: h.present.media });
+  assert.ok(h.steps > 50, 'plain edits after that still have undo');
+});
+
+test('an opened file cannot bring in a wallpaper or icon the page would not make', async () => {
+  const S = await import('../web/scheme.js');
+  for (const image of ['https://example.com/pixel.png', 'x', 'data:image/svg+xml;base64,PHN2Zy8+', 'javascript:alert(1)']) {
+    assert.equal(S.normalize({ wallpaper: { mode: 'image', image } }).wallpaper.image, '', image);
+  }
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(S.normalize({ wallpaper: { mode: 'image', image: png } }).wallpaper.image, png);
+  const svg = (s) => 'data:image/svg+xml;base64,' + Buffer.from(s).toString('base64');
+  const good = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h22"/><use href="#a"/></svg>');
+  const bad = [
+    '<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>',
+    '<svg viewBox="0 0 1 1"><image href="http://example.com/x.png"/></svg>',
+    '<svg viewBox="0 0 1 1" onload="alert(1)"><path d="M0 0"/></svg>',
+    '<svg viewBox="0 0 1 1"><path style="fill:url(http://x/y)" d="M0 0"/></svg>',
+    '<!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 1 1"/>',
+    '<svg viewBox="0 0 1 1"><text>hi</text></svg>',
+  ].map(svg);
+  const t = S.normalize({ icons: { custom: { 'muxlaunch/explore': good, ...Object.fromEntries(bad.map((b, i) => [['muxlaunch/apps', 'muxlaunch/info', 'muxlaunch/history', 'muxlaunch/config', 'muxlaunch/reboot', 'muxlaunch/shutdown'][i], b])) } } });
+  assert.deepEqual(Object.keys(t.icons.custom), ['muxlaunch/explore']);
+  // Names are one printable line (name.txt, credits.txt).
+  assert.equal(S.normalize({ name: 'Two\nlines\u0000here' }).name, 'Two lines here');
+  // Only real slot ids survive in overrides.
+  assert.equal(Object.hasOwn(S.normalize({ overrides: { toString: '#ffffff', constructor: '#000000' } }).overrides, 'toString'), false);
+});
+
+// What the 2606.0 frontend does with the exported files when its own Glyph
+// Sizes setting is left at Default (common/ui/glyph.c resolve_glyph_size and
+// glyph_explicit_px, common/display/theme.c for the row height): a [glyph]
+// value above 0 is the size in pixels, 0 means 3/4 of the list row (list and
+// footer icons) or the header height (header icons). Worked out from the
+// archive alone, so a change that makes the console draw icons at another
+// size than the preview fails here.
+function consoleGlyphPx(files) {
+  const base = parseIni(files.get('640x480/scheme/default.ini').toString('utf8'));
+  const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString('utf8'));
+  const merged = (sec) => ({ ...(base[sec] || {}), ...(launch[sec] || {}) });
+  const misc = merged('misc');
+  const glyph = merged('glyph');
+  const num = (v) => Number.parseInt(v, 10);
+  const count = Math.max(1, num(misc.CONTENT_ITEM_COUNT));
+  const panel = num(misc.CONTENT_ITEM_HEIGHT) > 0 ? num(misc.CONTENT_ITEM_HEIGHT) + 2 : Math.floor(num(misc.CONTENT_HEIGHT) / count);
+  const itemH = panel - 2;
+  const pick = (v, auto) => (num(v) > 0 ? num(v) : auto);
+  return {
+    list: pick(glyph.LIST, Math.floor((itemH * 3) / 4)),
+    footer: pick(glyph.FOOTER, Math.floor((itemH * 3) / 4)),
+    header: pick(glyph.HEADER, num(merged('header').HEADER_HEIGHT)),
+    grid: num(glyph.GRID),
+  };
+}
+
+function svgSize(text) {
+  const tag = text.match(/<svg\b[^>]*>/)[0];
+  const attr = (n) => (tag.match(new RegExp(`\\s${n}="([^"]+)"`)) || [])[1];
+  const vb = attr('viewBox');
+  return { w: Number.parseFloat(attr('width')), h: Number.parseFloat(attr('height')), viewBox: vb };
+}
+
+test('the console draws every exported icon at the size the preview draws', async () => {
+  const own = {
+    icons: { custom: {
+      'muxlaunch/history': 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1 1h14v14H1z"/></svg>').toString('base64'),
+      'footer/a': PNG_1PX,
+    } },
+  };
+  const cases = [...(await variants()).map((v) => [v.file, v.theme]), ['own icons', own], ['explicit sizes', { geo: { listIconSize: 20, hintIconSize: 18 } }]];
+  for (const [name, theme] of cases) {
+    const t = normalize(theme);
+    const L = layout(t);
+    const files = unzip(await exportTheme(theme));
+    const px = consoleGlyphPx(files);
+    if (t.list.glyphs) assert.equal(px.list, L.list.glyphSize, `${name}: list and main menu icons`);
+    assert.equal(px.footer, L.hint.iconPx, `${name}: footer icons`);
+    assert.equal(px.header, L.header.h, `${name}: header icons`);
+    if (L.grid) assert.equal(px.grid, L.grid.iconPx, `${name}: grid icons`);
+    // Every SVG glyph must scale: a viewBox, or a width and height the
+    // frontend can scale from.
+    for (const [path, data] of files) {
+      if (!/^glyph\/.*\.svg$|^640x480\/image\/grid\/.*\.svg$/.test(path)) continue;
+      const s = svgSize(data.toString('utf8'));
+      assert.ok(s.viewBox || (s.w > 0 && s.h > 0), `${name}: ${path} has neither a viewBox nor a size`);
+    }
+  }
+});
+
+test('a console Glyph Sizes setting that differs from the theme is named, one that matches is not', async () => {
+  const { glyphWarning } = await import('../web/console.js');
+  const { themeGlyphSizes } = await import('../web/scheme.js');
+  const own = themeGlyphSizes(normalize({}));
+  // Measured on the console on 2026-12-24: list 12, header Auto, footer Native, grid Auto.
+  const text = glyphWarning({ list: 12, header: 0, footer: -1, grid: 0 }, own);
+  assert.match(text, /list icons 12 px/);
+  assert.match(text, /footer icons Native/);
+  assert.doesNotMatch(text, /header icons/, 'Auto is what this theme asks for anyway');
+  assert.match(text, /Configuration › Customisation › Glyph Sizes back to Default/);
+  assert.equal(glyphWarning({}, own), '');
+  assert.equal(glyphWarning({ list: own.list }, own), '');
+});

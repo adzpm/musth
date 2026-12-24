@@ -1,3 +1,412 @@
 # musth
 
-A small theme builder for muOS.
+A small theme builder for muOS (MustardOS) 2606.0 "Andromeda" on 640×480
+handhelds. Open a page, turn a handful of knobs, see the main menu, a content
+list and a settings list redrawn at once, export a `.muxthm`, or send it
+straight to a console over USB.
+
+## Start
+
+```sh
+python3 server.py
+```
+
+Then open http://127.0.0.1:8686/. No build step and no packages: plain
+HTML/CSS/JS and a Python 3 standard-library server. Editing, preview, export
+and JSON save/load work with no console attached.
+
+Sending to a console needs `adb` (Android platform-tools) and a muOS console
+with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
+`PATH`, then the usual Android SDK locations.
+
+## The page
+
+One window in three columns:
+
+- **Left**: `Start from` is a list of the four variants. Picking one when
+  the theme has changes (since it was last loaded, opened or saved) asks
+  first, in the page, and Cancel or Esc keeps everything; `Open…` asks the
+  same way. Undo goes back across the switch. `Screens` the main menu,
+  content list, settings and passcode screens as live thumbnails plus the
+  icon library, `Over the screen` every window muOS draws over a screen
+  (click again to hide; a window the console never shows over the current
+  screen, such as the keyboard over the passcode screen, is greyed out), and `Parts on this screen` a list of the parts the
+  current screen draws, so a part can be found without hunting for it.
+  Each section folds and remembers whether it is open; the column scrolls on
+  its own.
+- **Middle**: the preview, drawn at the console's 640×480 and then scaled.
+  Hovering outlines the part under the pointer and names it; a click selects
+  it.
+- **Right**: the inspector. With a part selected it shows that part's
+  Colour, Shape and Text sections (each folds and remembers its state),
+  `Reset` to put the part back as the variant or file you started from had
+  it, and short notes behind small `i` marks where the format limits what a
+  theme can do. With nothing selected it shows the theme: your named colours,
+  wallpaper and moving background, font, lists, main menu, header and footer,
+  icons, preview-only switches and the generated scheme files.
+
+The top bar has the theme name, undo and redo (also ⌘Z / ⇧⌘Z), `Find a
+setting` (or `/`), Open and Save (theme JSON), `Export .muxthm`, the console
+line with `Send to console` and a menu with the other console actions, and a
+page menu with the keys and a link to the classic page at `/classic/` (the
+previous layout, kept for now).
+
+Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
+controls, `web/defs.js` says which control edits which part, `web/zoom.js`
+and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
+resets a part, `web/console.js` is the only place that talks to a console
+(a transport with status, send, capture, put back and remove; the local
+server's is the one there is). The classic page lives in `web/classic/` and only shares the
+model, renderer and definitions; removing it is deleting that folder and the
+link in the page menu.
+
+Everything loads by relative paths and the variants are plain files in
+`web/variants/`, so `web/` also works from any static host or sub-path:
+editing, variants, open, save and export work there, and the console line
+says that sending needs the local server.
+
+The page remembers the theme, the screen, the overlay, the zoom and which
+sections are open between reloads (browser storage; a theme too big for it,
+such as one with a long video, keeps only the page state and says so).
+
+### Zoom
+
+`−`, `+`, the percentage, `Fit` and `100%` above the preview; ⌘ or Ctrl with
+the mouse wheel and trackpad pinch over the preview; keys `+`, `−` and `0`
+(100%). Above 100% the steps are whole numbers (200%, 300%, 400% … 800%) and
+the bitmap is scaled nearest-neighbour (`image-rendering: pixelated`), so
+every console pixel is a hard square; `Fit` may land between steps; it is
+unsmoothed above 100% too and is rounded down to a whole number of screen
+pixels per console pixel (on a 2× display 150%, 200%, 250% …), so the
+squares are even. Below 100% (down to 25%) the browser's smooth
+downscaling is used, which keeps thin lines readable. Wallpaper pictures and
+videos are drawn into the same 640×480 bitmap, so they scale the same way.
+A zoomed preview larger than its area scrolls; space + drag or the middle
+button pans; zooming keeps the point under the pointer in place. Outlines and
+the part name are drawn on a separate layer in screen pixels, so they stay
+thin at any zoom.
+
+### What undo covers
+
+Every change to the theme: settings, part colours and links, the named
+colours (add, rename, change, remove), icon replacements, wallpaper pictures
+and videos, the name, starting from a variant and opening a file. Moves of
+one slider in quick succession are one step. Not covered: the screen,
+overlay, zoom and preview-only switches (page state, not the theme) and
+console actions (a theme sent to the console stays sent; `Put back` undoes
+that on the console). Undo history starts afresh on reload.
+
+## What the builder sets
+
+- **Controls**: named colours, wallpaper (flat, gradient, or your own image,
+  cropped to 640×480 and optionally darkened), typeface and sizes, list look
+  (items per screen, padding, radius, focus fill, focus mark left/under/frame,
+  item fill, side margin, icons on/off, list width next to box art), main menu
+  layout (list, 4×2 grid, a centred row of 3 or 5, or a rail of icons down
+  the left with the focused name large beside it), header and footer
+  (heights, bars, clock position, battery, button hints), icon line width and
+  tinting, moving background, long names (scroll or wrap) and counter
+  auto-hide; per part, its colours, geometry and text placement.
+- **Your own icons**: select an icon in the preview and choose `Replace…`,
+  or click any icon in the icon library; `Built-in` goes back. SVGs are cut
+  down to what the console draws (no text, filters, masks, patterns, style
+  blocks or external links) and are only ever shown as images. With tinting
+  on, the console recolours an icon to a single colour, and so does the
+  preview.
+- **Icon library** (key `5`): every icon a theme can supply, grouped by
+  screen, with a filter: the ones musth draws, and every other name 2606.0
+  looks up, which the console otherwise takes from its own set.
+  `web/glyphs.js` is generated by `tools/glyph_names.py` from the 2606.0
+  frontend source plus the file names of the system icon set in the public
+  MustardOS/internal repository (names only; no icon files are copied).
+- **Moving background**: Drift or Tide, two built-in loops painted in the
+  theme's colours, or your own H.264 MP4 or a set of numbered pictures. The
+  page encodes the video itself (the browser's VideoEncoder; recent Chrome)
+  and the preview plays it. It costs about 150 KB for a 10 s built-in loop
+  plus a 300–350 KB first-frame picture.
+- **Preview keys**: `1`–`4` switch screens, `5` opens the icon library,
+  arrow keys move the focus, Esc lets go of the part; long names scroll as
+  the console's default does. The preview uses the same layout numbers the
+  exporter writes.
+- **Export**: `Export .muxthm` downloads the archive, with the Theme Picker
+  picture and the moving background. On the console, put it in an `ARCHIVE`
+  folder on the SD card and install it with Archive Manager; it then shows up
+  in Theme Picker.
+- **Send to console**: builds the archive, installs it as `musth-<name>` in the
+  console's theme folder, makes it active the way Theme Picker does, and
+  shows a capture of the console screen in the corner of the preview. The
+  console menu has `Capture console screen`, `Put back` (the theme that was
+  active right before this page's first send; a reload starts afresh), one
+  `Remove musth-… from the console` item per theme sent from this machine
+  (never the active one; each is removed only when you pick it) and `Check
+  again`.
+- **Variants**: four starting points in `web/variants/`, one per main menu
+  layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
+  name beside it).
+
+## The console
+
+Sending, capturing, putting back and removing go through `web/console.js`
+(the page) and `musth/console.py` (the local server), which both take their
+rules from one file, `web/console-rules.json`: the name patterns, the shell
+scripts and what their exit codes mean.
+
+- **Nothing unchecked reaches a shell.** A value is checked against its
+  pattern (a sent theme is `musth-` plus lower-case letters, digits and
+  dashes; a theme to put back may have any name but no `/`, control
+  character, `.` or `..`) and then placed into the script as one
+  single-quoted shell word. Theme files, opened JSON and the address bar
+  never supply a command.
+- **An archive is checked before it is pushed**, like muOS's own install
+  does: no absolute or `..` paths, no backslashes or links, a limit on files,
+  size and compression, and it must have `version.txt`.
+- **A re-send never breaks the active theme**: the new copy is unpacked into
+  a hidden folder beside it, checked, and only then swapped in; the old copy
+  is put back if the swap fails. The theme is made active only after that.
+- **Put back** returns the console to the theme it showed right before this
+  page's first send, with its font setting, and only while the console still
+  shows the theme the builder applied. A reload starts a new chain.
+- **Remove** deletes only a `musth-` theme sent from this machine to this
+  console (records are kept per console, by adb serial), never the active one.
+- The local server listens on 127.0.0.1 only and every request needs the token
+  in the page it serves. Anyone who can log in to this computer can read that
+  page, and with it control the console as root over adb; keep that in mind on
+  a shared machine.
+
+## What goes into the archive
+
+```
+version.txt                  2606.0
+name.txt, credits.txt
+musth.json                   the editor settings, to reopen later
+font/default.ttf, OFL.txt    the chosen typeface (TTF is loaded directly)
+font/panel/default.ttf       the same face with a scaled em square, for list text (see below)
+font/panel/grid/default.ttf  the original again, for the main menu grid labels
+640x480/scheme/default.ini   every scheme key, so nothing falls back to stock colours
+640x480/scheme/muxlaunch.ini main menu grid or row
+640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art
+640x480/preview.png          Theme Picker preview
+640x480/image/wall/default.png       only with an image wallpaper
+640x480/image/grid/muxlaunch/*.svg   only with a grid or row main menu
+glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons (.png for your own PNGs)
+640x480/image/wall/muxlaunch.mp4, .png   moving background on the main menu, and its first frame
+640x480/image/background.mp4, wall/default.png   ... or on every screen
+640x480/image/screensaver.mp4        when the moving background is also the screensaver
+```
+
+Screens other than those three use the system's own glyphs (muOS falls back
+to its internal icon set) with the theme's colours.
+
+## Limits
+
+- One resolution, 640×480. Other screen sizes scale the theme.
+- The console's Glyph Sizes (Configuration › Customisation) win over the
+  theme's icon sizes unless left at Default; the page reads them and says
+  when they make the console's icons differ from the preview.
+- muOS settings win over the theme: whether the screen title, clock, battery
+  percentage or network icon show, box art position and size, and the
+  selection animation are console settings (Configuration, Interface Options).
+- Only the main menu gets the grid or row; other screens stay lists.
+- 2606.0 sizes list text with its "panel" font section, which outside grid
+  mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
+  works around it with a copy of the font whose em square is scaled so that
+  20 px renders at the chosen list size.
+- No sounds, boot logo, charging or shutdown images, alternates, or per-screen
+  wallpapers.
+- Moving backgrounds play only when the console's Customisation has Video
+  Wallpaper on; otherwise the first frame shows.
+
+## Colours
+
+The colour list (the inspector's Theme view, `Colours`) is a list you manage: add a colour, name it, change it,
+remove it. These named colours work as variables. Every part colour, in the
+inspector, either uses one of them (pick it by name;
+changing that colour then changes every part that uses it) or is the part's
+own colour, set with the picker or a hex value. Renaming keeps the links.
+Removing a colour that parts use says how many first; they keep the colour
+as their own.
+
+Opacity stays per part, where the format has it. The export resolves every
+link to a plain value, so the muOS files are the same as with own colours.
+In the saved JSON the list is `colors` (`id`, `name`, `value`), links are
+`links` (part colour to colour id) and own colours are `overrides`. Files
+saved with the earlier fixed palette still open: its roles become named
+colours with the same names, and earlier per-part colours become own
+colours. Each variant ships its own list, named for its look; loading a
+variant replaces the list.
+
+| Part | Own colours | Not separate in the format |
+| --- | --- | --- |
+| Background | colour, gradient end, the two colours of a moving background | per-screen colours |
+| Header bar | bar colour and opacity, title text | border, gradient |
+| Clock | text | its own background |
+| Battery | normal, charging, low; Wi-Fi/Bluetooth on and off | the percentage text (uses the battery colour); Wi-Fi and Bluetooth are set together here |
+| Footer bar | bar colour and opacity | `FOOTER_TEXT` only colours the video player's and games' corner labels; it is on the Video player overlay |
+| Button hints | icon and text for all, and per button | the Start hint shares Menu's colours |
+| List items | text, fill and opacity, unavailable text, mark and its opacity | fill gradient end (always the screen background); the mark width and side are shared with the focused item |
+| Focused item | fill and opacity, text, mark | its own mark width or side |
+| List icons | normal, focused | per icon |
+| Counter | text, fill and opacity | (border exists, not exposed) |
+| Box art area | tint and strength | the picture itself |
+| Menu cells | fill, fill bottom, label text, frame and its opacity | frame width (shared with the focused cell) |
+| Focused cell | fill, fill bottom, opacity, frame, label text | its own frame width |
+| Menu icons | normal, focused | per icon |
+| Name label | text, fill, fill bottom, opacity | (border and shadow exist, not exposed) |
+
+Text shadows (`*_SHADOW_*`) exist in the format but need offsets this
+builder keeps at zero, so they are not offered.
+
+## Per-part sizes and spacing
+
+Each part's inspector also has the geometry 2606.0 lets a theme set and
+actually applies; "auto" values are worked out by the builder and can be
+handed back with Auto. Shared keys say so in both editors.
+
+| Part | Radius | Padding | Margin / position | Size | Border |
+| --- | --- | --- | --- | --- | --- |
+| Background | – | – | – | – | – |
+| Header bar | no (square) | title left/right; text top/bottom (shared with clock and battery) | no | height | no |
+| Clock | – | left/right; text top/bottom (shared) | left/centre/right | font size | – |
+| Battery | – | left/right; text top/bottom (shared) | opposite the clock | the icon is as tall as the header | – |
+| Footer bar | no (square) | button text top/bottom | no | height | no |
+| Button hints | – | spacing; text top/bottom | left/centre/right (12 px plus spacing from the edge) or spread | icon size | – |
+| List items | radius (shared with focused row) | left (shared with list icons), right of the text | side margin, top offset | rows per screen; 2 px gap fixed | mark width for rows without focus |
+| Focused item | shared radius | as list items | as list items | as list items | mark width |
+| List icons | – | left (shared), gap to text | – | icon size | – |
+| Counter | yes | one value for all sides | left/centre/right, from side, from top | fits its text | width and colour |
+| Box art area | yes | ignored when the console sets a box art alignment, so not offered | list width beside it | console setting | – |
+| Menu cells | yes (shared with focused cell) | label from bottom, label sides; icon from top | move across/down, gap | cell size (shared) | frame width (shared) |
+| Focused cell | shared | shared | shared | shared | shared frame width |
+| Menu icons | – | icon from top (labels under icons) | – | icon size | – |
+| Name label | yes | left, right, top, bottom | move across/down | width, height | width and colour |
+
+A border in 2606.0 narrows the inside of a box on all four sides, whichever
+sides it is drawn on, so a list mark moves the text right by its width;
+the preview does the same.
+
+## Text placement
+
+Every part's inspector has a Text section: where that part's text sits,
+with the keys 2606.0 has for it, and a note saying what it does not allow.
+
+| Part | Alignment | Padding / offset | Not possible in 2606.0 |
+| --- | --- | --- | --- |
+| Screen title | left/centre/right (HEADER_TEXT_ALIGN) | left/right; top/bottom shared with the clock (FONT_HEADER_PAD_*) | vertical alignment |
+| Clock | left/centre/right/off (DATETIME_ALIGN) | left/right; top/bottom shared with the title | vertical alignment |
+| Button hints | left/centre/right, or spread around/between/evenly (ALIGNMENT) | spacing; text top/bottom (FONT_FOOTER_PAD_*) | spreading keeps icon and text together: each is spread on its own |
+| List items and focused item (shared) | content lists only: rows shrink to their names and line up left/centre/right of the screen (CONTENT_ALIGNMENT, CONTENT_SIZE_TO_CONTENT) | text top (FONT_LIST_PAD_TOP, cuts as much off the bottom), right, icon left padding and gap | text alignment in the main menu and settings; FONT_LIST_PAD_LEFT is replaced by the icon paddings and FONT_LIST_PAD_BOTTOM only trims option values |
+| Counter | the badge left/centre/right | from side, from top, padding around | the text is always centred in its badge |
+| Menu cell labels | – | from bottom, sides | always centred at the bottom of the cell |
+| Name label | left/centre/right, or auto (CURRENT_ITEM_LABEL_TEXT_ALIGNMENT) | left, right, top, bottom; move across/down | vertical alignment (centred, top/bottom padding shifts it) |
+| Message box | – | top/bottom (FONT_MESSAGE_PAD_*) | always left-aligned, 4 px from the sides |
+| Help window, confirm dialog, progress window | – | – | centred titles and options, fixed padding |
+| Keyboard | – | – | typed text starts 6 px in from the field's top-left; key labels centred |
+| Loading screen | – | band offset (VERBOSE_BOOT_Y_POS) | text is centred across at the top of its band |
+| Charging screen | – | band offset (CHARGER_Y_POS) | lines centred |
+| Volume and brightness bar | no text | | |
+| Passcode digits | – | – | centred in their roller |
+| Terminal, video player labels | – | text size (terminal) | fixed places |
+
+Every key also exists per screen in the format (`scheme/<module>.ini`); the
+builder writes one value for all screens, except the content list
+alignment, which only the content list screens get.
+
+## Overlays
+
+`Over the screen` in the left column draws a window over the preview the
+way 2606.0 does; click the window in the preview to inspect it.
+
+| Overlay | Own colours | Geometry | Fixed in 2606.0 |
+| --- | --- | --- | --- |
+| Message box (toasts, notices) | fill, border, text, success/warning/error border | radius, text padding top/bottom | width (screen − 25), place (5 px above the footer), 2 px border |
+| Help window | fill, border/lines, title, text (shared with progress) | radius (shared with progress) | 90% size, dark veil, padding, border widths |
+| Confirm dialog | fill, border/lines, title, text, chosen option text and fill, screen dimming (shared with progress) | radius, chosen option radius | 60% width, padding, 1 px border; text shadows not offered |
+| Volume and brightness bar (one set of keys) | fill, border, icon tint, track, level (track and level shared with progress) | width, height, from top, radius, track width/height/radius | 2 px border; the icon is the system bar icon |
+| Progress window | none of its own: help, bar and dialog keys | – | 80% width |
+| Keyboard | fill, border, key, focused key, key text, key borders | radius, key radius | 5/6 × 5/9 size, gaps, border widths; key shadows not offered |
+| Loading screen (muxmessage) | fill, text | text band offset from centre | full screen, band a third tall |
+| Charging screen | fill, text | text band offset from centre | full screen, band a quarter tall |
+| Terminal (muxterm) | background, text | text size (`[terminal] FONT_SIZE`) | the console's monospace font; its own terminal options win |
+| Video player (and games' corner labels) | time and status text (`FOOTER_TEXT`); bar track and level shared | – | black boxes at 140 with 4 px corners; footer font; the badge icon is the system one unless replaced |
+
+## Passcode screen
+
+The Passcode screen (key `4`) draws the screen muOS shows before a protected action
+(module muxpass): six digit rollers between the header and footer. Click a
+column to edit it.
+
+| Part | Colours | Geometry | Fixed in 2606.0 |
+| --- | --- | --- | --- |
+| Passcode digits | digits, chosen digit (all columns), chosen row fill, each with opacity | chosen row radius (`ROLL_RADIUS`) | rollers 80 × 320, spread evenly, 24 px line gap; the digits use the console's own font at 32 px |
+| Focused column | chosen row fill and opacity, outline and opacity | chosen row radius (`ROLL_SELECT_RADIUS`), outline radius (`ROLL_BORDER_RADIUS`) | outline 2 px, 5 px outside the roller |
+
+The preview draws the digits in a plain sans serif, since the theme cannot
+set their font.
+
+## Screens a theme styles
+
+Every screen of 2606.0 that a theme can style is drawn, or is made of parts
+that are:
+
+| Screen | Where |
+| --- | --- |
+| Main menu (list, grid, row, rail) | Main menu screen |
+| Content explorer, collections, history | Content list screen (same keys, counter and box art) |
+| Settings and every other list, including option lists with values on the right | Settings screen: values use the list text colours and the text padding right and top |
+| Passcode | Passcode screen |
+| Messages, help, confirm, volume and brightness, progress, keyboard, loading, charging | Over the screen |
+| Terminal, video player and games' corner labels | Over the screen |
+| In-game and video player menus | made of list, dialog, keyboard and bar parts already drawn |
+
+Not set by musth, so nothing in the builder changes them: a grid view for
+content lists (a theme turns it on with `[grid]` keys for those screens;
+musth keeps lists), the shutdown, reboot and install splash pictures
+(`image/shutdown.png` and the like), screensaver pictures and slideshows,
+the "no box art" picture, per-item static pictures, and the terminal's own
+font or background picture.
+
+## Animations
+
+What a 2606.0 theme controls: the moving background (an MP4 video, and so
+its speed), the main menu row as a carousel, whether long names scroll or
+wrap, and whether the item counter hides after a moment.
+
+Console settings a theme cannot change: selection animation and its style,
+screen and dialogue transitions, box art transitions, the fade to black, the
+speed and style of name scrolling, reduced motion, Video Wallpaper on or
+off, the screensaver type and speed.
+
+In the format but not used by 2606.0: the `[animation]` keys
+(`ANIMATION_DELAY`, `_REPEAT`, `_FOREGROUND`, `_POSITION`, `_ALPHA`) and
+`ANIMATED_BACKGROUND` / `RANDOM_BACKGROUND` are read and then ignored.
+
+## Fonts and icons
+
+Fonts are SIL Open Font License 1.1, each with its `OFL.txt` in
+`web/fonts/<id>/`. To add one: put a static (not variable) TTF and its licence
+in a new folder there and add a line to `web/fonts.js`. No conversion is
+needed; 2606.0 reads TTF from a theme's `font/` folder.
+
+The icons are drawn for this project (`web/icons.js`) and ship with it.
+
+When the list text size is not 20 px, the export also writes a copy of the
+font with a changed em size for list text (`font/panel/default.ttf`). That is
+a modified font, so it gets its own family name (`musth panel <n>`) instead
+of the original one, which the OFL reserves for some fonts (Lato, Varela
+Round), and the theme's `credits.txt` says it is a modified copy under the
+OFL. The console reads the file, not the name.
+
+## Licence
+
+The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
+License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
+
+## Tests
+
+```sh
+node --test tests/
+python3 -m unittest discover -s tests
+```
+
+`tools/export.mjs` exports a theme JSON from the command line (without the
+preview image).

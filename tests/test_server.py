@@ -1,0 +1,602 @@
+"""python3 -m unittest discover -s tests"""
+
+import configparser
+import http.client
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from musth.console import Console, ConsoleError, folder_for  # noqa: E402
+from musth.server import State, make_server  # noqa: E402
+
+
+def theme_zip(extra=None):
+    """A small archive the server accepts as a theme."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("version.txt", "2606.0\n")
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+THEME_ZIP = theme_zip()
+
+
+class FakeConsole:
+    def __init__(self):
+        self.active = "Stock"
+        self.calls = []
+
+    def status(self):
+        return {"state": "ok", "adb": True, "connected": True, "active": self.active, "font": "2"}
+
+    def install(self, slug, data):
+        self.calls.append(("install", slug, len(data)))
+        return "musth-" + slug
+
+    def apply(self, folder, font=None):
+        self.calls.append(("apply", folder, font))
+        self.active = folder
+
+    def remove(self, folder):
+        self.calls.append(("remove", folder))
+
+    def screenshot(self):
+        return b"\x89PNG fake"
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.console = FakeConsole()
+        self.httpd = make_server(0, console=self.console, state=State(os.path.join(self.tmp, "s.json")), token="t0k")
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        shutil.rmtree(self.tmp)
+
+    def req(self, method, path, body=None, headers=None, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": host or f"127.0.0.1:{self.port}"}
+        h.update(headers or {})
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_listens_on_loopback_only(self):
+        self.assertEqual(self.httpd.server_address[0], "127.0.0.1")
+
+    def test_page_carries_token(self):
+        status, body = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'content="t0k"', body)
+
+    def test_api_needs_token(self):
+        self.assertEqual(self.req("GET", "/api/variants")[0], 403)
+        self.assertEqual(self.req("POST", "/api/console/restore")[0], 403)
+        self.assertEqual(self.req("POST", "/api/console/send?name=x", b"PK", {"X-Musth-Token": "wrong"})[0], 403)
+        self.assertEqual(self.console.calls, [])
+
+    def test_foreign_host_and_origin_refused(self):
+        tok = {"X-Musth-Token": "t0k"}
+        self.assertEqual(self.req("GET", "/", host="evil.example:80")[0], 403)
+        self.assertEqual(self.req("POST", "/api/console/restore", headers={**tok, "Origin": "http://evil.example"})[0], 403)
+
+    def test_no_files_outside_web(self):
+        for p in ("/../server.py", "/%2e%2e/server.py", "/../../etc/passwd"):
+            self.assertEqual(self.req("GET", p)[0], 404, p)
+
+    def test_classic_page(self):
+        status, body = self.req("GET", "/classic/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'content="t0k"', body)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/classic", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.getheader("Location")), (301, "/classic/"))
+
+    def test_variants_listed(self):
+        status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(len(json.loads(body)), 3)
+
+    def test_send_then_restore(self):
+        tok = {"X-Musth-Token": "t0k"}
+        status, _ = self.req("POST", "/api/console/send?name=paper", THEME_ZIP, tok)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.console.calls[:2], [("install", "paper", len(THEME_ZIP)), ("apply", "musth-paper", None)])
+        status, body = self.req("GET", "/api/console", headers=tok)
+        self.assertEqual(json.loads(body)["previous"], {"active": "Stock", "font": "2"})
+        status, _ = self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.console.calls[-1], ("apply", "Stock", "2"))
+
+    def test_previous_is_read_right_before_the_apply(self):
+        """A stale record never wins: the theme put back is the one active
+        just before this builder's own applies (the bug where an old
+        "previous" from another session was applied over the owner's theme)."""
+        tok = {"X-Musth-Token": "t0k"}
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP, tok)
+        # Sends in a row keep the theme from before the first one.
+        self.req("POST", "/api/console/send?name=two", THEME_ZIP, tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
+        # The owner then switches to a theme of his own (even one named musth-).
+        self.console.active = "musth-mine"
+        self.assertIsNone(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"])
+        status, _ = self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(status, 502)
+        self.assertEqual(self.console.active, "musth-mine")
+        self.assertNotIn(("apply", "Stock", "2"), self.console.calls)
+        # The next send records his theme, and restore puts exactly that back.
+        self.req("POST", "/api/console/send?name=three", THEME_ZIP, tok)
+        status, body = self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual((status, json.loads(body)["active"]), (200, "musth-mine"))
+        self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
+        # And then there is nothing left to restore.
+        self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
+
+    def test_a_new_page_does_not_chain_onto_an_older_one(self):
+        """Sends from one page form a chain; a send from another page (a
+        reload, or the owner's own session) puts back what is active now."""
+        tok = {"X-Musth-Token": "t0k"}
+        self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP, tok)
+        self.req("POST", "/api/console/send?name=two&session=a", THEME_ZIP, tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
+        self.req("POST", "/api/console/send?name=three&session=b", THEME_ZIP, tok)
+        self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "musth-two")
+        self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(self.console.active, "musth-two")
+
+    def test_stale_state_file_is_ignored(self):
+        tok = {"X-Musth-Token": "t0k"}
+        path = os.path.join(self.tmp, "s.json")
+        with open(path, "w") as f:
+            json.dump({"previous": {"active": "OldStock", "font": "1"}, "installed": []}, f)
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.console.active = "musth-mine"
+        self.httpd = make_server(0, console=self.console, state=State(path), token="t0k")
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
+        self.req("POST", "/api/console/send?name=x", THEME_ZIP, tok)
+        self.req("POST", "/api/console/restore", b"", tok)
+        self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
+
+    def test_send_rejects_bad_names_and_non_zip(self):
+        tok = {"X-Musth-Token": "t0k"}
+        for name in ("../x", "A", "", "x/y", "-x"):
+            self.assertEqual(self.req("POST", f"/api/console/send?name={name}", b"PK..", tok)[0], 400, name)
+        self.assertEqual(self.req("POST", "/api/console/send?name=ok", b"notzip", tok)[0], 400)
+        self.assertEqual(self.console.calls, [])
+
+
+class ConsoleCommandTest(unittest.TestCase):
+    """The shell commands only ever touch musth- theme folders."""
+
+    def run_console(self):
+        seen = []
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            out = "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else "__MUSTH_RC=0\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+
+        return Console(adb="/bin/true", runner=runner), seen
+
+    def test_folder_names(self):
+        self.assertEqual(folder_for("dusk"), "musth-dusk")
+        for bad in ("", "../a", "a/b", "A", "a b", "x" * 41):
+            with self.assertRaises(ConsoleError):
+                folder_for(bad)
+
+    def test_install_guards_the_prefix(self):
+        c, seen = self.run_console()
+        c.install("dusk", b"PK")
+        script = seen[-1][-1]
+        self.assertTrue(script.startswith("(") and script.endswith('); echo "__MUSTH_RC=$?"'), script)
+        self.assertIn('case "$D" in "$T/$P"?*) ;; *) exit 9', script)
+        self.assertIn("P='musth-'; T='/run/muos/storage/theme'; D=\"$T/\"'musth-dusk'", script)
+
+    def test_remove_refuses_other_themes(self):
+        c, seen = self.run_console()
+        for folder in ("MustardOS", "active", "override", "musth-", "musth-../x"):
+            with self.assertRaises(ConsoleError):
+                c.remove(folder)
+        self.assertEqual(seen, [])
+
+    def test_apply_uses_theme_picker_steps(self):
+        c, seen = self.run_console()
+        c.apply("musth-dusk")
+        script = seen[-1][-1]
+        for part in ("F='musth-dusk'", "FRONTEND stop", 'SET_VAR config theme/active "$F"', "settings/advanced/font 1", "FRONTEND start launcher"):
+            self.assertIn(part, script)
+        for bad in ("a/b", "..", "line\nbreak", ""):
+            with self.assertRaises(ConsoleError):
+                c.apply(bad)
+
+
+def runner_with(devices_out, shell=None):
+    def runner(cmd, **kw):
+        if cmd[1] == "devices":
+            if isinstance(devices_out, Exception):
+                raise devices_out
+            return subprocess.CompletedProcess(cmd, 0, devices_out, "")
+        if shell:
+            return shell(cmd, **kw)
+        return subprocess.CompletedProcess(cmd, 0, "musth-x\n1\n__MUSTH_RC=0\n", "")
+    return runner
+
+
+class StatusTest(unittest.TestCase):
+    """The page used to say "adb not found" whenever /api/console failed. A
+    timed-out adb call raised out of the handler, the server dropped the
+    connection, and the page took any failed request for a missing adb."""
+
+    ONE = "List of devices attached\nabc\tdevice\n\n"
+
+    def test_slow_shell_is_slow_not_missing(self):
+        def slow(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        s = Console(adb="/bin/true", runner=runner_with(self.ONE, slow)).status()
+        self.assertEqual(s["state"], "slow")
+        self.assertTrue(s["adb"])
+
+    def test_slow_devices_is_slow(self):
+        s = Console(adb="/bin/true", runner=runner_with(subprocess.TimeoutExpired(["adb"], 15))).status()
+        self.assertEqual(s["state"], "slow")
+
+    def test_daemon_starting_is_no_device(self):
+        out = "* daemon not running; starting now at tcp:5037\n* daemon started successfully\nList of devices attached\n\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(out)).status()["state"], "no-device")
+
+    def test_unauthorized_and_several(self):
+        un = "List of devices attached\nabc\tunauthorized\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(un)).status()["state"], "unauthorized")
+        two = "List of devices attached\nabc\tdevice\ndef\tdevice\n"
+        self.assertEqual(Console(adb="/bin/true", runner=runner_with(two)).status()["state"], "several")
+
+    def test_ok(self):
+        s = Console(adb="/bin/true", runner=runner_with(self.ONE)).status()
+        self.assertEqual((s["state"], s["active"], s["font"]), ("ok", "musth-x", "1"))
+
+    def test_missing_adb(self):
+        import musth.console as mc
+        saved = mc.find_adb
+        mc.find_adb = lambda: None
+        try:
+            self.assertEqual(Console(runner=runner_with(self.ONE)).status()["state"], "no-adb")
+        finally:
+            mc.find_adb = saved
+
+
+class StatusOverHttpTest(unittest.TestCase):
+    def serve(self, console):
+        self.tmp = tempfile.mkdtemp()
+        self.httpd = make_server(0, console=console, state=State(os.path.join(self.tmp, "s.json")), token="t")
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.port = self.httpd.server_address[1]
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        shutil.rmtree(self.tmp)
+
+    def get_status(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/api/console", headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t"})
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+
+    def test_timeout_answers_instead_of_dropping(self):
+        def slow(cmd, **kw):
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        self.serve(Console(adb="/bin/true", runner=runner_with(StatusTest.ONE, slow)))
+        status, body = self.get_status()
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"], "slow")
+        self.assertTrue(body["adb"])
+
+    def test_status_during_send_is_busy(self):
+        gate = threading.Event()
+        entered = threading.Event()
+
+        class Blocking(FakeConsole):
+            def install(self, slug, data):
+                entered.set()
+                gate.wait(10)
+                return super().install(slug, data)
+
+        self.serve(Blocking())
+        self.assertEqual(self.get_status()[1]["active"], "Stock")
+
+        def send():
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("POST", "/api/console/send?name=x", body=THEME_ZIP,
+                      headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t"})
+            c.getresponse().read()
+
+        t = threading.Thread(target=send)
+        t.start()
+        self.assertTrue(entered.wait(5))
+        status, body = self.get_status()
+        self.assertEqual((status, body["state"]), (200, "busy"))
+        self.assertTrue(body["connected"])  # last known state, not "adb not found"
+        gate.set()
+        t.join(10)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class ArchiveCrossCheck(unittest.TestCase):
+    """Python's own zip and INI readers accept what the exporter writes."""
+
+    def test_variants_open_with_stdlib(self):
+        vdir = os.path.join(ROOT, "web", "variants")
+        for name in sorted(n for n in os.listdir(vdir) if n != "index.json"):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = os.path.join(tmp, "t.muxthm")
+                subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), out],
+                               check=True, capture_output=True)
+                with zipfile.ZipFile(out) as z:
+                    self.assertIsNone(z.testzip())
+                    for ini in [n for n in z.namelist() if n.endswith(".ini")]:
+                        cp = configparser.ConfigParser(interpolation=None, strict=True)
+                        cp.optionxform = str
+                        cp.read_file(io.StringIO(z.read(ini).decode()))
+                        self.assertTrue(cp.sections(), ini)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ConsoleScriptsInShell(unittest.TestCase):
+    """The shared scripts run in a real shell against a scratch theme folder."""
+
+    def setUp(self):
+        from musth import console as cmod
+        self.cmod = cmod
+        self.tmp = tempfile.mkdtemp()
+        self.T = os.path.join(self.tmp, "theme")
+        os.makedirs(self.T)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_script(self, name, **values):
+        values.setdefault("themeDir", self.T)
+        values.setdefault("activeFile", os.path.join(self.tmp, "active"))
+        cmd = self.cmod.script(name, **values)
+        return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).returncode
+
+    def write(self, path, data):
+        with open(path, "wb") as f:
+            f.write(data)
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_failed_install_leaves_the_old_copy_in_place(self):
+        dest = os.path.join(self.T, "musth-x")
+        os.makedirs(dest)
+        self.write(os.path.join(dest, "version.txt"), b"old")
+        up = os.path.join(self.tmp, "up.muxthm")
+        self.write(up, b"not a zip at all")
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
+        with open(os.path.join(dest, "version.txt"), "rb") as f:
+            self.assertEqual(f.read(), b"old")
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        # An archive without version.txt is not a theme: refused the same way.
+        self.write(up, theme_zip())
+        with zipfile.ZipFile(up, "w") as z:
+            z.writestr("scheme.ini", "x")
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        # A good one replaces it, with nothing left over.
+        self.write(up, theme_zip({"name.txt": "new"}))
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 0)
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        self.assertTrue(os.path.isfile(os.path.join(dest, "name.txt")))
+        self.assertFalse(os.path.exists(up))
+
+    def test_remove_keeps_the_active_theme_and_others(self):
+        for f in ("musth-a", "musth-b", "Mine"):
+            os.makedirs(os.path.join(self.T, f))
+        self.write(os.path.join(self.tmp, "active"), b"musth-a")
+        self.assertEqual(self.run_script("remove", folder="musth-a"), 7)
+        self.assertEqual(self.run_script("remove", folder="Mine"), 9)
+        self.assertEqual(self.run_script("remove", folder="musth-b"), 0)
+        self.assertEqual(sorted(os.listdir(self.T)), ["Mine", "musth-a"])
+
+    def test_exit_codes_reach_the_server_without_adb_passing_them(self):
+        """muOS's adbd has no shell protocol: `adb shell` exits 0 whatever the
+        script did, and output comes through a PTY with \\r\\n. Measured on the
+        console: `adb shell 'exit 3'` returns 0."""
+        def like_muos(cmd, **kw):
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+            script = cmd[-1].replace(self.cmod.RULES["activeFile"], os.path.join(self.tmp, "active")).replace(self.cmod.THEME_DIR, self.T)
+            p = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
+        for f in ("musth-a", "musth-b"):
+            os.makedirs(os.path.join(self.T, f))
+        self.write(os.path.join(self.tmp, "active"), b"musth-a")
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos)
+        c.status()
+        with self.assertRaises(ConsoleError) as e:
+            c.remove("musth-a")
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["7"])
+        c.remove("musth-b")
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-a"])
+        self.assertEqual(c.shell("printf 'x\\ny\\n'"), "x\ny\n")
+
+    def test_status_reports_the_console_glyph_size_setting(self):
+        """Measured on the console: Glyph Sizes set to list 12 px, header
+        Auto, footer Native, grid Auto. Default (-2) is not reported."""
+        from musth.console import parse_status
+        s = parse_status("Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n")
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 12, "header": 0, "footer": -1, "grid": 0}})
+        self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
+        self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
+        self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})
+
+    def test_any_theme_name_reaches_the_shell_as_one_word(self):
+        with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:
+            names = json.load(f)["names"]
+        for name in names["folder"]["ok"]:
+            self.cmod.check_folder(name)
+            # The script's first statement assigns the quoted name.
+            first = self.cmod.script("apply", folder=name).split("; T=")[0]
+            out = subprocess.run(["sh", "-c", first + '; printf %s "$F"'], capture_output=True, text=True).stdout
+            self.assertEqual(out, name)
+        for name in names["folder"]["bad"]:
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                self.cmod.check_folder(name)
+        for name in names["slug"]["ok"]:
+            folder_for(name)
+        for name in names["slug"]["bad"]:
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                folder_for(name)
+
+
+class SharedDecisions(unittest.TestCase):
+    """musth/rules.py against the cases web/console-state.js must also pass."""
+
+    def test_vectors(self):
+        from musth import rules
+        with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:
+            cases = json.load(f)["cases"]
+        for case in cases:
+            rec = {}
+            for st in case["steps"]:
+                op = st["op"]
+                if op == "send":
+                    rec = rules.after_install(rules.plan_send(rec, {"active": st["active"], "font": st["font"]}, st["session"]), st["folder"])
+                elif op == "offer":
+                    self.assertEqual(rules.offer_put_back(rec, st["active"]), st["expect"], case["name"])
+                elif op == "restore":
+                    verdict, info, rec = rules.plan_restore(rec, st["active"])
+                    want = st["expect"]
+                    self.assertEqual(verdict, want[0], case["name"])
+                    if verdict == "apply":
+                        self.assertEqual([info["active"], info["font"]], want[1:], case["name"])
+                elif op == "remove":
+                    ok, _, rec = rules.plan_remove(rec, st["folder"], st["active"])
+                    self.assertEqual(ok, st["expect"], case["name"])
+
+
+class ServerHardening(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.console = FakeConsole()
+        self.serve()
+
+    def serve(self, web=None):
+        import musth.server as srv
+        self.srv = srv
+        self.old_web = srv.WEB
+        if web:
+            srv.WEB = web
+        self.httpd = make_server(0, console=self.console, state=State(os.path.join(self.tmp, "s.json")), token="t0k")
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.srv.WEB = self.old_web
+        shutil.rmtree(self.tmp)
+
+    def req(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t0k"}
+        h.update(headers or {})
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_a_failed_install_changes_nothing_remembered(self):
+        class Failing(FakeConsole):
+            def install(self, slug, data):
+                raise ConsoleError("cable pulled")
+        self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP)
+        self.console.__class__ = Failing
+        self.console.active = "musth-one"
+        self.assertEqual(self.req("POST", "/api/console/send?name=two&session=b", THEME_ZIP)[0], 502)
+        status = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual(status["previous"]["active"], "Stock")
+        self.assertEqual(status["installed"], ["musth-one"])
+
+    def test_remove_only_what_was_sent_from_here(self):
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP)
+        self.console.active = "Stock"
+        self.assertEqual(self.req("POST", "/api/console/remove", json.dumps({"folder": "musth-owners"}).encode())[0], 400)
+        self.assertNotIn(("remove", "musth-owners"), self.console.calls)
+        self.assertEqual(self.req("POST", "/api/console/remove", json.dumps({"folder": "musth-one"}).encode())[0], 200)
+
+    def test_records_are_per_console(self):
+        class Serial(FakeConsole):
+            serial = "A"
+
+            def status(self):
+                return {**super().status(), "serial": self.serial}
+        self.console.__class__ = Serial
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP)
+        self.console.serial = "B"
+        status = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual((status["installed"], status["previous"]), ([], None))
+        self.assertEqual(self.req("POST", "/api/console/restore", b"")[0], 502)
+        self.console.serial = "A"
+        self.assertEqual(json.loads(self.req("GET", "/api/console")[1])["installed"], ["musth-one"])
+
+    def test_unsafe_archives_are_refused_before_pushing(self):
+        def zipped(entries, symlink=None):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for n, d in entries.items():
+                    z.writestr(n, d)
+                if symlink:
+                    info = zipfile.ZipInfo(symlink)
+                    info.external_attr = (0o120777 << 16)
+                    z.writestr(info, "/etc")
+            return buf.getvalue()
+        bad = {
+            "parent": zipped({"version.txt": "x", "../evil": "x"}),
+            "absolute": zipped({"version.txt": "x", "/etc/evil": "x"}),
+            "backslash": zipped({"version.txt": "x", "a\\b": "x"}),
+            "symlink": zipped({"version.txt": "x"}, symlink="link"),
+            "not a theme": zipped({"scheme.ini": "x"}),
+            "bomb": zipped({"version.txt": "x", "big": b"\0" * 5_000_000}),
+            "not a zip": b"PK\x03\x04garbage",
+        }
+        for name, data in bad.items():
+            self.assertEqual(self.req("POST", "/api/console/send?name=x", data)[0], 400, name)
+        self.assertEqual([c for c in self.console.calls if c[0] == "install"], [])
+
+    def test_malformed_requests_get_an_answer(self):
+        self.assertEqual(self.req("POST", "/api/console/remove", b"[1, 2]")[0], 400)
+        self.assertEqual(self.req("POST", "/api/console/remove", b"{not json")[0], 400)
+        self.assertEqual(self.req("POST", "/api/console/remove", b"", {"Content-Length": "-1"})[0], 400)
+
+    def test_pages_are_served_through_a_symlinked_path(self):
+        link = os.path.join(self.tmp, "web-link")
+        os.symlink(os.path.realpath(self.srv.WEB), link)
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.srv.WEB = self.old_web
+        self.serve(web=link)
+        self.assertEqual(self.req("GET", "/")[0], 200)
+        self.assertEqual(self.req("GET", "/app.js")[0], 200)
+        self.assertEqual(self.req("GET", "/../server.py")[0], 404)

@@ -1,0 +1,261 @@
+"""Talk to a muOS 2606.0 console over adb.
+
+Installing mirrors what the frontend does for a .muxthm (extract.sh unzips it
+into the theme folder) and applying mirrors Theme Picker (muxtheme.c): write
+config theme/active, set the font mode the same way, restart the frontend.
+Theme Picker also runs script/mux/tweak.sh, which re-applies device settings
+(hotkeys, brightness, USB gadget) and has nothing to do with the theme; it is
+skipped because it can restart the USB gadget that adb is using.
+
+Safety: this module only ever creates, replaces or removes theme folders whose
+name starts with PREFIX, and only changes the two config values Theme Picker
+changes.
+"""
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+# The rules (patterns, scripts, exit codes) are shared with the browser's
+# adb transport: web/console-rules.json is the one place they are written.
+RULES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "web", "console-rules.json")
+with open(RULES_FILE) as _f:
+    RULES = json.load(_f)
+
+PREFIX = RULES["prefix"]
+THEME_DIR = RULES["themeDir"]
+SLUG_RE = re.compile(RULES["patterns"]["slug"])
+FOLDER_RE = re.compile(RULES["patterns"]["folder"])
+FONT_RE = re.compile(RULES["patterns"]["font"])
+TMP_RE = re.compile(RULES["patterns"]["tmp"])
+SHOT = "/tmp/musth-shot.png"
+
+
+def quote(value):
+    """A single-quoted shell word for any string."""
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+def script(name, **values):
+    """A rules script with each {placeholder} replaced by a quoted value."""
+    values = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"], **values}
+    return re.sub(r"\{(\w+)\}", lambda m: quote(values[m.group(1)]), RULES["scripts"][name])
+
+
+def check_folder(folder):
+    """Any existing theme folder name (Put back can be any theme), but never
+    a path, a control character, '.' or '..'."""
+    if not isinstance(folder, str) or not FOLDER_RE.match(folder):
+        raise ConsoleError("bad theme folder name")
+    return folder
+
+
+def check_archive(data):
+    """What muOS's own SAFE_ARCHIVE check refuses, refused before pushing:
+    absolute or parent paths, backslashes, symlinks, too many entries, too
+    much unpacked data, extreme compression; and it must be a theme."""
+    import io
+    limits = RULES["archive"]
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
+    except (zipfile.BadZipFile, ValueError) as e:
+        raise ValueError(f"not a zip archive ({e})")
+    if len(infos) > limits["maxEntries"]:
+        raise ValueError("too many files in the archive")
+    total = 0
+    names = set()
+    for info in infos:
+        n = info.filename
+        if n.startswith("/") or "\\" in n or ".." in n.split("/") or "\x00" in n:
+            raise ValueError(f"unsafe path in the archive: {n!r}")
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise ValueError(f"symbolic link in the archive: {n!r}")
+        total += info.file_size
+        if info.compress_size and info.file_size > 1_000_000 and info.file_size / info.compress_size > limits["maxRatio"]:
+            raise ValueError(f"suspiciously compressed file in the archive: {n!r}")
+        names.add(n)
+    if total > limits["maxTotalBytes"]:
+        raise ValueError("the archive unpacks to too much data")
+    if "version.txt" not in names:
+        raise ValueError("not a theme archive (no version.txt)")
+
+
+def parse_status(out):
+    """active, font, and the console's own glyph sizes (statusLines in the
+    rules): any that is not the default overrides the theme, so the console
+    can draw icons at another size than the preview."""
+    names = RULES["statusLines"]
+    lines = [ln.strip() for ln in out.splitlines()] + [""] * len(names)
+    values = dict(zip(names, lines))
+    glyphs = {}
+    for key, part in (("glyphList", "list"), ("glyphHeader", "header"), ("glyphFooter", "footer"), ("glyphGrid", "grid")):
+        v = values.get(key, "")
+        if re.fullmatch(r"-?\d{1,4}", v) and int(v) != RULES["glyphSettings"]["default"]:
+            glyphs[part] = int(v)
+    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs}
+
+
+class ConsoleError(Exception):
+    pass
+
+
+def find_adb():
+    """adb from $MUSTH_ADB, then PATH, then the usual Android SDK places."""
+    candidates = [os.environ.get("MUSTH_ADB"), shutil.which("adb")]
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(var):
+            candidates.append(os.path.join(os.environ[var], "platform-tools", "adb"))
+    candidates.append(os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"))
+    candidates.append(os.path.expanduser("~/Android/Sdk/platform-tools/adb"))
+    for c in candidates:
+        if c and os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def folder_for(slug):
+    if not SLUG_RE.match(slug or ""):
+        raise ConsoleError("theme name must be lower-case letters, digits and dashes")
+    return PREFIX + slug
+
+
+class ConsoleTimeout(ConsoleError):
+    pass
+
+
+class Console:
+    def __init__(self, adb=None, runner=subprocess.run):
+        self._adb_path = adb
+        self.run = runner
+        # The one device status() found; every later command goes to it.
+        self.serial = None
+
+    @property
+    def adb(self):
+        # Looked up again until found, so installing adb needs no restart.
+        if not self._adb_path:
+            self._adb_path = find_adb()
+        return self._adb_path
+
+    def _adb(self, *args, timeout=60, check=True):
+        if not self.adb:
+            raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
+        pin = ["-s", self.serial] if self.serial and args and args[0] != "devices" else []
+        try:
+            proc = self.run([self.adb, *pin, *args], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise ConsoleTimeout(f"adb {args[0]} did not answer within {timeout} s")
+        except OSError as e:
+            raise ConsoleError(f"could not run adb: {e}")
+        if check and proc.returncode != 0:
+            raise ConsoleError((proc.stderr or proc.stdout or "adb failed").strip())
+        return proc
+
+    def devices(self):
+        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ..."""
+        out = self._adb("devices", timeout=15).stdout
+        pairs = []
+        for ln in out.splitlines():
+            parts = ln.split("\t")
+            if len(parts) == 2 and not ln.startswith(("*", "List of")):
+                pairs.append((parts[0].strip(), parts[1].strip()))
+        return pairs
+
+    def shell(self, command, timeout=60):
+        """Run a script; its exit code comes back on the last line. muOS's adbd
+        has no shell protocol, so `adb shell` itself always exits 0 there, and
+        it runs commands under a PTY (\r\n line ends)."""
+        marker = RULES["exitMarker"]
+        proc = self._adb("shell", f'({command}); echo "{marker}$?"', timeout=timeout, check=False)
+        out = (proc.stdout or "").replace("\r", "")
+        at = out.rfind(marker)
+        if at < 0:
+            raise ConsoleError((proc.stderr or out or "the console did not finish the command").strip())
+        m = re.match(r"\d+", out[at + len(marker):])
+        rc = int(m.group()) if m else 255
+        body = out[:at]
+        if rc != 0:
+            known = RULES["exitCodes"].get(str(rc))
+            raise ConsoleError(known or f"{(body or proc.stderr or 'command failed').strip()} (exit {rc})")
+        return body
+
+    def status(self):
+        """What is going on with the console, as one of these states:
+        no-adb, no-device, several, unauthorized, offline, slow, error, ok.
+        A slow or failed call is reported as such, never as adb missing."""
+        if not self.adb:
+            return {"state": "no-adb", "adb": False, "connected": False}
+        base = {"adb": True, "connected": False}
+        try:
+            devs = self.devices()
+        except ConsoleTimeout as e:
+            return {**base, "state": "slow", "message": str(e)}
+        except ConsoleError as e:
+            return {**base, "state": "error", "message": str(e)}
+        ready = [d for d in devs if d[1] == "device"]
+        self.serial = ready[0][0] if len(ready) == 1 else None
+        if not devs:
+            return {**base, "state": "no-device"}
+        if len(ready) > 1:
+            return {**base, "state": "several"}
+        if not ready:
+            return {**base, "state": devs[0][1] if devs[0][1] in ("unauthorized", "offline") else "error",
+                    "message": f"device is {devs[0][1]}"}
+        try:
+            out = self.shell(script("status"), timeout=20)
+        except ConsoleTimeout as e:
+            return {**base, "state": "slow", "message": str(e)}
+        except ConsoleError as e:
+            return {**base, "state": "error", "message": str(e)}
+        return {**base, "state": "ok", "connected": True, "serial": self.serial, **parse_status(out)}
+
+    def install(self, slug, archive_bytes):
+        """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap
+        it into place; an older copy (even the active one) is only replaced
+        once the new one is complete."""
+        folder = folder_for(slug)
+        upload = f"/tmp/musth-upload-{secrets.token_hex(4)}.muxthm"
+        with tempfile.NamedTemporaryFile(suffix=".muxthm", delete=False) as f:
+            f.write(archive_bytes)
+            local = f.name
+        try:
+            self._adb("push", local, upload, timeout=120)
+        finally:
+            os.unlink(local)
+        self.shell(script("install", folder=folder, upload=upload), timeout=180)
+        return folder
+
+    def apply(self, folder, font=None):
+        """Make `folder` the active theme the way Theme Picker does, then restart
+        the frontend so it is drawn. `font` forces settings/advanced/font (used
+        when restoring); otherwise the Theme Picker rule applies."""
+        check_folder(folder)
+        if font is None:
+            command = script("apply", folder=folder)
+        else:
+            if not FONT_RE.match(str(font)):
+                raise ConsoleError("bad font value")
+            command = script("applyFont", folder=folder, font=str(font))
+        self.shell(command, timeout=90)
+
+    def remove(self, folder):
+        if not isinstance(folder, str) or not folder.startswith(PREFIX):
+            raise ConsoleError("only musth- themes can be removed")
+        folder_for(folder[len(PREFIX):])
+        self.shell(script("remove", folder=folder))
+
+    def screenshot(self):
+        """PNG of what the console shows now (the frontend's own capture tool)."""
+        self.shell(script("shot", shot=SHOT), timeout=30)
+        with tempfile.TemporaryDirectory() as tmp:
+            local = os.path.join(tmp, "shot.png")
+            self._adb("pull", SHOT, local, timeout=30)
+            self.shell(script("rmTmp", path=SHOT))
+            with open(local, "rb") as f:
+                return f.read()
