@@ -341,6 +341,7 @@ function paintMotionBackground(ctx, t, env) {
 // screen's picture when a moving background is exported (its first frame).
 export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
   const { w: W, h: H } = SCREEN;
+  env.footerDecor = null;
   const w = effectiveWall(t, slot);
   const imgs = env.wallImages || {};
   ctx.fillStyle = col(t, w.bg);
@@ -376,6 +377,10 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
         const b = Math.max(6, o.border + 4);
         hit(o.part, o.x - 2, o.y - 2, o.w + 4, b);
         hit(o.part, o.x - 2, o.y + o.h - b + 2, o.w + 4, b);
+      } else if (o.part === 'decoPill') {
+        // Under the footer bar: offered again above the bar's own area
+        // when the bar lets it show (drawFooter).
+        env.footerDecor = { id: o.part, x: o.x, y: o.y, w: o.w, h: o.h };
       } else hit(o.part, o.x, o.y - (o.op === 'line' ? 3 : 0), o.w, Math.max(o.h, 6));
     }
   }
@@ -449,6 +454,11 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const top = H - fh;
   fillBox(ctx, 0, top, W, fh, 0, col(t, 'footer.bar'), t.footer.barAlpha);
   hit('footer', 0, top, W, fh);
+  if (env.footerDecor && t.footer.barAlpha < 255) {
+    const d = env.footerDecor;
+    hit(d.id, d.x, d.y, d.w, d.h);
+  }
+  env.footerDecor = null;
   if (t.footer.hints === 'hidden') return;
   if (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.hints) return;
   const size = t.font.footer;
