@@ -9,7 +9,7 @@ import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '.
 import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
-import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES } from '../web/scene.js';
+import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS } from '../web/scene.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1587,4 +1587,113 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
   // A pattern that does not fit these drawings is named.
   assert.match(navWarning(normalize({ launcher: { layout: 'pictures' }, menu: { template: 'split', nav: 'row' } })), /5 buttons/);
   assert.match(navWarning(normalize({ launcher: { layout: 'pictures' }, menu: { template: 'prompt', nav: 'row' } })), /Up and down do nothing/);
+});
+
+// ---------------------------------------------------------------- picture geometry
+
+const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const iconBox = (o) => ({ x: o.x, y: o.y, w: o.size, h: o.size });
+const TILE_PARTS = new Set(['picTiles', 'picTileFocus']);
+const SCREEN_BOX = { x: 0, y: 0, w: 640, h: 480 };
+
+// Every tile's icon and label: inside the tile and apart. Returns the faults.
+function tileFaults(t, focus) {
+  const ops = sceneOps(t, focus, (s) => s);
+  const faults = [];
+  for (const tile of ops.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part))) {
+    const mine = ops.filter((o) => o.name === tile.name && o.op !== 'rect' && TILE_PARTS.has(o.part));
+    const icon = mine.find((o) => o.op === 'icon');
+    const label = mine.find((o) => o.op === 'text');
+    const where = `${t.menu.template} focus ${focus} ${tile.name}`;
+    if (icon && !inside(iconBox(icon), tile)) faults.push(`${where}: icon outside its tile`);
+    if (label && !inside(label, tile)) faults.push(`${where}: label outside its tile`);
+    if (icon && label && meets(iconBox(icon), label)) faults.push(`${where}: icon and label overlap`);
+  }
+  return faults;
+}
+
+// The template's own text layers (caption, item name, description).
+function textFaults(t, focus) {
+  const ops = sceneOps(t, focus, (s) => s).filter((o) => o.op === 'text' && !TILE_PARTS.has(o.part));
+  const faults = [];
+  for (const o of ops) if (!inside(o, SCREEN_BOX)) faults.push(`${t.menu.template} focus ${focus} ${o.part}: outside 640x480`);
+  for (let i = 0; i < ops.length; i++) {
+    for (let j = i + 1; j < ops.length; j++) {
+      if (meets(ops[i], ops[j])) faults.push(`${t.menu.template} focus ${focus}: ${ops[i].part} overlaps ${ops[j].part}`);
+    }
+  }
+  return faults;
+}
+
+async function bundledVariants() {
+  const names = JSON.parse(await readFile(join(root, 'web/variants/index.json'), 'utf8'));
+  return Promise.all(names.map(async (f) => [f, normalize(JSON.parse(await readFile(join(root, 'web/variants', f), 'utf8')))]));
+}
+
+test('picture tiles: icon and label inside the tile and apart, every template and bundled variant, every focus', async () => {
+  const faults = [];
+  const themes = [['defaults', normalize({ launcher: { layout: 'pictures' } })], ...await bundledVariants()];
+  for (const [name, v] of themes) {
+    for (const template of Object.keys(TEMPLATES)) {
+      const t = { ...v, menu: { ...v.menu, template } };
+      for (let f = 0; f < MENU_ITEMS.length; f++) faults.push(...tileFaults(t, f).map((x) => `${name}: ${x}`));
+    }
+  }
+  assert.deepEqual(faults, []);
+});
+
+test('picture tiles: no overlap across the inspector ranges of tile size, icon size, label size and focus growth', () => {
+  const span = (meta, steps) => {
+    const out = new Set([meta.min, meta.max]);
+    for (let k = 1; k < steps; k++) out.add(Math.round(meta.min + (meta.max - meta.min) * k / steps));
+    return [...out];
+  };
+  const P = PROPS.tiles;
+  const faults = [];
+  let drawn = 0;
+  for (const template of Object.keys(TEMPLATES)) {
+    const base = normalize({ launcher: { layout: 'pictures' }, menu: { template } });
+    const tiles = TEMPLATES[template].layers.find((l) => l.kind === 'tiles').props;
+    const extra = tiles.rule === 'split' ? span(P.small, 6) : [undefined];
+    for (const size of span(P.size, 14)) {
+      for (const icon of span(P.icon, 8)) {
+        for (const labelSize of span(P.labelSize, 6)) {
+          for (const small of extra) {
+            for (const grow of [0, 30, 60]) {
+              const vals = { tiles: { size, icon, labelSize, labels: true, ...(small === undefined ? {} : { small }) }, tileFocus: { grow } };
+              const t = { ...base, menu: { ...base.menu, layers: { ...base.menu.layers, [template]: vals } } };
+              for (const f of [0, 3, 7]) {
+                drawn++;
+                faults.push(...tileFaults(t, f).map((x) => `size ${size} icon ${icon} label ${labelSize} small ${small} grow ${grow}: ${x}`));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(drawn > 5000, `${drawn}`);
+  assert.deepEqual(faults.slice(0, 10), []);
+});
+
+test('picture text layers stay on the screen and apart at defaults and in every bundled variant', async () => {
+  const faults = [];
+  const themes = [['defaults', normalize({ launcher: { layout: 'pictures' } })], ...await bundledVariants()];
+  for (const [name, v] of themes) {
+    for (const template of Object.keys(TEMPLATES)) {
+      const t = { ...v, menu: { ...v.menu, template, layers: name === 'defaults' ? {} : v.menu.layers } };
+      for (let f = 0; f < MENU_ITEMS.length; f++) faults.push(...textFaults(t, f).map((x) => `${name}: ${x}`));
+      // Tiles stay on the screen too, except the carousel's neighbours,
+      // which are cut by the edge on purpose.
+      if (template === 'carousel') continue;
+      for (let f = 0; f < MENU_ITEMS.length; f++) {
+        for (const o of sceneOps(t, f, (s) => s).filter((x) => TILE_PARTS.has(x.part))) {
+          const box = o.op === 'icon' ? iconBox(o) : o;
+          if (!inside(box, SCREEN_BOX)) faults.push(`${name}: ${template} focus ${f} ${o.name} ${o.op} outside 640x480`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(faults, []);
 });

@@ -237,7 +237,7 @@ export const TEMPLATES = {
       { role: 'tileFocus', kind: 'tileFocus', part: 'picTileFocus', props: { grow: 0, border: 3, fillAlpha: 255, marker: '' } },
       { role: 'line', kind: 'line', part: 'picLine', props: { x: 24, y: 360, w: 4, thick: 30 } },
       { role: 'title', kind: 'text', part: 'picTitle', bind: 'title', props: { text: '', size: 20, x: 38, y: 356, w: 560, align: 'left' } },
-      { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 16, x: 38, y: 382, w: 560, align: 'left' } },
+      { role: 'desc', kind: 'text', part: 'picDesc', bind: 'desc', props: { text: '', size: 16, x: 38, y: 384, w: 560, align: 'left' } },
     ],
   },
   prompt: {
@@ -372,6 +372,55 @@ export function tilePositions(p, focus, W = 640) {
   return out;
 }
 
+// Where a tile's icon and label go: { icon: { x, y, size } | null,
+// label: { x, y, w, h, size, align } | null }. Both stay inside the tile and
+// never touch: the label keeps its place (at the bottom, or after the icon in
+// a list row), the icon shrinks to the room that is left, and a label that
+// would leave the icon no room, or has no room itself, is left out.
+const TILE_PAD = 3;
+const ICON_LABEL_GAP = 2;
+const MIN_ICON = 8;
+const MIN_LABEL_W = 16;
+export function tileContent(p, x, y, w, h, grow, hasName) {
+  const wanted = p.icon + Math.round(grow / 2);
+  if (p.rule === 'column') {
+    // A row of a list: the icon at the left, the name after it; the name's
+    // size is cut to the row height.
+    const labelSize = Math.max(1, Math.min(p.labelSize, Math.floor(h / 1.35)));
+    const labelH = Math.round(labelSize * 1.35);
+    let iconSize = Math.min(wanted, h - 2 * TILE_PAD, w - 2 * TILE_PAD);
+    let showIcon = p.icon >= 14 && iconSize >= MIN_ICON;
+    const pad = Math.round((h - iconSize) / 2);
+    let tx = x + (showIcon ? pad * 2 + iconSize : 12);
+    const wantLabel = p.labels && hasName;
+    if (wantLabel && showIcon && x + w - 8 - tx < MIN_LABEL_W) {
+      showIcon = false;
+      tx = x + 12;
+    }
+    const lw = x + w - 8 - tx;
+    return {
+      icon: showIcon ? { x: x + pad, y: y + pad, size: iconSize } : null,
+      label: wantLabel && lw >= MIN_LABEL_W ? { x: tx, y: y + Math.round((h - labelH) / 2), w: lw, h: labelH, size: labelSize, align: 'left' } : null,
+    };
+  }
+  const labelH = Math.round(p.labelSize * 1.35);
+  const labelY = y + h - labelH - Math.round(p.labelSize * 0.5);
+  let showLabel = p.labels && hasName && w - 8 >= MIN_LABEL_W && labelY >= y + TILE_PAD;
+  if (showLabel && labelY - ICON_LABEL_GAP - (y + TILE_PAD) < MIN_ICON) showLabel = false;
+  const roomH = showLabel ? labelY - ICON_LABEL_GAP - (y + TILE_PAD) : h - 2 * TILE_PAD;
+  const iconSize = Math.min(wanted, roomH, w - 2 * TILE_PAD);
+  let icon = null;
+  if (iconSize >= MIN_ICON) {
+    let iy = showLabel ? y + Math.round((h - labelH - iconSize) / 2) : y + Math.round((h - iconSize) / 2);
+    if (showLabel) iy = Math.max(y + TILE_PAD, Math.min(iy, labelY - ICON_LABEL_GAP - iconSize));
+    icon = { x: x + Math.round((w - iconSize) / 2), y: iy, size: iconSize };
+  }
+  return {
+    icon,
+    label: showLabel ? { x: x + 4, y: labelY, w: w - 8, h: labelH, size: p.labelSize, align: 'center' } : null,
+  };
+}
+
 // The scene for the item at `focus` as drawing operations. `col(slot)` gives
 // a colour slot's colour. options.backdrop: false leaves the backdrop out
 // (a moving background then plays behind the picture). Every operation has
@@ -402,7 +451,6 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
       if (text) ops.push({ op: 'text', part, text, size: p.size, x: p.x, y: p.y, w: p.w, h: Math.round(p.size * 1.35), align: p.align, colour: col(slot) });
     } else if (l.kind === 'tiles') {
       const fp = (templateLayers(t).find((x) => x.kind === 'tileFocus') || { props: { grow: 0, border: 0, fillAlpha: 255 } }).props;
-      const list = p.rule === 'column';
       for (const pos of tilePositions(p, focus, W)) {
         const on = pos.index === focus;
         const grow = on ? fp.grow : 0;
@@ -419,20 +467,9 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
         });
         const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
         const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
-        const iconSize = Math.min(p.icon + Math.round(grow / 2), size);
-        const labelH = p.labels ? Math.round(p.labelSize * 1.35) : 0;
-        if (list) {
-          // A row of a list: the icon at the left, the name after it.
-          const pad = Math.round((h - iconSize) / 2);
-          const showIcon = p.icon >= 14;
-          if (showIcon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', x: x + pad, y: y + pad, size: iconSize, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
-          const tx = x + (showIcon ? pad * 2 + iconSize : 12);
-          if (p.labels && name) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, size: p.labelSize, x: tx, y: y + Math.round((h - labelH) / 2), w: x + w - tx - 8, h: labelH, align: 'left', colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
-          continue;
-        }
-        const iconY = p.labels ? y + Math.round((h - labelH - iconSize) / 2) : y + Math.round((h - iconSize) / 2);
-        ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', x: x + Math.round((w - iconSize) / 2), y: iconY, size: iconSize, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
-        if (p.labels && name) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, size: p.labelSize, x: x + 4, y: y + h - labelH - Math.round(p.labelSize * 0.5), w: w - 8, h: labelH, align: 'center', colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
+        const box = tileContent(p, x, y, w, h, grow, Boolean(name));
+        if (box.icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...box.icon, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
+        if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
     } else if (l.kind === 'dots') {
       const n = MENU_ITEMS.length;
