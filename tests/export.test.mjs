@@ -1697,3 +1697,12 @@ test('picture text layers stay on the screen and apart at defaults and in every 
   }
   assert.deepEqual(faults, []);
 });
+
+test('bundled font licences have LF line endings, as committed', async () => {
+  // A CRLF working copy (core.autocrlf=input hides it from git status) made
+  // the variant hashes pass locally and fail in every clean checkout.
+  for (const dir of await readdir(join(root, 'web', 'fonts'))) {
+    const text = await readFile(join(root, 'web', 'fonts', dir, 'OFL.txt'), 'utf8').catch(() => '');
+    assert.ok(!text.includes('\r'), `web/fonts/${dir}/OFL.txt has CR characters`);
+  }
+});
