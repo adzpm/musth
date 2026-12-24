@@ -502,8 +502,8 @@ for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
 
 test('every per-part colour reaches its own scheme key, and only that part', async () => {
   // Picture menu colours go into the drawn pictures, not a scheme key (tested below).
-  // Picture menu, own wallpaper and decoration colours go into drawn PNGs, not a scheme key.
-  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco)\./.test(id)).sort());
+  // Picture menu, own wallpaper, decoration and boot picture colours go into drawn PNGs (and <role>.json), not a scheme key.
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco|boot)\./.test(id)).sort());
   const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
@@ -814,6 +814,9 @@ test('every colour slot belongs to a part the preview draws', async () => {
   const { decorOps, DECOR } = await import('../web/scene.js');
   const allOn = Object.fromEntries(DECOR.map((l) => [l.role, { ...l.props, on: true }]));
   for (const o of decorOps(allOn, (sl) => '#000000', { hh: 44, fh: 44 })) drawn.add(o.part);
+  // Boot, charge, reboot and shutdown pictures, from theirs.
+  const { splashOps } = await import('../web/scene.js');
+  for (const o of splashOps({ caption: { text: 'x', size: 20, y: 280, align: 'center' } }, () => '#000000', 'Name')) drawn.add(o.part);
   const missing = [...new Set(Object.values(SLOTS).map((s) => s.part))].filter((p) => !drawn.has(p));
   assert.deepEqual(missing, []);
 });
@@ -1716,4 +1719,173 @@ test('bundled font licences have LF line endings, as committed', async () => {
     const text = await readFile(join(root, 'web', 'fonts', dir, 'OFL.txt'), 'utf8').catch(() => '');
     assert.ok(!text.includes('\r'), `web/fonts/${dir}/OFL.txt has CR characters`);
   }
+});
+
+// ---------------------------------------------------------------- boot pictures, sounds, own font
+
+const { wavInfo, SOUND_NAMES } = await import('../web/wav.js');
+const { fontInfo, MAX_FONT_GLYPHS } = await import('../web/ttf.js');
+const { SPLASH_ROLES, splashOps } = await import('../web/scene.js');
+const S = await import('../web/scheme.js');
+const { readNames } = await import('../web/ttf.js');
+
+// A PCM WAV: `seconds` of a quiet tone, or a header with changed fields.
+function wav({ rate = 22050, channels = 1, bits = 16, seconds = 0.2, format = 1, riff = 'RIFF', cut = 0 } = {}) {
+  const align = channels * bits / 8;
+  const data = Math.round(rate * seconds) * align;
+  const b = Buffer.alloc(44 + data);
+  b.write(riff, 0, 'latin1');
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVE', 8, 'latin1');
+  b.write('fmt ', 12, 'latin1');
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(format, 20);
+  b.writeUInt16LE(channels, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * align, 28);
+  b.writeUInt16LE(align, 32);
+  b.writeUInt16LE(bits, 34);
+  b.write('data', 36, 'latin1');
+  b.writeUInt32LE(data, 40);
+  for (let i = 44; i + 1 < b.length; i += 2) b.writeInt16LE(Math.round(800 * Math.sin(i / 20)), i);
+  return new Uint8Array(cut ? b.subarray(0, b.length - cut) : b);
+}
+const wavUrl = (o) => 'data:audio/wav;base64,' + Buffer.from(wav(o)).toString('base64');
+const fontBytes = async (id = 'lato', file = 'Lato-Regular.ttf') => new Uint8Array(await readFile(join(root, 'web', 'fonts', id, file)));
+const fontUrl = (b) => 'data:font/ttf;base64,' + Buffer.from(b).toString('base64');
+
+test('boot pictures: each slot writes image/<role>.png and <role>.json only when set, from page-made PNGs', async () => {
+  const roles = Object.keys(SPLASH_ROLES);
+  const untouched = unzip(await exportAny({}));
+  for (const r of roles) {
+    assert.ok(!untouched.has(`640x480/image/${r}.png`) && !untouched.has(`${r}.json`), r);
+  }
+  for (const r of roles) {
+    for (const kind of ['drawn', 'image']) {
+      const theme = { boot: { [r]: { kind, image: SCREEN_PNG_URL } } };
+      // The command line cannot make or re-encode them: it refuses.
+      await assert.rejects(exportAny(theme), /picture is made by the page/);
+      const red = screenPng([200, 0, 0]);
+      const files = unzip(await exportAny(theme, { boot: { [r]: red } }));
+      assert.deepEqual([...files.get(`640x480/image/${r}.png`)], [...red], `${r} ${kind}`);
+      const json = JSON.parse(new TextDecoder().decode(files.get(`${r}.json`)));
+      assert.deepEqual(Object.keys(json), ['background_colour', 'background_gradient_colour']);
+      assert.match(json.background_colour, /^[0-9A-F]{6}$/);
+      for (const other of roles.filter((x) => x !== r)) assert.ok(!files.has(`640x480/image/${other}.png`), `${r}: ${other}`);
+      // musth.json keeps the choice, never the picture.
+      const saved = JSON.parse(new TextDecoder().decode(files.get('musth.json')));
+      assert.equal(saved.boot[r].kind, kind);
+      assert.equal(saved.boot[r].image, '');
+    }
+  }
+});
+
+test('boot pictures: only a 640x480 PNG is kept for your own; anything else falls back to the console\'s own', () => {
+  for (const image of [PNG_1PX, 'data:image/jpeg;base64,/9j/4AAQ', 'data:image/png;base64,AAAA', 'not a url', 12]) {
+    const t = normalize({ boot: { bootlogo: { kind: 'image', image } } });
+    assert.equal(t.boot.bootlogo.kind, 'console', String(image).slice(0, 30));
+    assert.equal(t.boot.bootlogo.image, '');
+  }
+  // An 800x600 PNG (oversized) is refused the same way.
+  const wide = Buffer.from(SCREEN_PNG);
+  wide.writeUInt32BE(800, 16);
+  wide.writeUInt32BE(600, 20);
+  assert.equal(normalize({ boot: { charge: { kind: 'image', image: 'data:image/png;base64,' + wide.toString('base64') } } }).boot.charge.kind, 'console');
+  assert.equal(normalize({ boot: { reboot: { kind: 'image', image: SCREEN_PNG_URL } } }).boot.reboot.kind, 'image');
+  assert.equal(normalize({ boot: { reboot: { kind: 'weird' } } }).boot.reboot.kind, 'console');
+});
+
+test('boot pictures: a named colour change redraws them and reaches <role>.json', async () => {
+  const base = normalize({ boot: { bootlogo: { kind: 'drawn' } } });
+  const named = base.links['boot.background'];
+  assert.ok(named, 'the background follows a named colour by default');
+  const next = normalize({ ...base, colors: base.colors.map((c) => (c.id === named ? { ...c, value: '#123456' } : c)) });
+  const ops = splashOps(next.boot.bootlogo.layers, (sl) => col(next, sl), next.name);
+  assert.equal(ops.find((o) => o.part === 'bootBackdrop').fill, '#123456');
+  assert.equal(ops.find((o) => o.part === 'bootTitle').text, next.name, 'the name layer shows the theme name');
+  const files = unzip(await exportAny(next, { boot: { bootlogo: SCREEN_PNG } }));
+  assert.equal(JSON.parse(new TextDecoder().decode(files.get('bootlogo.json'))).background_colour, '123456');
+});
+
+test('sounds: a valid WAV is written as sound/<name>.wav; bad ones are refused with the reason', async () => {
+  const good = wavUrl({});
+  assert.equal(wavInfo(wav({})).channels, 1);
+  const files = unzip(await exportTheme({ sounds: { navigate: good, reboot: wavUrl({ rate: 44100, channels: 2, seconds: 1 }), bogus: good } }));
+  assert.deepEqual([...files.keys()].filter((n) => n.startsWith('sound/')).sort(), ['sound/navigate.wav', 'sound/reboot.wav']);
+  assert.deepEqual([...files.get('sound/navigate.wav')], [...wav({})]);
+  assert.ok(!JSON.parse(new TextDecoder().decode(files.get('musth.json'))).sounds, 'musth.json does not carry the sounds');
+  const bad = [
+    [{ riff: 'RIFX' }, /not a WAV file/],
+    [{ format: 2 }, /compressed/],
+    [{ channels: 3 }, /3 channels/],
+    [{ bits: 12 }, /12-bit PCM/],
+    [{ seconds: 5.5 }, /limited to 5 s/],
+    [{ rate: 4000 }, /out of range/],
+    [{ cut: 10 }, /ends before its sound data/],
+    [{ rate: 48000, channels: 2, seconds: 4.9, bits: 24 }, /limited to 1024 KB/],
+  ];
+  for (const [o, why] of bad) {
+    assert.throws(() => wavInfo(wav(o)), why, JSON.stringify(o));
+    assert.deepEqual(normalize({ sounds: { confirm: wavUrl(o) } }).sounds, {}, JSON.stringify(o));
+  }
+  assert.throws(() => wavInfo(new Uint8Array(10)), /not a WAV file/);
+  assert.deepEqual(SOUND_NAMES.length, 12);
+});
+
+test('own font: exported as the theme font with the renamed list copy; anything that is not a font is refused', async () => {
+  const lato = await fontBytes();
+  const url = fontUrl(lato);
+  assert.equal(fontInfo(lato).family, 'Lato');
+  const t = { font: { id: 'own', own: url, list: 24 } };
+  assert.equal(normalize(t).font.id, 'own');
+  const files = unzip(await exportTheme(t));
+  assert.deepEqual([...files.get('font/default.ttf')], [...lato]);
+  assert.ok(!files.has('font/OFL.txt'), 'no licence file is made up for a font of your own');
+  const credits = new TextDecoder().decode(files.get('credits.txt'));
+  assert.match(credits, /Lato, the theme author's own font/);
+  const panel = files.get('font/panel/default.ttf');
+  assert.ok(panel && readNames(panel).some((r) => r.nameID === 1 && r.text === 'musth panel own'));
+  const saved = JSON.parse(new TextDecoder().decode(files.get('musth.json')));
+  assert.ok(!saved.font.own, 'musth.json does not carry the font');
+  // Not fonts, or fonts the console cannot use.
+  const woff = lato.slice();
+  woff.set([0x77, 0x4f, 0x46, 0x46], 0);
+  const glyphs = lato.slice();
+  const dv = new DataView(glyphs.buffer);
+  const n = dv.getUint16(4);
+  for (let i = 0; i < n; i++) if (String.fromCharCode(...glyphs.subarray(12 + i * 16, 16 + i * 16)) === 'maxp') dv.setUint16(dv.getUint32(12 + i * 16 + 8) + 4, MAX_FONT_GLYPHS + 1);
+  for (const [bytes, why] of [[new TextEncoder().encode('hello, not a font at all'), /not a TrueType or OpenType font/], [woff, /web font/], [glyphs, /glyphs; fonts are limited/], [lato.subarray(0, 400), /runs past the end/]]) {
+    assert.throws(() => fontInfo(bytes), why);
+    const back = normalize({ font: { id: 'own', own: fontUrl(bytes) } });
+    assert.equal(back.font.own, '');
+    assert.equal(back.font.id, 'atkinson', 'falls back to a bundled font');
+  }
+});
+
+test('charging screen font: written as font/muxcharge.ttf, bundled or your own', async () => {
+  const files = unzip(await exportTheme({ font: { id: 'atkinson', charge: 'space-mono' } }));
+  assert.deepEqual([...files.get('font/muxcharge.ttf')], [...await fontBytes('space-mono', 'SpaceMono-Regular.ttf')]);
+  assert.ok(files.has('font/muxcharge-OFL.txt'));
+  assert.match(new TextDecoder().decode(files.get('credits.txt')), /Charging screen font \(font\/muxcharge\.ttf\): Space Mono/);
+  const lato = await fontBytes();
+  const own = unzip(await exportTheme({ font: { id: 'atkinson', own: fontUrl(lato), charge: 'own' } }));
+  assert.deepEqual([...own.get('font/muxcharge.ttf')], [...lato]);
+  assert.ok(own.has('font/OFL.txt') && !own.has('font/muxcharge-OFL.txt'));
+  assert.ok(!unzip(await exportTheme({})).has('font/muxcharge.ttf'));
+  // "Your font" without one falls back.
+  assert.equal(normalize({ font: { charge: 'own' } }).font.charge, '');
+});
+
+test('new media are counted for storage and undo, and shared between undo steps', async () => {
+  const lato = fontUrl(await fontBytes());
+  const s1 = wavUrl({});
+  const t = normalize({ font: { id: 'own', own: lato }, sounds: { back: s1 }, boot: { shutdown: { kind: 'image', image: SCREEN_PNG_URL } } });
+  const media = S.mediaOf(t);
+  for (const m of [lato, s1, SCREEN_PNG_URL]) assert.ok(media.includes(m));
+  // An undo step is a copy of the model: the long strings are the same
+  // strings, so they cost nothing more (ui.js counts only new ones).
+  const step = S.copy(t);
+  step.sounds.back = s1;
+  const before = new Set(S.mediaOf(t));
+  assert.equal(S.mediaOf(normalize(step)).filter((m) => !before.has(m)).length, 0);
 });

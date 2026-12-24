@@ -288,6 +288,7 @@ musth.json                   the editor settings, to reopen later
 font/default.ttf, OFL.txt    the chosen typeface (TTF is loaded directly)
 font/panel/default.ttf       the same face with a scaled em square, for list text (see below)
 font/panel/grid/default.ttf  the original again, for the main menu grid labels
+font/muxcharge.ttf           only with a charging screen font of its own
 640x480/scheme/default.ini   every scheme key, so nothing falls back to stock colours
 640x480/scheme/muxlaunch.ini main menu grid or row
 640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art
@@ -299,6 +300,8 @@ glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons (.png fo
 640x480/image/wall/muxlaunch.mp4, .png   moving background on the main menu, and its first frame
 640x480/image/background.mp4, wall/default.png   ... or on every screen
 640x480/image/screensaver.mp4        when the moving background is also the screensaver
+640x480/image/{bootlogo,charge,reboot,shutdown}.png, <role>.json   only for pictures that are not the console's own
+sound/<name>.wav                     only for the sounds you added
 ```
 
 Screens other than those three use the system's own glyphs (muOS falls back
@@ -318,7 +321,7 @@ to its internal icon set) with the theme's colours.
   mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
   works around it with a copy of the font whose em square is scaled so that
   20 px renders at the chosen list size.
-- No sounds, boot logo, shutdown images or alternates.
+- No alternates.
 - Moving backgrounds play only when the console's Customisation has Video
   Wallpaper on; otherwise the first frame shows.
 
@@ -587,6 +590,51 @@ In the format but not used by 2606.0: the `[animation]` keys
 (`ANIMATION_DELAY`, `_REPEAT`, `_FOREGROUND`, `_POSITION`, `_ALPHA`) and
 `ANIMATED_BACKGROUND` / `RANDOM_BACKGROUND` are read and then ignored.
 
+## Boot, charge, reboot and shutdown pictures
+
+Four pictures are shown outside the menus. Each is the console's own (the
+default, nothing written), drawn by musth from the theme (the theme name or
+your own text, a line and a caption in the theme font and colours, a scene
+like the decoration, so a named colour change redraws it), or your own
+picture. They are under "Over the screen" (Boot logo, Reboot, Shutdown,
+Charge at boot), and listed together in the Theme view.
+
+What the console does with them (internal `script/var/theme.sh` at
+2606.0_Andromeda, `mux/quit.sh`, `package/theme.sh`, frontend
+`module/musplash.c`):
+
+| Picture | Written as | Used by the console |
+| --- | --- | --- |
+| Boot logo | `640x480/image/bootlogo.png`, `bootlogo.json` | `UPDATE_BOOTLOGO` composites the PNG onto the `bootlogo.json` colours with ImageMagick and writes it as a 24-bit BMP3 to the boot partition (`bootlogo.bmp`), which the bootloader shows and the frontend shows again at start-up. A theme without one gets the console's own logo copied there |
+| Charge at boot | `640x480/image/charge.png`, `charge.json` | The same, to `bat/battery_charge.bmp`, shown by the bootloader while the console charges switched off. Without one the console copies the boot logo |
+| Reboot, Shutdown | `640x480/image/reboot.png`, `shutdown.png` and their JSON | `SHOW_SPLASH` (musplash) draws the PNG over the JSON colours while the console restarts or switches off; read straight from the theme, nothing is converted |
+
+`UPDATE_BOOTLOGO` runs when a theme is installed from an archive, and at the
+next restart or shutdown from the menu after a theme was picked in Theme
+Picker (Theme Picker leaves `/tmp/btl_go`; `mux/quit.sh` acts on it). The
+page's Send to console sets the theme the way Theme Picker does but does not
+leave that file, so the boot partition only changes with the next Theme
+Picker choice or archive install. The previous logo is not kept anywhere: the
+console works the boot logo out again from whichever theme is active.
+
+The page always writes a 640×480 PNG it drew or encoded itself (your own
+picture is drawn again through a canvas when chosen and at export); the
+command-line export refuses these pictures. ImageMagick keeps the size of the
+PNG it is given, so an exact 640×480 keeps the BMP the size the bootloader
+expects. musth never writes a BMP.
+
+## Sounds
+
+Optional WAV files for the twelve sounds `common/platform/audio.c` loads:
+navigate, confirm, back, option, error, info_open, info_close, keypress,
+muos, startup, reboot, shutdown, written as `sound/<name>.wav`. They play only
+when the console's Navigation Sound (Configuration › Customisation) is set to
+Theme. SDL_mixer converts any plain PCM file to the console's output (44100
+Hz, stereo); the page accepts PCM 8, 16, 24 or 32-bit and 32-bit float, mono or
+stereo, 8000 to 96000 Hz, at most 5 seconds (the console waits at most that
+long for the reboot and shutdown sounds) and 1 MB, and says why a file is
+refused. musth bundles no sounds.
+
 ## Fonts and icons
 
 Fonts are SIL Open Font License 1.1, each with its `OFL.txt` in
@@ -602,6 +650,28 @@ a modified font, so it gets its own family name (`musth panel <n>`) instead
 of the original one, which the OFL reserves for some fonts (Lato, Varela
 Round), and the theme's `credits.txt` says it is a modified copy under the
 OFL. The console reads the file, not the name.
+
+**Your font.** "Your font…" in the Font section takes a TTF or OTF (at most 2
+MB and 12000 glyphs; it must be a single sfnt with the tables the console's
+renderer, LVGL tiny_ttf on stb_truetype, needs). It is used in the preview,
+written as `font/default.ttf` with the list copy renamed `musth panel own`,
+and named in `credits.txt` as the theme author's own; its licence is the
+author's business and musth does not bundle it. It is kept once in the theme
+and shared by undo steps, and counts towards what the browser keeps.
+
+**Charging screen font.** `font/muxcharge.ttf`: the charging screen draws its
+lines with the sectionless font lookup, which asks for the module's name
+before `default` (`common/ui/font.c` `find_theme_font`), so this file wins
+there and nowhere else.
+
+A theme font shows only when the console's Font Picker (Configuration ›
+Customisation) is set to Theme; the page says so when a connected console is
+set otherwise.
+
+Not offered: a box art placeholder switch. 2606.0 looks for the placeholder
+only in the active theme (`module/muxshare.c` `resolve_none_box_fallback`)
+and leaves the box empty when the theme has none, so a musth theme already
+shows nothing there.
 
 ## Licence
 

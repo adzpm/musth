@@ -4,16 +4,18 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper } from './render.js';
-import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR } from './scene.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, soundCheck, themeFont } from './scheme.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper, drawSplashOps, SPLASH_OVERLAYS } from './render.js';
+import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES, splashOps } from './scene.js';
+import { SOUNDS, wavSummary } from './wav.js';
+import { MAX_FONT_BYTES } from './ttf.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { ICONS } from './icons.js';
 import { GLYPHS } from './glyphs.js';
-import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath } from './defs.js';
+import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath, splashPath } from './defs.js';
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
@@ -230,6 +232,28 @@ export function setUi(key, value) {
 // ---------------------------------------------------------------- assets
 
 const fontCache = new Map();
+// The theme's font (or the charging screen's): a bundled one by id, or the
+// user's own from its data URL.
+export function loadThemeFont(t, which = 'main') {
+  const id = which === 'charge' ? t.font.charge || t.font.id : t.font.id;
+  return id === 'own' && t.font.own ? loadOwnFont(t.font.own) : loadFont(id === 'own' ? '' : id);
+}
+
+let ownFonts = 0;
+function loadOwnFont(url) {
+  if (fontCache.has(url)) return fontCache.get(url);
+  const p = (async () => {
+    const bytes = dataUrlBytes(url);
+    const family = `musth-own-${++ownFonts}`;
+    const face = new FontFace(family, bytes);
+    await face.load();
+    document.fonts.add(face);
+    return { family, bytes, license: '', metrics: fontMetrics(bytes), own: true };
+  })();
+  fontCache.set(url, p);
+  return p;
+}
+
 export function loadFont(id) {
   const f = fontById(id);
   // A failed load is tried again next time, not remembered until reload.
@@ -272,6 +296,13 @@ export async function customIconMap(t = state.theme) {
   return out;
 }
 
+// Boot, charge, reboot and shutdown pictures of the user's own, decoded.
+async function bootImageMap(t) {
+  const out = {};
+  for (const [role, b] of Object.entries(t.boot)) if (b.kind === 'image' && b.image) out[role] = await image(b.image);
+  return out;
+}
+
 // The picture menu's own pictures, decoded for drawing.
 async function menuImageMap(t) {
   if (t.launcher.layout !== 'pictures') return null;
@@ -299,7 +330,7 @@ export async function checkRestoredPictures() {
 // false leaves the scene's backdrop out, as exported with a moving
 // background; `fill` paints the screen colour under it for thumbnails.
 export async function drawPicture(canvas, focus, { t = state.theme, scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
-  const [font, customIcons, menuImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), menuImageMap(t)]);
+  const [font, customIcons, menuImages] = await Promise.all([loadThemeFont(t), customIconMap(t), menuImageMap(t)]);
   const w = Math.round(SCREEN.w * scale);
   const h = Math.round(SCREEN.h * scale);
   if (canvas.width !== w) canvas.width = w;
@@ -380,7 +411,7 @@ function motionPhase(t) {
 // the main preview shows: the moving background, scrolling names and the
 // counter hiding.
 export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
-  const [font, customIcons, wallpaper, menuImages, wallImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t)]);
+  const [font, customIcons, wallpaper, menuImages, wallImages, bootImages, chargeFont] = await Promise.all([loadThemeFont(t), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t), bootImageMap(t), t.font.charge ? loadThemeFont(t, 'charge') : null]);
   const w = Math.round(SCREEN.w * scale);
   const h = Math.round(SCREEN.h * scale);
   if (canvas.width !== w) canvas.width = w;
@@ -394,8 +425,11 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     customIcons,
     menuImages,
     wallImages,
+    bootImages,
     family: font.family,
     metrics: font.metrics,
+    chargeFamily: chargeFont ? chargeFont.family : null,
+    chargeMetrics: chargeFont ? chargeFont.metrics : null,
     wallpaper,
     showTitle: state.preview.showTitle,
     overlay,
@@ -600,6 +634,18 @@ export function specRow(spec) {
   const [path, kind, text, opts, when, note] = spec;
   if (kind === 'slot') return slotRow(path, text, when);
   if (kind === 'palette') return paletteEditor();
+  if (kind === 'sounds' || kind === 'bootSlots') {
+    const wrap = el('div', 'ctl-block');
+    const lab = el('div', 'ctl-sub', text);
+    if (note) lab.append(noteMark(note));
+    wrap.append(lab);
+    if (kind === 'sounds') {
+      wrap.append(track(el('div', 'ctl-note', 'Plays only when the console\'s Navigation Sound (Configuration › Customisation) is set to Theme.'), () => {}));
+      for (const [name, title, when] of SOUNDS) wrap.append(soundRow(name, title, when));
+    } else for (const r of Object.keys(SPLASH_ROLES)) wrap.append(bootSlotRow(r, true));
+    return wrap;
+  }
+  if (kind === 'fontOwn') return fontOwnRow(text, note);
   if (kind === 'wallSlots') {
     const wrap = el('div', 'ctl-block');
     const lab = el('div', 'ctl-sub', text);
@@ -975,6 +1021,16 @@ export function partSections(part) {
     text.push(...itemTextRows());
   }
   if (part.id === 'picImage') shape.unshift(backdropPictureRow());
+  const role = SPLASH_OVERLAYS[state.overlay];
+  if (role && part.id.startsWith('boot')) {
+    // A boot, charge, reboot or shutdown picture: what it is, and the
+    // values of its layer on the picture shown.
+    if (['bootBackdrop', 'bootPicture', 'bootConsole'].includes(part.id)) shape.unshift(bootSlotRow(role));
+    const layer = SPLASH.find((l) => l.part === part.id);
+    if (layer && layer.kind !== 'backdrop') {
+      for (const prop of Object.keys(layer.props)) for (const spec of specsFor(splashPath(role, layer.role, prop))) (spec[6] === 'text' ? text : shape).push(specRow(spec));
+    }
+  }
   const [tpaths, tnote] = TEXT[part.id] || [[], ''];
   for (const p of tpaths) for (const spec of specsFor(p)) text.push(specRow(spec));
   const key = iconKeyOf(part);
@@ -1557,7 +1613,8 @@ export async function buildArchive() {
       }
     }
   }
-  const font = await loadFont(t.font.id);
+  const font = await loadThemeFont(t);
+  const chargeFont = t.font.charge ? await loadThemeFont(t, 'charge') : null;
   const shot = document.createElement('canvas');
   await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
   const wp = await wallpaperCanvas(t);
@@ -1599,9 +1656,29 @@ export async function buildArchive() {
       walls[slot] = await canvasPng(wc);
     }
   }
+  // Boot, charge, reboot and shutdown pictures: drawn here, or the user's
+  // own picture drawn again through a canvas, so the console's converter
+  // only ever sees a 640x480 PNG this page wrote.
+  const boot = {};
+  const bc = document.createElement('canvas');
+  bc.width = SCREEN.w;
+  bc.height = SCREEN.h;
+  const bctx = bc.getContext('2d');
+  const bootImages = await bootImageMap(t);
+  for (const role of Object.keys(SPLASH_ROLES)) {
+    const b = t.boot[role];
+    if (b.kind === 'console') continue;
+    bctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
+    if (b.kind === 'image') bctx.drawImage(bootImages[role], 0, 0, SCREEN.w, SCREEN.h);
+    else drawSplashOps(bctx, { family: font.family, metrics: font.metrics }, splashOps(b.layers, (slot) => col(t, slot), t.name));
+    boot[role] = await canvasPng(bc);
+  }
   const entries = themeEntries(t, {
     menuPictures,
     walls,
+    boot,
+    chargeFont: chargeFont && chargeFont.bytes,
+    chargeFontLicense: chargeFont && chargeFont.license,
     ...motion,
     font: font.bytes,
     fontLicense: font.license,
@@ -2239,4 +2316,214 @@ export function frameThrottle(fn) {
       fn();
     });
   };
+}
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown pictures
+
+const BOOT_KIND_NAMES = {
+  bootlogo: [['console', 'The console\'s own'], ['drawn', 'Drawn by musth'], ['image', 'Your picture']],
+  charge: [['console', 'Same as the boot logo'], ['drawn', 'Drawn by musth'], ['image', 'Your picture']],
+  reboot: [['console', 'The console\'s own'], ['drawn', 'Drawn by musth'], ['image', 'Your picture']],
+  shutdown: [['console', 'The console\'s own'], ['drawn', 'Drawn by musth'], ['image', 'Your picture']],
+};
+const BOOT_FILES = {
+  bootlogo: 'image/bootlogo.png and bootlogo.json; the console turns them into bootlogo.bmp on its boot partition',
+  charge: 'image/charge.png and charge.json; the console turns them into bat/battery_charge.bmp on its boot partition',
+  reboot: 'image/reboot.png and reboot.json, shown by the console\'s splash program when it restarts',
+  shutdown: 'image/shutdown.png and shutdown.json, shown by the console\'s splash program when it switches off',
+};
+
+// One picture: the console's own, drawn by musth or your own, and for the
+// boot logo and charge picture the line that they show before the system.
+function bootSlotRow(role, withShow = false) {
+  const r = SPLASH_ROLES[role];
+  const row = el('div', 'wall-slot');
+  const head = el('div', 'ctl');
+  const lab = el('label', 'ctl-label', r.label);
+  lab.title = `Written as ${BOOT_FILES[role]}`;
+  const box = el('div', 'ctl-input');
+  const kind = el('select');
+  kind.setAttribute('aria-label', `${r.label} picture`);
+  for (const [v, n] of BOOT_KIND_NAMES[role]) kind.append(new Option(n, v));
+  kind.addEventListener('change', async () => {
+    const v = kind.value;
+    if (v === 'image' && !state.theme.boot[role].image) {
+      if (!(await chooseBootPicture(role))) kind.value = state.theme.boot[role].kind;
+      return;
+    }
+    write(`boot.${role}.kind`, v);
+  });
+  const pick = el('button', 'mini', 'Choose picture…');
+  pick.type = 'button';
+  pick.addEventListener('click', () => chooseBootPicture(role));
+  box.append(kind, pick);
+  if (withShow) {
+    const show = el('button', 'mini', 'Show');
+    show.type = 'button';
+    show.title = `Show the ${r.label.toLowerCase()} in the preview`;
+    show.addEventListener('click', () => setOverlay(Object.keys(SPLASH_OVERLAYS).find((o) => SPLASH_OVERLAYS[o] === role)));
+    box.append(show);
+  }
+  head.append(lab, box);
+  row.append(head);
+  if (role === 'bootlogo' || role === 'charge') {
+    row.append(el('div', 'ctl-warn', role === 'bootlogo'
+      ? 'Shown before the system starts: the console writes it to its boot partition (see the notes).'
+      : 'Shown by the bootloader, before the system starts: the console writes it to its boot partition.'));
+  }
+  return track(row, () => {
+    const b = state.theme.boot[role];
+    kind.value = b.kind;
+    pick.hidden = b.kind !== 'image';
+    row.classList.toggle('changed', b.kind !== 'console');
+  });
+}
+
+async function chooseBootPicture(role) {
+  const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+  if (!file) return false;
+  try {
+    // Always drawn again into a 640x480 PNG here (screenPicture), and again
+    // at export: the console only gets pictures this page encoded.
+    const { url, note } = await screenPicture(file);
+    const next = copy(state.theme);
+    next.boot[role].image = url;
+    next.boot[role].kind = 'image';
+    commit(next);
+    toast(`${SPLASH_ROLES[role].label}: your picture is used${note}.`);
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------- sounds
+
+let playing = null;
+function soundRow(name, title, when) {
+  const row = el('div', 'ctl sound-row');
+  const lab = el('span', 'ctl-label', title);
+  lab.title = `${when} Written as sound/${name}.wav.`;
+  const box = el('div', 'ctl-input');
+  const info = el('span', 'sound-info');
+  const pick = el('button', 'mini', 'Choose…');
+  pick.type = 'button';
+  pick.addEventListener('click', () => chooseSound(name, title));
+  const play = el('button', 'mini', '▶');
+  play.type = 'button';
+  play.title = `Play ${title.toLowerCase()}`;
+  play.setAttribute('aria-label', `Play ${title.toLowerCase()}`);
+  play.addEventListener('click', () => {
+    // The page allows media only from blob: URLs (its Content Security Policy).
+    if (playing) {
+      playing.pause();
+      URL.revokeObjectURL(playing.src);
+    }
+    playing = new Audio(URL.createObjectURL(new Blob([dataUrlBytes(state.theme.sounds[name])], { type: 'audio/wav' })));
+    playing.play().catch((e) => fail(e));
+  });
+  const del = el('button', 'mini', '✕');
+  del.type = 'button';
+  del.title = `Remove ${title.toLowerCase()}`;
+  del.setAttribute('aria-label', `Remove ${title.toLowerCase()}`);
+  del.addEventListener('click', () => {
+    const next = copy(state.theme);
+    delete next.sounds[name];
+    commit(next);
+  });
+  box.append(info, pick, play, del);
+  row.append(lab, box);
+  return track(row, () => {
+    const url = state.theme.sounds[name];
+    const r = url ? soundCheck(url) : null;
+    info.textContent = r && !(r instanceof Error) ? wavSummary(r) : 'none';
+    play.disabled = !url;
+    del.disabled = !url;
+    row.classList.toggle('changed', Boolean(url));
+  });
+}
+
+async function chooseSound(name, title) {
+  const [file] = await pickFiles('audio/wav,audio/x-wav,.wav');
+  if (!file) return;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const url = `data:audio/wav;base64,${bytesBase64(bytes)}`;
+    const r = soundCheck(url);
+    if (r instanceof Error) throw new Error(`${file.name} cannot be used: ${r.message}.`);
+    const next = copy(state.theme);
+    next.sounds[name] = url;
+    commit(next);
+    toast(`${title}: ${file.name} (${wavSummary(r)}).`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// ---------------------------------------------------------------- your font
+
+function fontOwnRow(text, note) {
+  const wrap = el('div', 'ctl-block');
+  const row = el('div', 'ctl');
+  const lab = el('span', 'ctl-label', text);
+  if (note) lab.append(noteMark(note));
+  const box = el('div', 'ctl-input');
+  const info = el('span', 'sound-info');
+  const pick = el('button', 'mini', 'Your font…');
+  pick.type = 'button';
+  pick.addEventListener('click', chooseFont);
+  const del = el('button', 'mini', '✕');
+  del.type = 'button';
+  del.title = 'Remove your font';
+  del.setAttribute('aria-label', 'Remove your font');
+  del.addEventListener('click', () => {
+    const next = copy(state.theme);
+    next.font.own = '';
+    commit(next);
+  });
+  box.append(info, pick, del);
+  row.append(lab, box);
+  const lic = el('div', 'ctl-note', 'The licence of a font you upload is your own business: musth does not bundle it, and credits.txt names it as yours.');
+  const setting = el('div', 'ctl-note', 'The console shows a theme font only when its Font Picker (Configuration › Customisation) is set to Theme.');
+  const chip = el('div', 'ctl-warn', 'The connected console\'s Font Picker is not set to Theme now, so it shows its own font.');
+  wrap.append(row, lic, setting, chip);
+  return track(wrap, () => {
+    const url = state.theme.font.own;
+    const r = url ? ownFontInfo(url) : null;
+    info.textContent = r && !(r instanceof Error) ? `${r.family} (${r.kind}, ${r.glyphs} glyphs, ${Math.round(url.length * 0.75 / 1024)} KB)` : 'none';
+    del.disabled = !url;
+    const s = consoleState.status;
+    chip.hidden = !(s && s.connected && s.font !== undefined && String(s.font) !== '1');
+  });
+}
+
+async function chooseFont() {
+  const [file] = await pickFiles('font/ttf,font/otf,.ttf,.otf');
+  if (!file) return;
+  try {
+    if (file.size > MAX_FONT_BYTES) throw new Error(`${file.name} is too large: fonts are limited to ${MAX_FONT_BYTES / 1048576} MB.`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const otf = String.fromCharCode(...bytes.subarray(0, 4)) === 'OTTO';
+    const url = `data:font/${otf ? 'otf' : 'ttf'};base64,${bytesBase64(bytes)}`;
+    const r = ownFontInfo(url);
+    if (r instanceof Error) throw new Error(`${file.name} cannot be used: ${r.message}.`);
+    // The browser must be able to draw it too.
+    await loadOwnFont(url).catch(() => {
+      throw new Error(`${file.name} cannot be used: the browser cannot read it as a font.`);
+    });
+    const next = copy(state.theme);
+    next.font.own = url;
+    next.font.id = 'own';
+    commit(next);
+    toast(`Your font ${r.family} is the theme font now.`);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+function bytesBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }

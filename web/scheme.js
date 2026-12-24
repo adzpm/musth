@@ -8,9 +8,10 @@
 import { ICONS, iconSvg, replaceableIcons } from './icons.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
-import { renameFont, scaleEm } from './ttf.js';
+import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
+import { wavInfo, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
 import { FONTS } from './fonts.js';
-import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor } from './scene.js';
+import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
@@ -29,6 +30,67 @@ export const WALL_SLOTS = {
   charge: { label: 'Charging screen', modules: ['muxcharge'], screen: null },
 };
 export const WALL_KINDS = ['same', 'flat', 'gradient', 'image'];
+
+// The pictures shown outside the frontend (internal script/var/theme.sh,
+// 2606.0): the boot logo and the bootloader's charge picture, which
+// UPDATE_BOOTLOGO converts from image/<role>.png to BMP on the boot
+// partition, and the reboot and shutdown splashes musplash shows from
+// image/<role>.png. Each is the console's own (nothing written), drawn by
+// musth from the theme, or a picture of your own; drawn and own pictures
+// are written by the page only, as a 640x480 PNG it has encoded itself.
+export const SPLASH_KINDS = ['console', 'drawn', 'image'];
+function defaultBoot() {
+  return Object.fromEntries(Object.keys(SPLASH_ROLES).map((r) => [r, { kind: 'console', image: '', layers: defaultSplash(r) }]));
+}
+function cleanBoot(v) {
+  const out = defaultBoot();
+  if (!v || typeof v !== 'object') return out;
+  for (const r of Object.keys(SPLASH_ROLES)) {
+    const g = v[r];
+    if (!g || typeof g !== 'object') continue;
+    if (isScreenPng(g.image)) out[r].image = g.image;
+    if (SPLASH_KINDS.includes(g.kind)) out[r].kind = g.kind;
+    if (out[r].kind === 'image' && !out[r].image) out[r].kind = 'console';
+    out[r].layers = cleanSplash(g.layers, r);
+  }
+  return out;
+}
+
+// Checked media are remembered by their data URL (strings are shared
+// between undo steps, so the same string comes back on every commit).
+const checked = new Map();
+function checkOnce(url, fn) {
+  if (checked.has(url)) return checked.get(url);
+  let r;
+  try {
+    r = fn(dataBytes(url));
+  } catch (e) {
+    r = e instanceof Error ? e : new Error(String(e));
+  }
+  if (checked.size > 64) checked.delete(checked.keys().next().value);
+  checked.set(url, r);
+  return r;
+}
+
+// Theme sounds: { name: WAV data URL } for the names audio.c loads (wav.js).
+const SOUND_URL = /^data:audio\/(wav|x-wav|wave|vnd\.wave);base64,[A-Za-z0-9+/=]+$/;
+export function soundCheck(url) {
+  if (typeof url !== 'string' || !SOUND_URL.test(url) || url.length > MAX_SOUND_BYTES * 1.4) return new Error('it is not a WAV file');
+  return checkOnce(url, wavInfo);
+}
+function cleanSounds(v) {
+  const out = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const n of SOUND_NAMES) if (typeof v[n] === 'string' && !(soundCheck(v[n]) instanceof Error)) out[n] = v[n];
+  return out;
+}
+
+// A font of the user's own, as a data URL of the TTF or OTF (ttf.js fontInfo).
+const FONT_URL = /^data:font\/(ttf|otf);base64,[A-Za-z0-9+/=]+$/;
+export function ownFontInfo(url) {
+  if (typeof url !== 'string' || !FONT_URL.test(url) || url.length > MAX_FONT_BYTES * 1.4) return new Error('it is not a font file');
+  return checkOnce(url, fontInfo);
+}
 
 function defaultScreens() {
   return Object.fromEntries(Object.keys(WALL_SLOTS).map((k) => [k, { kind: 'same', direction: 'vertical', image: '', decor: false, layers: defaultDecor() }]));
@@ -117,7 +179,9 @@ export const DEFAULT_THEME = {
     layers: defaultDecor(),
     screens: defaultScreens(),
   },
-  font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
+  // own: a TTF/OTF of the user's own (data URL); charge: '' or a font id
+  // for the charging screen alone (font/muxcharge.ttf).
+  font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20, own: '', charge: '' },
   list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
   // The Pictures main menu (scene.js): template, D-pad pattern, main-menu
@@ -127,6 +191,9 @@ export const DEFAULT_THEME = {
   footer: { height: 44, barAlpha: 0, hints: 'left' },
   icons: { stroke: 1.75, tint: true, custom: {} },
   boxart: { listWidth: 380 },
+  // Boot logo, charge, reboot and shutdown pictures, and theme sounds.
+  boot: defaultBoot(),
+  sounds: {},
   // Per-part colours: { slot id: colour id } for a link to a named colour,
   // { slot id: value } for a part's own colour (and opacities).
   links: {},
@@ -389,6 +456,14 @@ Object.assign(SLOTS, {
   'deco.frame': { part: 'decoFrame', label: 'Frame', def: { slot: 'focusItem.mark' } },
   'deco.text': { part: 'decoText', label: 'Text', def: { slot: 'item.disabled' } },
 });
+// Boot logo, charge, reboot and shutdown pictures (scene.js SPLASH).
+Object.assign(SLOTS, {
+  'boot.background': { part: 'bootBackdrop', label: 'Top', def: { slot: 'screen.background' } },
+  'boot.gradient': { part: 'bootBackdrop', label: 'Bottom', def: { slot: 'boot.background' } },
+  'boot.title': { part: 'bootTitle', label: 'Text', def: { slot: 'item.text' } },
+  'boot.line': { part: 'bootLine', label: 'Line', def: { slot: 'focusItem.mark' } },
+  'boot.caption': { part: 'bootCaption', label: 'Text', def: { slot: 'item.disabled' } },
+});
 for (const b of HINT_BUTTONS) {
   SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' }, ...(['a', 'b', 'x', 'y'].includes(b) ? { shared: 'footer and keyboard hints' } : {}) };
   SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
@@ -577,6 +652,9 @@ export function mediaOf(t) {
     for (const url of Object.values(t.menu.own || {})) out.push(url);
     if (t.menu.backdrop) out.push(t.menu.backdrop);
   }
+  for (const b of Object.values(t.boot || {})) if (b && b.image) out.push(b.image);
+  for (const url of Object.values(t.sounds || {})) out.push(url);
+  if (t.font && t.font.own) out.push(t.font.own);
   return out;
 }
 
@@ -597,7 +675,7 @@ export function normalize(input) {
   }
   for (const group of Object.keys(out)) {
     const def = out[group];
-    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides') continue;
+    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides' || group === 'boot' || group === 'sounds') continue;
     const given = src[group] && typeof src[group] === 'object' ? src[group] : {};
     for (const key of Object.keys(def)) {
       const path = `${group}.${key}`;
@@ -612,7 +690,9 @@ export function normalize(input) {
         }
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
       else if (group === 'menu') def[key] = cleanMenuValue(key, v, def[key]);
-      else if (key === 'id') def[key] = fontById(String(v)).id;
+      else if (key === 'id') def[key] = v === 'own' ? 'own' : fontById(String(v)).id;
+      else if (path === 'font.own') def[key] = ownFontInfo(v) instanceof Error ? '' : v;
+      else if (path === 'font.charge') def[key] = v === 'own' || v === '' ? v : fontById(String(v)).id;
       else if (key === 'image') def[key] = typeof v === 'string' && WALLPAPER_URL.test(v) && v.length <= MAX_WALLPAPER_BYTES * 1.4 ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
       else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
@@ -630,6 +710,12 @@ export function normalize(input) {
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  if (!out.font.own) {
+    if (out.font.id === 'own') out.font.id = fontById('').id;
+    if (out.font.charge === 'own') out.font.charge = '';
+  }
+  out.boot = cleanBoot(src.boot);
+  out.sounds = cleanSounds(src.sounds);
   settleSlots(out, src.links);
   return out;
 }
@@ -1409,7 +1495,27 @@ export function scaleFont(bytes, factor, family = 'musth panel 1') {
 
 // The family name of the modified list font: plain, never a font's own name.
 function panelFamily(font) {
-  return `musth panel ${FONTS.indexOf(font) + 1}`;
+  return font ? `musth panel ${FONTS.indexOf(font) + 1}` : 'musth panel own';
+}
+
+// The theme font and the charging screen's font: { own, font (bundled entry
+// or null), name }.
+export function themeFont(t, which = 'main') {
+  const id = which === 'charge' ? t.font.charge : t.font.id;
+  if (id === 'own') {
+    const info = ownFontInfo(t.font.own);
+    return { own: true, font: null, name: info instanceof Error ? 'Your font' : info.family };
+  }
+  const font = fontById(id);
+  return { own: false, font, name: font.name };
+}
+
+// The JSON the console's theme script reads next to a boot, charge, reboot
+// or shutdown picture (theme.sh THEME_PNG_IMAGE and SHOW_SPLASH): the
+// background it paints behind the picture, top to bottom.
+export function splashJson(t) {
+  const hex6 = (c) => String(c).replace('#', '').slice(0, 6).toUpperCase();
+  return JSON.stringify({ background_colour: hex6(col(t, 'boot.background')), background_gradient_colour: hex6(col(t, 'boot.gradient')) }, null, 2) + '\n';
 }
 
 // Values added to the model after musth.json's shape was first settled are
@@ -1418,7 +1524,7 @@ function panelFamily(font) {
 // same musth.json.
 function trimLater(saved) {
   // Colours of later parts that are still what their defaults work out to.
-  const later = (id) => /^(wall|deco)\./.test(id);
+  const later = (id) => /^(wall|deco|boot)\./.test(id);
   const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
   for (const id of Object.keys(saved.links)) if (later(id) && probe.links[id] === saved.links[id]) delete saved.links[id];
   for (const id of Object.keys(saved.overrides)) if (later(id) && probe.overrides[id] === saved.overrides[id]) delete saved.overrides[id];
@@ -1428,6 +1534,15 @@ function trimLater(saved) {
     if (JSON.stringify(w.layers) === JSON.stringify(defaultDecor())) delete w.layers;
     if (JSON.stringify(w.screens) === JSON.stringify(defaultScreens())) delete w.screens;
     else if (w.screens) for (const sl of Object.values(w.screens)) sl.image = '';
+  }
+  if (saved.boot) {
+    if (JSON.stringify(saved.boot) === JSON.stringify(defaultBoot())) delete saved.boot;
+    else for (const b of Object.values(saved.boot)) b.image = '';
+  }
+  if (saved.sounds && !Object.keys(saved.sounds).length) delete saved.sounds;
+  if (saved.font) {
+    if (saved.font.own === '') delete saved.font.own;
+    if (saved.font.charge === '') delete saved.font.charge;
   }
   const def = defaultMenu();
   for (const tid of LATER_TEMPLATES) {
@@ -1441,10 +1556,15 @@ function trimLater(saved) {
 //   fontLicense: string, the font's OFL.txt      (required)
 //   wallpaper:   Uint8Array PNG, 640x480          (only when wallpaper.mode is 'image')
 //   preview:     Uint8Array PNG, 640x480          (optional, Theme Picker preview)
+//   chargeFont, chargeFontLicense: the charging screen's font (when font.charge is set)
+//   boot:        { <role>: PNG bytes } drawn or re-encoded by the page
 export function themeEntries(input, assets = {}) {
   const t = normalize(input);
   const L = layout(t);
-  const font = fontById(t.font.id);
+  const main = themeFont(t);
+  const font = main.font;
+  const charge = t.font.charge ? themeFont(t, 'charge') : null;
+  const licence = (f) => (f.own ? `${f.name}, the theme author's own font (not part of musth; its licence is the author's business)` : `${f.name}, SIL Open Font License 1.1`);
   const entries = [];
   const add = (path, data) => entries.push({ path, data: typeof data === 'string' ? enc.encode(data) : data });
 
@@ -1454,10 +1574,11 @@ export function themeEntries(input, assets = {}) {
     'credits.txt',
     `${t.name}${t.author ? ' by ' + t.author : ''}\n` +
       'Made with musth.\n' +
-      `Font: ${font.name}, SIL Open Font License 1.1 (font/OFL.txt).\n` +
+      `Font: ${licence(main)}${main.own ? '' : ' (font/OFL.txt)'}.\n` +
       (t.font.list !== PANEL_DEFAULT_SIZE
-        ? `List font (font/panel/default.ttf): a modified copy of ${font.name} (em size changed for the list text size), renamed "${panelFamily(font)}", under the same licence.\n`
+        ? `List font (font/panel/default.ttf): a modified copy of ${main.name} (em size changed for the list text size), renamed "${panelFamily(font)}", under the same licence.\n`
         : '') +
+      (charge ? `Charging screen font (font/muxcharge.ttf): ${licence(charge)}${charge.own ? '' : charge.font === font ? ' (font/OFL.txt)' : ' (font/muxcharge-OFL.txt)'}.\n` : '') +
       'Icons: drawn for musth.\n',
   );
 
@@ -1548,7 +1669,14 @@ export function themeEntries(input, assets = {}) {
 
   if (!assets.font) throw new Error('font bytes missing');
   add('font/default.ttf', assets.font);
-  add('font/OFL.txt', assets.fontLicense || '');
+  if (!main.own) add('font/OFL.txt', assets.fontLicense || '');
+  // The charging screen asks for font/muxcharge.* before font/default.*
+  // (common/ui/font.c find_theme_font: the module name before "default").
+  if (charge) {
+    if (!assets.chargeFont) throw new Error('charging screen font bytes missing');
+    add('font/muxcharge.ttf', assets.chargeFont);
+    if (!charge.own && charge.font !== font) add('font/muxcharge-OFL.txt', assets.chargeFontLicense || '');
+  }
   // 2606.0 draws list text with the "panel" font section, and outside grid
   // mode that section always gets the device default size (20 px at 640x480),
   // whatever FONT_LIST_SIZE says. A copy of the font with a smaller em square
@@ -1559,8 +1687,25 @@ export function themeEntries(input, assets = {}) {
     add('font/panel/grid/default.ttf', assets.font);
   }
 
+  // Boot logo, charge, reboot and shutdown pictures: always a 640x480 PNG
+  // the page drew or re-encoded itself (theme.sh composites it onto the
+  // colours in <role>.json; the boot logo and charge picture become BMPs on
+  // the boot partition).
+  for (const [role, r] of Object.entries(SPLASH_ROLES)) {
+    if (t.boot[role].kind === 'console') continue;
+    const bytes = assets.boot && assets.boot[role];
+    if (!bytes) throw new Error(`The ${r.label.toLowerCase()} picture is made by the page`);
+    add(`${RES}/image/${role}.png`, bytes);
+    add(`${role}.json`, splashJson(t));
+  }
+  // Sounds (common/platform/audio.c), checked when they were added.
+  for (const n of SOUND_NAMES) if (t.sounds[n]) add(`sound/${n}.wav`, dataBytes(t.sounds[n]));
+
   const saved = clone(t);
   if (saved.wallpaper.image) saved.wallpaper.image = '';
+  // The font, sounds and pictures are files of the archive.
+  saved.font.own = '';
+  saved.sounds = {};
   if (saved.wallpaper.motion.video) saved.wallpaper.motion.video = '';
   // The pictures themselves are in the archive; the settings file stays small.
   saved.menu.own = {};

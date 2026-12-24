@@ -25,11 +25,19 @@ export async function exportTheme(theme, extra = {}, { acceptOwnIcons = false } 
   if (pngIcons.length && !acceptOwnIcons) {
     throw new Error(`the theme has icons of its own as PNG (${pngIcons.join(', ')}), which only the page can draw again; export them as they are only if you trust where the theme came from, with --accept-own-icons`);
   }
-  const font = fontById(t.font.id);
-  const dir = join(root, 'web', 'fonts', font.id);
+  // A bundled font from web/fonts, or the user's own from the theme file.
+  const load = async (id) => {
+    if (id === 'own') return { bytes: Uint8Array.from(Buffer.from(t.font.own.slice(t.font.own.indexOf(',') + 1), 'base64')), license: '' };
+    const font = fontById(id);
+    const dir = join(root, 'web', 'fonts', font.id);
+    return { bytes: new Uint8Array(await readFile(join(dir, font.file))), license: await readFile(join(dir, 'OFL.txt'), 'utf8') };
+  };
+  const main = await load(t.font.id);
+  const charge = t.font.charge ? await load(t.font.charge) : null;
   const entries = themeEntries(t, {
-    font: new Uint8Array(await readFile(join(dir, font.file))),
-    fontLicense: await readFile(join(dir, 'OFL.txt'), 'utf8'),
+    font: main.bytes,
+    fontLicense: main.license,
+    ...(charge ? { chargeFont: charge.bytes, chargeFontLicense: charge.license } : {}),
     ...extra,
   });
   return makeZip(entries);

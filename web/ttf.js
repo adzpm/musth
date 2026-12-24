@@ -166,3 +166,52 @@ export function checksumsValid(bytes) {
   }
   return checksum(bytes) === 0xb1b0afba;
 }
+
+// An uploaded font: { kind: 'TrueType' | 'OpenType (CFF)', family, glyphs,
+// unitsPerEm } after checking what the console's renderer needs (LVGL
+// tiny_ttf on stb_truetype: one sfnt with cmap, head, hhea, hmtx, maxp and
+// glyf/loca or CFF outlines), or an Error with the reason.
+export const MAX_FONT_BYTES = 2 * 1024 * 1024;
+export const MAX_FONT_GLYPHS = 12000;
+const NEEDED = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name'];
+export function fontInfo(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length > MAX_FONT_BYTES) throw new Error(`it is ${(b.length / 1048576).toFixed(1)} MB; fonts are limited to ${MAX_FONT_BYTES / 1048576} MB`);
+  if (b.length < 12) throw new Error('it is not a font file');
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const sig = String.fromCharCode(b[0], b[1], b[2], b[3]);
+  if (sig === 'wOFF' || sig === 'wOF2') throw new Error('it is a web font (WOFF); use the TTF or OTF file');
+  if (sig === 'ttcf') throw new Error('it is a font collection (TTC); use a single TTF or OTF');
+  const flavor = v.getUint32(0);
+  if (flavor !== 0x00010000 && sig !== 'true' && sig !== 'OTTO') throw new Error('it is not a TrueType or OpenType font');
+  const n = v.getUint16(4);
+  if (n < 4 || n > 64 || 12 + n * 16 > b.length) throw new Error('its table directory is broken');
+  const t = {};
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    const offset = v.getUint32(o + 8);
+    const length = v.getUint32(o + 12);
+    if (offset + length > b.length) throw new Error(`its ${tag.trim()} table runs past the end of the file`);
+    t[tag] = { offset, length };
+  }
+  for (const tag of NEEDED) if (!t[tag]) throw new Error(`it has no ${tag} table`);
+  const cff = sig === 'OTTO';
+  if (cff ? !t['CFF '] : !(t.glyf && t.loca)) throw new Error(cff ? 'it has no CFF outlines' : 'it has no glyf/loca outlines');
+  if (t.head.length < 54 || v.getUint32(t.head.offset + 12) !== 0x5f0f3cf5) throw new Error('its head table is broken');
+  const unitsPerEm = v.getUint16(t.head.offset + 18);
+  if (unitsPerEm < 16 || unitsPerEm > 16384) throw new Error('its em size is out of range');
+  if (t.maxp.length < 6) throw new Error('its maxp table is broken');
+  const glyphs = v.getUint16(t.maxp.offset + 4);
+  if (glyphs < 2) throw new Error('it has no glyphs');
+  if (glyphs > MAX_FONT_GLYPHS) throw new Error(`it has ${glyphs} glyphs; fonts are limited to ${MAX_FONT_GLYPHS}`);
+  let family = '';
+  try {
+    const names = readNames(b);
+    const pick = (id) => (names.find((r) => r.nameID === id && r.platformID === 3) || names.find((r) => r.nameID === id) || {}).text;
+    family = (pick(16) || pick(1) || '').replace(/[\u0000-\u001f\u007f]+/g, '').trim().slice(0, 48);
+  } catch {
+    throw new Error('its name table is broken');
+  }
+  return { kind: cff ? 'OpenType (CFF)' : 'TrueType', family: family || 'Your font', glyphs, unitsPerEm };
+}

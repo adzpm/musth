@@ -5,7 +5,7 @@
 import { ICONS } from './icons.js';
 import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen } from './scheme.js';
 import { paintMotion } from './motion.js';
-import { sceneOps, templateLayers, MENU_ITEMS, decorOps } from './scene.js';
+import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 
@@ -902,7 +902,15 @@ export const OVERLAYS = [
   ['charging', 'Charging'],
   ['terminal', 'Terminal'],
   ['video', 'Video player'],
+  ['bootlogo', 'Boot logo'],
+  ['reboot', 'Reboot'],
+  ['shutdown', 'Shutdown'],
+  ['bootcharge', 'Charge at boot'],
 ];
+
+// The pictures shown outside the frontend, by overlay: the boot logo, the
+// reboot and shutdown splashes, and the bootloader's charge picture.
+export const SPLASH_OVERLAYS = { bootlogo: 'bootlogo', reboot: 'reboot', shutdown: 'shutdown', bootcharge: 'charge' };
 
 function dim(ctx, a) {
   if (a <= 0) return;
@@ -1236,8 +1244,11 @@ function drawFullScreen(ctx, t, L, env, kind) {
     label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, box.height, col(t, 'load.text'), 'center', SCREEN.w - 25);
   } else {
     fillBox(ctx, 0, by, SCREEN.w, bh, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
-    label(ctx, env, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - box.height, box.height, col(t, 'charge.text'), 'center');
-    label(ctx, env, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, box.height, col(t, 'charge.text'), 'center');
+    // A charging screen font of its own (font/muxcharge.ttf) when one is set.
+    const ce = env.chargeFamily ? { ...env, family: env.chargeFamily, metrics: env.chargeMetrics } : env;
+    const cbox = lineBox(ce.metrics, size);
+    label(ctx, ce, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - cbox.height, cbox.height, col(t, 'charge.text'), 'center');
+    label(ctx, ce, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, cbox.height, col(t, 'charge.text'), 'center');
   }
   hit(kind === 'loading' ? 'ovLoading' : 'ovCharging', 0, 0, SCREEN.w, SCREEN.h);
 }
@@ -1269,6 +1280,68 @@ function drawOverlay(ctx, t, L, env, kind) {
   else if (kind === 'loading' || kind === 'charging') drawFullScreen(ctx, t, L, env, kind);
   else if (kind === 'terminal') drawTerminal(ctx, t, L);
   else if (kind === 'video') drawVideo(ctx, t, L, env);
+  else if (SPLASH_OVERLAYS[kind]) {
+    // Shown instead of the frontend: only the picture's own parts are listed.
+    if (regions) regions.length = 0;
+    drawSplash(ctx, t, env, SPLASH_OVERLAYS[kind]);
+  }
+}
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown
+
+const CONSOLE_OWN = {
+  bootlogo: 'The console\'s own boot logo',
+  reboot: 'The console\'s own restart picture',
+  shutdown: 'The console\'s own shutdown picture',
+};
+
+// One of the pictures shown outside the frontend, as the console shows it:
+// drawn from the scene, your own picture over the background colours, or
+// (with nothing written) the console's own, only named here. With no
+// charge picture of its own the console copies the boot logo
+// (theme.sh UPDATE_BOOTLOGO).
+export function drawSplash(ctx, t, env, role, { hits = true } = {}) {
+  const b = t.boot[role];
+  if (b.kind === 'console' && role === 'charge') {
+    drawSplash(ctx, t, env, 'bootlogo', { hits: false });
+    if (hits) hit('bootConsole', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  if (b.kind === 'console') {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    label(ctx, env, CONSOLE_OWN[role], 18, SCREEN.w / 2, SCREEN.h / 2 - 12, 24, '#8a8a8a', 'center', SCREEN.w - 40);
+    if (hits) hit('bootConsole', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  const ops = splashOps(b.layers, (slot) => col(t, slot), t.name, { backdrop: true });
+  if (b.kind === 'image') {
+    const bg = ops[0];
+    fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, bg.fill, 255, bg.fillEnd);
+    const img = env.bootImages && env.bootImages[role];
+    if (img) ctx.drawImage(img, 0, 0, SCREEN.w, SCREEN.h);
+    if (hits) {
+      hit('bootBackdrop', 0, 0, SCREEN.w, SCREEN.h);
+      hit('bootPicture', 0, 0, SCREEN.w, SCREEN.h);
+    }
+    return;
+  }
+  drawSplashOps(ctx, env, ops, hits);
+}
+
+// The drawn picture alone, as exported (the page bakes it to a PNG).
+export function drawSplashOps(ctx, env, ops, hits = false) {
+  for (const o of ops) {
+    if (o.op === 'rect') fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+    else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+    }
+    if (hits) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6));
+  }
 }
 
 // ---------------------------------------------------------------- picture menu
