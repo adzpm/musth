@@ -202,7 +202,7 @@ export class FakeAdbd {
       }
       this.connected = true;
       this.hostMax = p.arg1;
-      this._packet(A.CNXN, 0x01000000, this.maxdata, enc.encode(`device::ro.product.name=fake;features=cmd${this.shellV2 ? ',shell_v2' : ''}\0`));
+      this._packet(A.CNXN, 0x01000000, this.maxdata, enc.encode(this.shellV2 ? 'device::ro.product.name=fake;features=cmd,shell_v2\0' : 'device::ro.product.name=fake;\0'));
       return;
     }
     if (!this.connected) {
@@ -303,7 +303,9 @@ export class FakeAdbd {
       res = { out: String(e), code: 255 };
     }
     if (this.stalled || this.unplugged) return;
-    const out = enc.encode(res.out || '');
+    // Without the shell protocol the command runs under a PTY: \r\n line
+    // ends, as on muOS 2606.0 (whose adbd offers no features at all).
+    const out = enc.encode(v2 ? res.out || '' : (res.out || '').replace(/\n/g, '\r\n'));
     if (v2) {
       const frame = (id, data) => {
         const f = new Uint8Array(5 + data.length);

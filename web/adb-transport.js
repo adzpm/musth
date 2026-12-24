@@ -25,7 +25,6 @@ import { planSend, afterInstall, offerPutBack, planRestore, planRemove } from '.
 import { checkArchive } from './zipcheck.js';
 
 export const USB_FILTERS = [{ classCode: ADB_CLASS, subclassCode: ADB_SUBCLASS, protocolCode: ADB_PROTOCOL }];
-const RC = '__MUSTH_RC=';
 const STORE = 'musth.console.v1:';
 
 // A failure with the state the status line shows for it.
@@ -132,8 +131,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
   const serialOf = (d) => d.serialNumber || `usb-${d.vendorId.toString(16)}-${d.productId.toString(16)}`;
 
-  // Run a rules script. The exit code comes from the shell protocol; an
-  // old adbd without it gets it on the last line instead.
+  // Run a rules script. The exit code comes from the shell protocol when
+  // the console offers it; otherwise (muOS 2606.0's adbd offers no
+  // features at all) from a marker line, as the local server does.
   async function run(c, name, values, timeout = 60000) {
     const cmd = R.script(name, values);
     let body;
@@ -144,6 +144,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       body = r.output;
       rc = r.code;
     } else {
+      const RC = R.json.exitMarker;
       const text = (await c.shell(`(${cmd}); echo "${RC}$?"`, { timeout })).replace(/\r/g, '');
       const at = text.lastIndexOf(RC);
       if (at < 0) throw new Error('the console did not finish the command (was the cable pulled?)');
