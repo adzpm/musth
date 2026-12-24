@@ -840,3 +840,19 @@ test('a page shown inside another page offers no console at all', async () => {
   assert.match(t.unavailableText, /inside another page/);
   assert.equal(pickTransport(doc, fakeUsb([]), ownWin).kind, 'usb');
 });
+
+test('a packet header and its payload are never split by another write', async () => {
+  // The read loop answers the shell's output with OKAYs while a push sends
+  // its own packets: every packet must reach the device in one piece.
+  for (let round = 0; round < 5; round++) {
+    const fake = new FakeAdbd({ shell: async () => ({ out: 'y'.repeat(60000) }) });
+    const c = await client(fake, { ...FAST, read: 2000, okay: 2000 });
+    const sync = await c.sync();
+    const data = new Uint8Array(120000).fill(7);
+    const [out] = await Promise.all([c.shell('flood'), sync.push('/tmp/p', data)]);
+    assert.equal(out.length, 60000);
+    assert.deepEqual(fake.violations, [], `round ${round}`);
+    assert.equal(fake.files.get('/tmp/p').length, data.length);
+    c.close();
+  }
+});
