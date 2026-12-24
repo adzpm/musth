@@ -322,6 +322,10 @@ to its internal icon set) with the theme's colours.
   works around it with a copy of the font whose em square is scaled so that
   20 px renders at the chosen list size.
 - No alternates.
+- The boot logo and the charge picture take effect when the theme is chosen
+  in Theme Picker on the console and the console is then shut down or
+  restarted from its menu, or when the archive is installed on the console;
+  Send to console and Put back leave the boot partition alone.
 - Moving backgrounds play only when the console's Customisation has Video
   Wallpaper on; otherwise the first frame shows.
 

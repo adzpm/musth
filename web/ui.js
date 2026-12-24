@@ -2333,6 +2333,10 @@ const BOOT_FILES = {
   shutdown: 'image/shutdown.png and shutdown.json, shown by the console\'s splash program when it switches off',
 };
 
+// When the boot logo and charge picture reach the console's boot partition
+// (internal mux/quit.sh, package/theme.sh): the page never writes there.
+export const BOOT_PARTITION_LINE = 'It takes effect when the theme is chosen in Theme Picker on the console and the console is then shut down or restarted from its menu, or when the archive is installed on the console; Send to console and Put back leave the boot partition alone.';
+
 // One picture: the console's own, drawn by musth or your own, and for the
 // boot logo and charge picture the line that they show before the system.
 function bootSlotRow(role, withShow = false) {
@@ -2367,9 +2371,7 @@ function bootSlotRow(role, withShow = false) {
   head.append(lab, box);
   row.append(head);
   if (role === 'bootlogo' || role === 'charge') {
-    row.append(el('div', 'ctl-warn', role === 'bootlogo'
-      ? 'Shown before the system starts: the console writes it to its boot partition (see the notes).'
-      : 'Shown by the bootloader, before the system starts: the console writes it to its boot partition.'));
+    row.append(el('div', 'ctl-warn', `${role === 'bootlogo' ? 'Shown before the system starts' : 'Shown by the bootloader, before the system starts'}. ${BOOT_PARTITION_LINE}`));
   }
   return track(row, () => {
     const b = state.theme.boot[role];
