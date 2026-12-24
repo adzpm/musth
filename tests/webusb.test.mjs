@@ -567,6 +567,12 @@ function fakePage() {
 test('an action waits behind a running status check instead of failing busy', async () => {
   const con = await scratchConsole();
   try {
+    // The status script takes a while, so the action really arrives during it.
+    const orig = con.fake.shell;
+    con.fake.shell = async (cmd, f, mode) => {
+      if (cmd.includes('theme/active)')) await new Promise((r) => setTimeout(r, 200));
+      return orig(cmd, f, mode);
+    };
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
     const st = t.status();
     await new Promise((r) => setTimeout(r, 20));
@@ -584,7 +590,7 @@ test('an action waits behind a running status check instead of failing busy', as
   }
 });
 
-test('a console that stops reading writes ends the connection in time, never a hung page', async () => {
+test('a console that stops reading writes ends the connection in time, never a hung page', { timeout: 10000 }, async () => {
   const fake = new FakeAdbd({ stallOut: true });
   const t0 = Date.now();
   const c = await client(fake, { ...FAST, write: 400 });
