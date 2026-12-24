@@ -653,8 +653,12 @@ function hline(ctx, x, y, w, colour, a) {
 }
 
 // A row of footer-style hints (glyph + text), centred in [x, x + w].
+// Inside the help window and dialogs the text uses the screen (list) font,
+// not the footer's.
 function hintRow(ctx, t, env, items, x, y, w, h) {
-  const size = t.font.footer;
+  // Hidden hints have zero glyph and text alpha, which collapses them.
+  if (t.footer.hints === 'hidden') return;
+  const size = t.font.list;
   const px = L_hint(t);
   const sp = t.geo.hintSpacing;
   const parts = items.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
@@ -702,7 +706,10 @@ function drawMessage(ctx, t, L, env) {
   const y = SCREEN.h - L.footer.h - 5 - h;
   fillBox(ctx, x, y, w, h, o.msgRadius, col(t, 'msg.fill'), col(t, 'msg.fillAlpha'));
   frame(ctx, x, y, w, h, o.msgRadius, 2, col(t, 'msg.border'), col(t, 'msg.borderAlpha'));
-  label(ctx, env, 'Settings saved', size, SCREEN.w / 2, y + 2 + o.msgPadTop, box.height, col(t, 'msg.text'), 'center', w - 58);
+  // The label (screen width - 50, left-aligned, 4 px side padding) is centred
+  // in the panel.
+  const lx = x + 2 + Math.floor((w - 4 - (SCREEN.w - 50)) / 2) + 4;
+  label(ctx, env, 'Settings saved', size, lx, y + 2 + o.msgPadTop, box.height, col(t, 'msg.text'), 'left', SCREEN.w - 58);
   hit('ovMessage', x, y, w, h);
 }
 
@@ -732,10 +739,10 @@ function drawHelp(ctx, t, L, env) {
     label(ctx, env, ln, size, ix, ty, box.height, col(t, 'help.text'), 'left');
     ty += box.height + 5;
   }
-  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.footer).height) + 16;
+  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height) + 16;
   const ey = y + h - 2 - extraH;
   hline(ctx, ix, ey, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
-  hintRow(ctx, t, env, [['ud', 'Scroll'], ['b', 'Close']], ix, ey + 1, inner, extraH - 1);
+  hintRow(ctx, t, env, [['b', 'Close']], ix, ey + 1, inner, extraH - 1);
   hit('ovHelp', x, y, w, h);
 }
 
@@ -745,7 +752,7 @@ function drawDialog(ctx, t, L, env) {
   dim(ctx, col(t, 'dlg.dim'));
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
-  const fbox = Math.max(L_hint(t), lineBox(env.metrics, t.font.footer).height);
+  const fbox = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height);
   const w = Math.round(SCREEN.w * 0.6);
   const optH = box.height + 12;
   const h = 2 + (box.height + 16) + 8 + 2 * optH + 8 + 1 + (fbox + 16);
