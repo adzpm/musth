@@ -19,30 +19,91 @@ Sending to a console needs `adb` (Android platform-tools) and a muOS console
 with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
 `PATH`, then the usual Android SDK locations.
 
-## What it does
+## The page
 
-- **Controls**: colours (background, text, muted, accent, focused item and
-  text, item fill, header and footer bars, icons), wallpaper (flat, gradient,
-  or your own image, cropped to 640×480 and optionally darkened), typeface and
-  sizes, list look (items per screen, padding, radius, focus fill, focus mark
-  left/under/frame, item fill, side margin, icons on/off, list width next to
-  box art), main menu layout (list, 4×2 grid, a centred row of 3 or 5, or a
-  rail of icons down the left with the focused name large beside it),
-  header and footer (heights, bars, clock position, battery, button hints),
-  icon line width and tinting, moving background, long names (scroll or
-  wrap) and counter auto-hide.
-- **Click to edit**: hovering the preview outlines the part under the mouse;
-  a click opens a small editor next to it with only that part's controls
-  (kept in sync with the left panel). Esc or a click elsewhere closes it.
-- **Your own icons**: click any icon in the preview and choose an SVG or
-  PNG; `Built-in` goes back. SVGs are cut down to what the console draws
-  (no text, filters, masks, patterns, style blocks or external links) and
-  are only ever shown as images. With tinting on, the console recolours an
-  icon to a single colour, and so does the preview.
-- **Icons tab**: every icon a theme can supply, grouped by screen, with a
-  filter: the ones musth draws, and every other name 2606.0 looks up, which
-  the console otherwise takes from its own set. Click one to replace it with
-  an SVG or PNG; it is the same state as replacing from the preview.
+One window in three columns:
+
+- **Left**: `Start from` shows the four variants as small live previews
+  (click one to start from it; undo goes back), `Screens` the main menu,
+  content list, settings and passcode screens as live thumbnails plus the
+  icon library, `Over the screen` every window muOS draws over a screen
+  (click again to hide), and `Parts on this screen` a list of the parts the
+  current screen draws, so a part can be found without hunting for it.
+  Each section folds and remembers whether it is open; the column scrolls on
+  its own.
+- **Middle**: the preview, drawn at the console's 640×480 and then scaled.
+  Hovering outlines the part under the pointer and names it; a click selects
+  it.
+- **Right**: the inspector. With a part selected it shows that part's
+  Colour, Shape and Text sections (each folds and remembers its state),
+  `Reset` to put the part back as the variant or file you started from had
+  it, and short notes behind small `i` marks where the format limits what a
+  theme can do. With nothing selected it shows the theme: your named colours,
+  wallpaper and moving background, font, lists, main menu, header and footer,
+  icons, preview-only switches and the generated scheme files.
+
+The top bar has the theme name, undo and redo (also ⌘Z / ⇧⌘Z), `Find a
+setting` (or `/`), Open and Save (theme JSON), `Export .muxthm`, the console
+line with `Send to console` and a menu with the other console actions, and a
+page menu with the keys and a link to the classic page at `/classic/` (the
+previous layout, kept for now).
+
+Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
+controls, `web/defs.js` says which control edits which part, `web/zoom.js`
+and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
+resets a part. The classic page lives in `web/classic/` and only shares the
+model, renderer and definitions; removing it is deleting that folder and the
+link in the page menu.
+
+The page remembers the theme, the screen, the overlay, the zoom and which
+sections are open between reloads (browser storage; a theme too big for it,
+such as one with a long video, keeps only the page state and says so).
+
+### Zoom
+
+`−`, `+`, the percentage, `Fit` and `100%` above the preview; ⌘ or Ctrl with
+the mouse wheel and trackpad pinch over the preview; keys `+`, `−` and `0`
+(100%). Above 100% the steps are whole numbers (200%, 300%, 400% … 800%) and
+the bitmap is scaled nearest-neighbour (`image-rendering: pixelated`), so
+every console pixel is a hard square; `Fit` may land between steps and is
+still unsmoothed above 100%. Below 100% (down to 25%) the browser's smooth
+downscaling is used, which keeps thin lines readable. Wallpaper pictures and
+videos are drawn into the same 640×480 bitmap, so they scale the same way.
+A zoomed preview larger than its area scrolls; space + drag or the middle
+button pans; zooming keeps the point under the pointer in place. Outlines and
+the part name are drawn on a separate layer in screen pixels, so they stay
+thin at any zoom.
+
+### What undo covers
+
+Every change to the theme: settings, part colours and links, the named
+colours (add, rename, change, remove), icon replacements, wallpaper pictures
+and videos, the name, starting from a variant and opening a file. Moves of
+one slider in quick succession are one step. Not covered: the screen,
+overlay, zoom and preview-only switches (page state, not the theme) and
+console actions (a theme sent to the console stays sent; `Put back` undoes
+that on the console). Undo history starts afresh on reload.
+
+## What the builder sets
+
+- **Controls**: named colours, wallpaper (flat, gradient, or your own image,
+  cropped to 640×480 and optionally darkened), typeface and sizes, list look
+  (items per screen, padding, radius, focus fill, focus mark left/under/frame,
+  item fill, side margin, icons on/off, list width next to box art), main menu
+  layout (list, 4×2 grid, a centred row of 3 or 5, or a rail of icons down
+  the left with the focused name large beside it), header and footer
+  (heights, bars, clock position, battery, button hints), icon line width and
+  tinting, moving background, long names (scroll or wrap) and counter
+  auto-hide; per part, its colours, geometry and text placement.
+- **Your own icons**: select an icon in the preview and choose `Replace…`,
+  or click any icon in the icon library; `Built-in` goes back. SVGs are cut
+  down to what the console draws (no text, filters, masks, patterns, style
+  blocks or external links) and are only ever shown as images. With tinting
+  on, the console recolours an icon to a single colour, and so does the
+  preview.
+- **Icon library** (key `5`): every icon a theme can supply, grouped by
+  screen, with a filter: the ones musth draws, and every other name 2606.0
+  looks up, which the console otherwise takes from its own set.
   `web/glyphs.js` is generated by `tools/glyph_names.py` from the 2606.0
   frontend source plus the file names of the system icon set in the public
   MustardOS/internal repository (names only; no icon files are copied).
@@ -51,20 +112,24 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   page encodes the video itself (the browser's VideoEncoder; recent Chrome)
   and the preview plays it. It costs about 150 KB for a 10 s built-in loop
   plus a 300–350 KB first-frame picture.
-- **Preview**: 640×480 canvas, keys `1`–`4` switch screens (main menu, content
-  list, settings, passcode) and `5` opens the Icons tab, arrow keys move
-  the focus; long names scroll as the console's default does. The preview uses the same layout numbers the exporter writes.
-- **Export**: `Export .muxthm` downloads the archive. On the console, put it in
-  an `ARCHIVE` folder on the SD card and install it with Archive Manager; it
-  then shows up in Theme Picker.
+- **Preview keys**: `1`–`4` switch screens, `5` opens the icon library,
+  arrow keys move the focus, Esc lets go of the part; long names scroll as
+  the console's default does. The preview uses the same layout numbers the
+  exporter writes.
+- **Export**: `Export .muxthm` downloads the archive, with the Theme Picker
+  picture and the moving background. On the console, put it in an `ARCHIVE`
+  folder on the SD card and install it with Archive Manager; it then shows up
+  in Theme Picker.
 - **Send to console**: builds the archive, installs it as `musth-<name>` in the
   console's theme folder, makes it active the way Theme Picker does, and
-  captures the console screen next to the preview. `Put back` returns the
-  console to the theme it had before the first send; `Remove sent themes`
-  deletes only the `musth-` folders sent from this machine.
+  shows a capture of the console screen in the corner of the preview. The
+  console menu has `Capture console screen`, `Put back` (the theme that was
+  active right before the builder's own apply), `Remove sent themes` (only the
+  `musth-` folders sent from this machine, never the active one) and `Check
+  again`.
 - **Variants**: four starting points in `variants/`, one per main menu
   layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
-  name beside it), loaded from the Variant list. `Save JSON` / `Open JSON` keep your own.
+  name beside it).
 
 ## What goes into the archive
 
@@ -108,9 +173,9 @@ to its internal icon set) with the theme's colours.
 
 ## Colours
 
-The Colours tab is a list you manage: add a colour, name it, change it,
+The colour list (the inspector's Theme view, `Colours`) is a list you manage: add a colour, name it, change it,
 remove it. These named colours work as variables. Every part colour, in the
-quick editors and the side panel, either uses one of them (pick it by name;
+inspector, either uses one of them (pick it by name;
 changing that colour then changes every part that uses it) or is the part's
 own colour, set with the picker or a hex value. Renaming keeps the links.
 Removing a colour that parts use says how many first; they keep the colour
@@ -148,7 +213,7 @@ builder keeps at zero, so they are not offered.
 
 ## Per-part sizes and spacing
 
-Each part's quick editor also has the geometry 2606.0 lets a theme set and
+Each part's inspector also has the geometry 2606.0 lets a theme set and
 actually applies; "auto" values are worked out by the builder and can be
 handed back with Auto. Shared keys say so in both editors.
 
@@ -176,10 +241,8 @@ the preview does the same.
 
 ## Text placement
 
-Every quick editor ends with a Text section: where that part's text sits,
-with the keys 2606.0 has for it, and a line saying what it does not allow.
-The same rows are under Text placement in the side panel (overlay text is in
-each overlay's block).
+Every part's inspector has a Text section: where that part's text sits,
+with the keys 2606.0 has for it, and a note saying what it does not allow.
 
 | Part | Alignment | Padding / offset | Not possible in 2606.0 |
 | --- | --- | --- | --- |
@@ -205,9 +268,8 @@ alignment, which only the content list screens get.
 
 ## Overlays
 
-"Over it" next to the screen tabs draws a window over the preview the way
-2606.0 does; click it to edit it. The same controls are under Overlays in
-the side panel.
+`Over the screen` in the left column draws a window over the preview the
+way 2606.0 does; click the window in the preview to inspect it.
 
 | Overlay | Own colours | Geometry | Fixed in 2606.0 |
 | --- | --- | --- | --- |
@@ -224,7 +286,7 @@ the side panel.
 
 ## Passcode screen
 
-The Passcode tab draws the screen muOS shows before a protected action
+The Passcode screen (key `4`) draws the screen muOS shows before a protected action
 (module muxpass): six digit rollers between the header and footer. Click a
 column to edit it.
 
@@ -243,12 +305,12 @@ that are:
 
 | Screen | Where |
 | --- | --- |
-| Main menu (list, grid, row, rail) | Main menu tab |
-| Content explorer, collections, history | Content list tab (same keys, counter and box art) |
-| Settings and every other list, including option lists with values on the right | Settings tab: values use the list text colours and the text padding right and top |
-| Passcode | Passcode tab |
-| Messages, help, confirm, volume and brightness, progress, keyboard, loading, charging | Over it |
-| Terminal, video player and games' corner labels | Over it |
+| Main menu (list, grid, row, rail) | Main menu screen |
+| Content explorer, collections, history | Content list screen (same keys, counter and box art) |
+| Settings and every other list, including option lists with values on the right | Settings screen: values use the list text colours and the text padding right and top |
+| Passcode | Passcode screen |
+| Messages, help, confirm, volume and brightness, progress, keyboard, loading, charging | Over the screen |
+| Terminal, video player and games' corner labels | Over the screen |
 | In-game and video player menus | made of list, dialog, keyboard and bar parts already drawn |
 
 Not set by musth, so nothing in the builder changes them: a grid view for

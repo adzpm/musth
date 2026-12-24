@@ -770,3 +770,119 @@ test('passcode and terminal geometry reach their keys', () => {
   const a = ini({});
   assert.deepEqual([a.roll.ROLL_RADIUS, a.roll.ROLL_SELECT_RADIUS, a.roll.ROLL_BORDER_RADIUS, a.terminal.FONT_SIZE], ['8', '8', '8', '15']);
 });
+
+// ---------------------------------------------------------------- page maths
+
+test('zoom: steps are whole numbers above 100% and stay in range', async () => {
+  const Z = await import('../web/zoom.js');
+  assert.deepEqual([Z.step(1, 1), Z.step(2, 1), Z.step(3, 1), Z.step(1.76, 1), Z.step(1.76, -1)], [2, 3, 4, 2, 1]);
+  assert.equal(Z.step(8, 1), 8);
+  assert.equal(Z.step(0.25, -1), 0.25);
+  assert.equal(Z.fit(1280, 960), 2);
+  assert.ok(Z.fit(700, 500) < 1.1 && Z.fit(700, 500) > 1);
+});
+
+test('zoom: the bitmap pixel under the pointer stays put', async () => {
+  const Z = await import('../web/zoom.js');
+  // A centred 640x480 bitmap in a 1000x800 view, then zoomed about a point.
+  const view = { w: 1000, h: 800 };
+  const layout = (z, scroll) => {
+    const w = 640 * z + 48;
+    const h = 480 * z + 48;
+    const left = Math.max(0, (view.w - w) / 2) + 24 - scroll.l;
+    const top = Math.max(0, (view.h - h) / 2) + 24 - scroll.t;
+    return { left, top };
+  };
+  for (const [z0, z1] of [[1, 2], [2, 3], [3, 4], [4, 2], [0.5, 1]]) {
+    const scroll = { l: 100 * (z0 > 1 ? 1 : 0), t: 50 * (z0 > 1 ? 1 : 0) };
+    const before = layout(z0, scroll);
+    const px = { x: 400, y: 300 };
+    const pOld = Z.toBitmap(px.x, px.y, before, z0);
+    const after = layout(z1, scroll);
+    const s = Z.anchoredScroll({ scrollLeft: scroll.l, scrollTop: scroll.t, before, after, z0, z1, clientX: px.x, clientY: px.y });
+    const settled = layout(z1, { l: s.scrollLeft, t: s.scrollTop });
+    const pNew = Z.toBitmap(px.x, px.y, settled, z1);
+    assert.ok(Math.abs(pNew.x - pOld.x) < 1e-9 && Math.abs(pNew.y - pOld.y) < 1e-9, `${z0} -> ${z1}`);
+  }
+});
+
+test('zoom: a click selects the part under the pointer at 50, 100, 200 and 400%', async () => {
+  const Z = await import('../web/zoom.js');
+  const regions = [
+    { id: 'background', x: 0, y: 0, w: 640, h: 480 },
+    { id: 'header', x: 0, y: 0, w: 640, h: 44 },
+    { id: 'item', x: 0, y: 100, w: 640, h: 50 },
+    { id: 'icon', x: 20, y: 110, w: 30, h: 30 },
+  ];
+  for (const z of [0.5, 1, 2, 4]) {
+    const origin = { left: 37, top: 91 };
+    const at = (x, y) => {
+      const s = Z.toScreen(x, y, origin, z);
+      const b = Z.toBitmap(s.x, s.y, origin, z);
+      return Z.hit(regions, b.x, b.y)?.id;
+    };
+    assert.equal(at(35, 125), 'icon', `icon at ${z}`);
+    assert.equal(at(300, 125), 'item', `item at ${z}`);
+    assert.equal(at(300, 20), 'header', `header at ${z}`);
+    assert.equal(at(300, 300), 'background', `background at ${z}`);
+    assert.equal(at(51, 125), 'item', `just right of the icon at ${z}`);
+  }
+});
+
+test('undo covers every kind of change to the theme', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const S = await import('../web/scheme.js');
+  let clock = 0;
+  const h = createHistory(S.normalize({}), { now: () => (clock += 1000) });
+  const steps = [
+    ['a setting', (t) => S.normalize({ ...t, list: { ...t.list, radius: 20 } })],
+    ['a part colour', (t) => S.ownSlot(t, 'item.text', '#123456')],
+    ['a link to a named colour', (t) => S.linkSlot(t, 'msg.border', 'accent')],
+    ['adding a named colour', (t) => S.addColor(t, 'Sky', '#3399ff')],
+    ['renaming it', (t) => S.renameColor(t, t.colors[t.colors.length - 1].id, 'Deep sky')],
+    ['changing it', (t) => S.setColor(t, t.colors[t.colors.length - 1].id, '#000033')],
+    ['removing it', (t) => S.removeColor(t, t.colors[t.colors.length - 1].id)],
+    ['an icon', (t) => S.normalize({ ...t, icons: { ...t.icons, custom: { 'muxlaunch/explore': 'data:image/png;base64,iVBORw0KGgo=' } } })],
+    ['the wallpaper picture', (t) => S.normalize({ ...t, wallpaper: { ...t.wallpaper, mode: 'image', image: 'data:image/png;base64,iVBORw0KGgo=' } })],
+    ['geometry', (t) => S.normalize({ ...t, geo: { ...t.geo, msgRadius: 7 } })],
+    ['the name', (t) => S.normalize({ ...t, name: 'Changed' })],
+  ];
+  const seen = [h.present];
+  for (const [, f] of steps) seen.push(h.commit(f(h.present)));
+  for (let i = steps.length; i > 0; i--) {
+    assert.deepEqual(h.undo(), seen[i - 1], `undo ${steps[i - 1][0]}`);
+  }
+  assert.equal(h.canUndo, false);
+  for (let i = 1; i <= steps.length; i++) assert.deepEqual(h.redo(), seen[i], `redo ${steps[i - 1][0]}`);
+  // A slider dragged in one go is one step.
+  const g = createHistory(1, { now: () => 0 });
+  g.commit(2, 'list.radius');
+  g.commit(3, 'list.radius');
+  g.commit(4, 'list.radius');
+  assert.equal(g.undo(), 1);
+  // A new edit after undo drops the redo steps.
+  g.redo();
+  g.undo();
+  g.commit(9, 'other');
+  assert.equal(g.canRedo, false);
+});
+
+test('reset a part puts back its colours, opacities, settings and icon', async () => {
+  const S = await import('../web/scheme.js');
+  const { partReset } = await import('../web/reset.js');
+  const { EDITORS } = await import('../web/defs.js');
+  const base = S.normalize(JSON.parse(await readFile(join(root, 'variants', '2-mustard.json'), 'utf8')));
+  let t = S.ownSlot(base, 'dlg.title', '#ffffff');
+  t = S.normalize({ ...t, overrides: { ...t.overrides, 'dlg.fillAlpha': 40 }, geo: { ...t.geo, dlgRadius: 60 } });
+  const slots = Object.keys(S.SLOTS).filter((sid) => S.SLOTS[sid].part === 'ovDialog');
+  const back = S.normalize(partReset(t, base, { slots, paths: EDITORS.ovDialog[1] }));
+  assert.equal(S.col(back, 'dlg.title'), S.col(base, 'dlg.title'));
+  assert.equal(back.links['dlg.title'], base.links['dlg.title']);
+  assert.equal(S.col(back, 'dlg.fillAlpha'), S.col(base, 'dlg.fillAlpha'));
+  assert.equal(back.geo.dlgRadius, base.geo.dlgRadius);
+  // An icon goes back too, and other parts are left alone.
+  const withIcon = S.normalize({ ...S.ownSlot(base, 'item.text', '#010203'), icons: { ...base.icons, custom: { 'muxlaunch/explore': 'data:image/png;base64,iVBORw0KGgo=' } } });
+  const iconBack = S.normalize(partReset(withIcon, base, { slots: ['menuIcon.normal'], iconKey: 'muxlaunch/explore' }));
+  assert.equal(iconBack.icons.custom['muxlaunch/explore'], undefined);
+  assert.equal(S.col(iconBack, 'item.text'), '#010203');
+});
