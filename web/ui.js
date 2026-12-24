@@ -1332,9 +1332,12 @@ async function reencodePng(url) {
 export async function buildArchive() {
   let t = state.theme;
   const pngIcons = Object.entries(t.icons.custom).filter(([, url]) => url.startsWith('data:image/png'));
-  if (pngIcons.length) {
+  const ownPictures = t.launcher.layout === 'pictures' ? Object.entries(t.menu.own) : [];
+  if (pngIcons.length || ownPictures.length) {
     t = copy(t);
     for (const [key, url] of pngIcons) t.icons.custom[key] = await reencodePng(url);
+    // Own menu pictures, too: what reaches the console is a PNG the browser wrote.
+    for (const [item, url] of ownPictures) t.menu.own[item] = await reencodePng(url);
   }
   const font = await loadFont(t.font.id);
   const shot = document.createElement('canvas');
