@@ -20,6 +20,7 @@ import { partReset } from './reset.js';
 import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
+import { memoRetry, checkPictures } from './media.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
@@ -229,9 +230,9 @@ export function setUi(key, value) {
 
 const fontCache = new Map();
 export function loadFont(id) {
-  if (fontCache.has(id)) return fontCache.get(id);
   const f = fontById(id);
-  const p = (async () => {
+  // A failed load is tried again next time, not remembered until reload.
+  return memoRetry(fontCache, id, async () => {
     const bytes = new Uint8Array(await (await fetch(`fonts/${f.id}/${f.file}`)).arrayBuffer());
     const license = await (await fetch(`fonts/${f.id}/OFL.txt`)).text();
     const family = 'musth-' + f.id;
@@ -239,27 +240,34 @@ export function loadFont(id) {
     await face.load();
     document.fonts.add(face);
     return { family, bytes, license, metrics: fontMetrics(bytes) };
-  })();
-  fontCache.set(id, p);
-  return p;
+  });
 }
 
 const imageCache = new Map();
 function image(url) {
-  if (!imageCache.has(url)) {
-    imageCache.set(url, (async () => {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      return img;
-    })());
+  return memoRetry(imageCache, url, async () => {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  });
+}
+// A picture for drawing, or null when it cannot be decoded: one bad
+// picture leaves its place empty instead of stopping the preview.
+async function safeImage(url) {
+  try {
+    return await image(url);
+  } catch {
+    return null;
   }
-  return imageCache.get(url);
 }
 
 export async function customIconMap(t = state.theme) {
   const out = new Map();
-  for (const [key, url] of Object.entries(t.icons.custom)) out.set(key, { img: await image(url), kind: iconKind(url) });
+  for (const [key, url] of Object.entries(t.icons.custom)) {
+    const img = await safeImage(url);
+    if (img) out.set(key, { img, kind: iconKind(url) });
+  }
   return out;
 }
 
@@ -267,8 +275,23 @@ export async function customIconMap(t = state.theme) {
 async function menuImageMap(t) {
   if (t.launcher.layout !== 'pictures') return null;
   const own = {};
-  for (const [k, url] of Object.entries(t.menu.own)) own[k] = await image(url);
-  return { own, backdrop: t.menu.backdrop ? await image(t.menu.backdrop) : null };
+  for (const [k, url] of Object.entries(t.menu.own)) {
+    const img = await safeImage(url);
+    if (img) own[k] = img;
+  }
+  return { own, backdrop: t.menu.backdrop ? await safeImage(t.menu.backdrop) : null };
+}
+
+// Pictures from an opened file (or the kept draft) are decoded first; the
+// ones the browser cannot decode are dropped, with a note.
+async function withoutBadPictures(t) {
+  const { theme, dropped } = await checkPictures(t, (url) => image(url));
+  if (dropped.length) toast(`Left out ${dropped.length === 1 ? 'a picture' : `${dropped.length} pictures`} the browser cannot read: ${dropped.join(', ')}.`, true);
+  return dropped.length ? normalize(theme) : t;
+}
+export async function checkRestoredPictures() {
+  const t = await withoutBadPictures(state.theme);
+  if (t !== state.theme) commit(t);
 }
 
 // One menu picture alone (no header or footer), at `scale`. `backdrop`
@@ -295,7 +318,8 @@ export async function drawPicture(canvas, focus, { t = state.theme, scale = 1, b
 // The wallpaper at 640x480 with its darkening, as exported.
 async function wallpaperCanvas(t) {
   if (t.wallpaper.mode !== 'image' || !t.wallpaper.image) return null;
-  const img = await image(t.wallpaper.image);
+  const img = await safeImage(t.wallpaper.image);
+  if (!img) return null;
   const c = document.createElement('canvas');
   c.width = SCREEN.w;
   c.height = SCREEN.h;
@@ -1282,12 +1306,15 @@ export async function openJson() {
   if (!(await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: 'Opening a file' }))) return;
   const [file] = await pickFiles('application/json,.json');
   if (!file) return;
+  let t;
   try {
-    loadTheme(JSON.parse(await file.text()), file.name);
-    toast(`Opened ${file.name}.`);
+    t = normalize(JSON.parse(await file.text()));
   } catch {
     toast(`${file.name} is not a musth theme file.`, true);
+    return;
   }
+  loadTheme(await withoutBadPictures(t), file.name);
+  toast(`Opened ${file.name}.`);
 }
 
 async function canvasPng(canvas) {
@@ -1322,6 +1349,7 @@ async function motionAssets(t) {
 // a PNG the browser wrote, not the bytes of a file someone shared.
 async function reencodePng(url) {
   const img = await image(url);
+  if (!img) throw new Error('picture cannot be decoded');
   const c = document.createElement('canvas');
   c.width = img.naturalWidth || img.width;
   c.height = img.naturalHeight || img.height;
@@ -1335,21 +1363,39 @@ export async function buildArchive() {
   const ownPictures = t.launcher.layout === 'pictures' ? Object.entries(t.menu.own) : [];
   if (pngIcons.length || ownPictures.length) {
     t = copy(t);
-    for (const [key, url] of pngIcons) t.icons.custom[key] = await reencodePng(url);
+    // A picture that cannot be decoded is left out (the built-in icon, the
+    // drawn menu picture), never passed on as it is.
+    for (const [key, url] of pngIcons) {
+      try {
+        t.icons.custom[key] = await reencodePng(url);
+      } catch {
+        delete t.icons.custom[key];
+      }
+    }
     // Own menu pictures, too: what reaches the console is a PNG the browser wrote.
-    for (const [item, url] of ownPictures) t.menu.own[item] = await reencodePng(url);
+    for (const [item, url] of ownPictures) {
+      try {
+        t.menu.own[item] = await reencodePng(url);
+      } catch {
+        delete t.menu.own[item];
+      }
+    }
   }
   const font = await loadFont(t.font.id);
   const shot = document.createElement('canvas');
   await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
   const wp = await wallpaperCanvas(t);
-  // The eight drawn menu pictures (own ones are taken as they are).
+  // The eight menu pictures as PNG bytes the page wrote: drawn from the
+  // scene, or the own picture re-encoded above.
   let menuPictures;
   if (t.launcher.layout === 'pictures') {
     menuPictures = {};
     const pc = document.createElement('canvas');
     for (const [i, item] of MENU_ITEMS.entries()) {
-      if (t.menu.own[item]) continue;
+      if (t.menu.own[item]) {
+        menuPictures[item] = dataUrlBytes(t.menu.own[item]);
+        continue;
+      }
       await drawPicture(pc, i, { t, scale: 1, backdrop: !motionOn(t) });
       menuPictures[item] = await canvasPng(pc);
     }

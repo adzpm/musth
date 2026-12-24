@@ -1361,12 +1361,14 @@ export function themeEntries(input, assets = {}) {
     add(`${RES}/image/wall/default.png`, assets.wallpaper);
   }
 
-  // The Pictures main menu: eight 640x480 pictures, the user's own or drawn
-  // by the page from the scene (assets.menuPictures: { item: PNG bytes }).
+  // The Pictures main menu: eight 640x480 pictures, drawn by the page from
+  // the scene or the user's own re-encoded by the page (assets.menuPictures:
+  // { item: PNG bytes }). An own picture is never passed on as it was stored:
+  // without the page's bytes there is nothing to write.
   if (t.launcher.layout === 'pictures') {
     for (const item of MENU_ITEMS) {
-      const bytes = t.menu.own[item] ? dataBytes(t.menu.own[item]) : assets.menuPictures && assets.menuPictures[item];
-      if (!bytes) throw new Error(`The menu picture for "${item}" is missing: drawn pictures are made by the page (export from the builder page).`);
+      const bytes = assets.menuPictures && assets.menuPictures[item];
+      if (!bytes) throw new Error(`The menu picture for "${item}" is missing: menu pictures, drawn or your own, are made by the page (export from the builder page).`);
       add(menuPicturePath(RES, item, motion), bytes);
     }
   }

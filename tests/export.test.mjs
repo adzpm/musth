@@ -1314,7 +1314,7 @@ test('Pictures: eight 640x480 PNGs in the archive, under image/static with a mov
   assert.ok(moving.has('640x480/image/wall/muxlaunch.mp4'));
   // Without the drawn pictures (command line), the export says why instead
   // of shipping a menu with an invisible list and nothing to show.
-  await assert.rejects(exportTheme({ launcher: { layout: 'pictures' } }), /drawn pictures are made by the page/);
+  await assert.rejects(exportTheme({ launcher: { layout: 'pictures' } }), /menu pictures, drawn or your own, are made by the page/);
 });
 
 test('Pictures: a named colour change reaches all eight drawn pictures', async () => {
@@ -1337,7 +1337,7 @@ test('Pictures: a named colour change reaches all eight drawn pictures', async (
   }
 });
 
-test('Pictures: an own picture survives save and reopen, is shipped as it is, and bad ones are dropped', async () => {
+test('Pictures: an own picture survives save and reopen, is shipped as the page re-encoded it, and bad ones are dropped', async () => {
   const S = await import('../web/scheme.js');
   const t = normalize({ launcher: { layout: 'pictures' }, menu: { own: { history: SCREEN_PNG_URL, nope: SCREEN_PNG_URL, info: PNG_1PX }, backdrop: PNG_1PX } });
   assert.deepEqual(Object.keys(t.menu.own), ['history']);
@@ -1347,9 +1347,13 @@ test('Pictures: an own picture survives save and reopen, is shipped as it is, an
   // Shared, not copied, between undo steps, and counted as media (storage chip).
   assert.equal(S.copy(reopened).menu.own.history, reopened.menu.own.history);
   assert.ok(S.mediaOf(reopened).includes(SCREEN_PNG_URL));
-  // Exported as given; the drawn pictures fill the other seven.
-  const files = unzip(await exportTheme(reopened, { menuPictures: Object.fromEntries(MENU_ITEMS.filter((k) => k !== 'history').map((k) => [k, screenPng([200, 10, 10])])) }));
-  assert.ok(files.get('640x480/image/wall/muxlaunch/history.png').equals(Buffer.from(SCREEN_PNG)));
+  // The command line cannot re-encode it, so it refuses instead of passing
+  // the stored bytes on; the page passes its own re-encoded bytes.
+  const drawn = Object.fromEntries(MENU_ITEMS.filter((k) => k !== 'history').map((k) => [k, screenPng([200, 10, 10])]));
+  await assert.rejects(exportTheme(reopened, { menuPictures: drawn }), /menu picture for "history" is missing/);
+  const reencoded = screenPng([1, 2, 3]);
+  const files = unzip(await exportTheme(reopened, { menuPictures: { ...drawn, history: reencoded } }));
+  assert.ok(files.get('640x480/image/wall/muxlaunch/history.png').equals(Buffer.from(reencoded)));
   // The settings file in the archive stays small: pictures are in the archive already.
   assert.deepEqual(JSON.parse(files.get('musth.json').toString()).menu.own, {});
 });
@@ -1380,4 +1384,43 @@ test('header status: percentage before the battery icon on either side, as the c
   const q = statusPositions(right, layout(right), 30);
   assert.ok(q.textX + 30 < q.iconX);
   assert.equal(q.iconX, 640 - right.geo.statusPadRight - right.header.height);
+});
+
+test('the command line never writes an own menu picture as it was stored', async () => {
+  // A valid 33-byte PNG header followed by a shell script passes the header
+  // check; it must not reach the archive.
+  const head = Buffer.from(SCREEN_PNG).subarray(0, 33);
+  const evil = 'data:image/png;base64,' + Buffer.concat([head, Buffer.from('#!/bin/sh\necho owned\n')]).toString('base64');
+  const theme = { launcher: { layout: 'pictures' }, menu: { own: Object.fromEntries(MENU_ITEMS.map((k) => [k, evil])) } };
+  assert.equal(Object.keys(normalize(theme).menu.own).length, 8, 'the header check alone keeps it');
+  await assert.rejects(exportTheme(theme), /made by the page/);
+});
+
+test('media: a failed load is retried, pictures that cannot be decoded are dropped with a note', async () => {
+  const { memoRetry, checkPictures, pictureSlots } = await import('../web/media.js');
+  const cache = new Map();
+  let calls = 0;
+  const flaky = () => memoRetry(cache, 'k', async () => {
+    calls++;
+    if (calls === 1) throw new Error('first time fails');
+    return 'ok';
+  });
+  await assert.rejects(flaky());
+  assert.equal(await flaky(), 'ok', 'the second call loads again instead of the cached failure');
+  assert.equal(await flaky(), 'ok');
+  assert.equal(calls, 2, 'a success is cached');
+  const bad = 'data:image/png;base64,' + Buffer.concat([Buffer.from(SCREEN_PNG).subarray(0, 33), Buffer.from('junk')]).toString('base64');
+  const t = normalize({ launcher: { layout: 'pictures' }, wallpaper: { mode: 'image', image: SCREEN_PNG_URL }, menu: { own: { history: bad, info: SCREEN_PNG_URL }, backdrop: bad } });
+  assert.equal(pictureSlots(t).length, 4);
+  const decode = async (url) => {
+    if (url === bad) throw new Error('cannot decode');
+  };
+  const { theme, dropped } = await checkPictures(t, decode);
+  assert.deepEqual(dropped, ['the menu picture for history', 'the menu backdrop picture']);
+  const back = normalize(theme);
+  assert.deepEqual(Object.keys(back.menu.own), ['info']);
+  assert.equal(back.menu.backdrop, '');
+  assert.equal(back.wallpaper.image, SCREEN_PNG_URL);
+  // Nothing to drop: the same theme comes back.
+  assert.equal((await checkPictures(back, decode)).theme, back);
 });

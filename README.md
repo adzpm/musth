@@ -209,7 +209,10 @@ The rules:
   files, size and compression, a central directory that agrees with its end
   record and with the local headers (busybox unzip reads those), and it must
   have `version.txt`. PNGs from an opened file are drawn again by the browser
-  before they go to the console.
+  before they go to the console. When a file is opened (and when the kept
+  draft is restored), every picture is decoded first; one that cannot be
+  decoded is left out with a note, and one bad picture never stops the
+  preview, the thumbnails or the export.
 - **A re-send never breaks the active theme**: the new copy is unpacked into
   a hidden folder beside it, checked, and only then swapped in; the old copy
   is put back if the swap fails. The theme is made active only after that.
@@ -473,8 +476,9 @@ glyph, background, indicator and shadow alpha 0, grid counts 0).
   around them. The preview shows the same.
 - Text drawn into the pictures does not follow the console's language or
   font setting.
-- The drawn pictures are made by the page; `tools/export.mjs` cannot export
-  a Pictures theme unless every picture is your own.
+- The menu pictures, drawn or your own, are made by the page (it draws the
+  scenes and re-encodes your own), so `tools/export.mjs` refuses a Pictures
+  theme instead of passing stored bytes on.
 
 ## Passcode screen
 

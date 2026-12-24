@@ -360,7 +360,7 @@ class ArchiveCrossCheck(unittest.TestCase):
                     proc = subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), os.path.join(tmp, "t.muxthm")],
                                           capture_output=True, text=True)
                     self.assertNotEqual(proc.returncode, 0)
-                    self.assertIn("drawn pictures are made by the page", proc.stderr)
+                    self.assertRegex(proc.stderr, "(made|drawn) by the page")
                 code = ("import {schemeFiles} from './web/scheme.js'; import {readFileSync} from 'node:fs';"
                         f"console.log(JSON.stringify(schemeFiles(JSON.parse(readFileSync({json.dumps(os.path.join(vdir, name))}, 'utf8')))))")
                 files = json.loads(subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
