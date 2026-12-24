@@ -341,18 +341,32 @@ function drawHeader(ctx, t, L, env, screen) {
     label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
   }
   if (t.header.battery) {
-    // Status glyphs are drawn at the header height; the percentage sits left
-    // of the battery (right of it when the clock is on the right).
     const px = L.header.h;
-    const right = t.header.clock !== 'right';
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const x = right ? W - L.headerText.statusRight - px : L.headerText.statusLeft;
-    drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
-    hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
-    const tx = right ? x - 8 - tw : x + px + 8;
-    label(ctx, env, pct, size, tx, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
+    const p = statusPositions(t, L, tw);
+    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
+    hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
+    label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
+}
+
+// Where the battery percentage and icon go. The frontend lays the status
+// out in one row, always in this order: Bluetooth, Wi-Fi, the percentage
+// (4 px padding on its left), the battery icon (common/ui/common.c,
+// ui_con_glyphs). [status] ALIGN puts the row at the right, or at the left
+// when the clock is on the right; the order stays the same either way.
+// Bluetooth and Wi-Fi show only when the console's settings show them, so
+// the preview leaves them out. Measured on the console: with the row on the
+// left the percentage comes first, then the icon.
+export function statusPositions(t, L, tw) {
+  const px = L.header.h;
+  if (t.header.clock !== 'right') {
+    const iconX = SCREEN.w - L.headerText.statusRight - px;
+    return { iconX, textX: iconX - 8 - tw };
+  }
+  const textX = L.headerText.statusLeft + 4;
+  return { textX, iconX: textX + tw + 8 };
 }
 
 function drawFooter(ctx, t, L, env, screen, focus) {
