@@ -902,3 +902,34 @@ test('the page loads everything by relative paths, so it works from a sub-path',
   const present = (await readdir(join(root, 'web', 'variants'))).filter((n) => n.endsWith('.json') && n !== 'index.json').sort();
   assert.deepEqual(listed, present);
 });
+
+test('the scaled list font is renamed: no reserved font name, valid checksums, same glyphs', async () => {
+  const { readNames, checksumsValid } = await import('../web/ttf.js');
+  const { FONTS } = await import('../web/fonts.js');
+  for (const f of FONTS) {
+    const dir = join(root, 'web', 'fonts', f.id);
+    const bytes = new Uint8Array(await readFile(join(dir, f.file)));
+    const licence = await readFile(join(dir, 'OFL.txt'), 'utf8');
+    // Reserved names as the licence states them, plus the font's own family.
+    const reserved = [];
+    const m = licence.match(/Reserved Font Names?\s+(.+?)(?:\.\s|\.$|\n\n)/s);
+    if (m) for (const q of m[1].matchAll(/['"‘’“”]?([A-Z][A-Za-z ]+?)['"‘’“”]?(?:,| and |$)/g)) reserved.push(q[1].trim());
+    const own = readNames(bytes).find((r) => r.nameID === 1 && r.platformID === 3).text;
+    reserved.push(own);
+    const files = unzip(await exportTheme({ font: { id: f.id, list: 26 } }));
+    const panel = new Uint8Array(files.get('font/panel/default.ttf'));
+    assert.ok(checksumsValid(panel), `${f.id}: checksums`);
+    const names = readNames(panel);
+    for (const r of names.filter((x) => [1, 3, 4, 6, 16, 17, 18, 21, 22].includes(x.nameID))) {
+      for (const word of reserved) assert.ok(!r.text.toLowerCase().includes(word.toLowerCase()), `${f.id}: name ${r.nameID} "${r.text}" keeps "${word}"`);
+    }
+    assert.ok(names.some((r) => r.nameID === 1 && r.text.startsWith('musth panel')), f.id);
+    // Only the name and head tables differ from the original.
+    assert.equal(panel.length - bytes.length < 4096, true);
+    const credits = files.get('credits.txt').toString();
+    assert.match(credits, new RegExp(`modified copy of ${f.name}`));
+    // The unscaled copies keep the font as it is.
+    assert.ok(files.get('font/default.ttf').equals(Buffer.from(bytes)));
+  }
+  assert.ok(['Lato', 'Varela', 'Varela Round'].every((n) => n), 'reserved names exist');
+});

@@ -8,6 +8,8 @@
 import { ICONS, iconSvg, replaceableIcons } from './icons.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
+import { renameFont, scaleEm } from './ttf.js';
+import { FONTS } from './fonts.js';
 
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
@@ -1159,21 +1161,15 @@ export const PANEL_DEFAULT_SIZE = 20;
 
 // Copy of a TTF/OTF whose glyphs render `1 / factor` times larger at the same
 // pixel size: only head.unitsPerEm changes.
-export function scaleFont(bytes, factor) {
-  const out = new Uint8Array(bytes);
-  const v = new DataView(out.buffer, out.byteOffset, out.byteLength);
-  const n = v.getUint16(4);
-  for (let i = 0; i < n; i++) {
-    const o = 12 + i * 16;
-    const tag = String.fromCharCode(out[o], out[o + 1], out[o + 2], out[o + 3]);
-    if (tag === 'head') {
-      const at = v.getUint32(o + 8) + 18;
-      const upm = v.getUint16(at);
-      v.setUint16(at, Math.max(16, Math.min(16384, Math.round(upm * factor))));
-      return out;
-    }
-  }
-  throw new Error('font has no head table');
+// The list text copy of the font: em square scaled by `factor` and, as the
+// OFL asks of a modified font, renamed so it does not carry a reserved name.
+export function scaleFont(bytes, factor, family = 'musth panel 1') {
+  return renameFont(scaleEm(bytes, factor), family);
+}
+
+// The family name of the modified list font: plain, never a font's own name.
+function panelFamily(font) {
+  return `musth panel ${FONTS.indexOf(font) + 1}`;
 }
 
 // All files of the theme, as {path, data} with data a string or Uint8Array.
@@ -1196,6 +1192,9 @@ export function themeEntries(input, assets = {}) {
     `${t.name}${t.author ? ' by ' + t.author : ''}\n` +
       'Made with musth.\n' +
       `Font: ${font.name}, SIL Open Font License 1.1 (font/OFL.txt).\n` +
+      (t.font.list !== PANEL_DEFAULT_SIZE
+        ? `List font (font/panel/default.ttf): a modified copy of ${font.name} (em size changed for the list text size), renamed "${panelFamily(font)}", under the same licence.\n`
+        : '') +
       'Icons: drawn for musth.\n',
   );
 
@@ -1262,7 +1261,7 @@ export function themeEntries(input, assets = {}) {
   // renders larger at the same pixel size, which gives lists the chosen size.
   // The grid copy keeps the original so FONT_PANEL_SIZE still applies there.
   if (t.font.list !== PANEL_DEFAULT_SIZE) {
-    add('font/panel/default.ttf', scaleFont(assets.font, PANEL_DEFAULT_SIZE / t.font.list));
+    add('font/panel/default.ttf', scaleFont(assets.font, PANEL_DEFAULT_SIZE / t.font.list, panelFamily(font)));
     add('font/panel/grid/default.ttf', assets.font);
   }
 

@@ -352,6 +352,18 @@ needed; 2606.0 reads TTF from a theme's `font/` folder.
 
 The icons are drawn for this project (`web/icons.js`) and ship with it.
 
+When the list text size is not 20 px, the export also writes a copy of the
+font with a changed em size for list text (`font/panel/default.ttf`). That is
+a modified font, so it gets its own family name (`musth panel <n>`) instead
+of the original one, which the OFL reserves for some fonts (Lato, Varela
+Round), and the theme's `credits.txt` says it is a modified copy under the
+OFL. The console reads the file, not the name.
+
+## Licence
+
+The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
+License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
+
 ## Tests
 
 ```sh
