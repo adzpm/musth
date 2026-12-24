@@ -29,11 +29,12 @@ with open(RULES_FILE) as _f:
 
 PREFIX = RULES["prefix"]
 THEME_DIR = RULES["themeDir"]
+# fullmatch everywhere: in Python "$" also matches before a final newline.
 SLUG_RE = re.compile(RULES["patterns"]["slug"])
 FOLDER_RE = re.compile(RULES["patterns"]["folder"])
 FONT_RE = re.compile(RULES["patterns"]["font"])
 TMP_RE = re.compile(RULES["patterns"]["tmp"])
-SHOT = "/tmp/musth-shot.png"
+SHOT = RULES["shotFile"]
 
 
 def quote(value):
@@ -41,8 +42,16 @@ def quote(value):
     return "'" + str(value).replace("'", "'\\''") + "'"
 
 
+PLACEHOLDER_RE = {k: re.compile(RULES["patterns"][v]) for k, v in RULES["placeholders"].items()}
+
+
 def script(name, **values):
-    """A rules script with each {placeholder} replaced by a quoted value."""
+    """A rules script with each {placeholder} replaced by a quoted value.
+    Every value given is first checked against its placeholder's pattern."""
+    for key, value in values.items():
+        pattern = PLACEHOLDER_RE.get(key)
+        if pattern and not (isinstance(value, str) and pattern.fullmatch(value)):
+            raise ConsoleError(f"refused: bad value for {key}")
     values = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"], **values}
     return re.sub(r"\{(\w+)\}", lambda m: quote(values[m.group(1)]), RULES["scripts"][name])
 
@@ -50,7 +59,7 @@ def script(name, **values):
 def check_folder(folder):
     """Any existing theme folder name (Put back can be any theme), but never
     a path, a control character, '.' or '..'."""
-    if not isinstance(folder, str) or not FOLDER_RE.match(folder):
+    if not isinstance(folder, str) or not FOLDER_RE.fullmatch(folder):
         raise ConsoleError("bad theme folder name")
     return folder
 
@@ -120,7 +129,7 @@ def find_adb():
 
 
 def folder_for(slug):
-    if not SLUG_RE.match(slug or ""):
+    if not SLUG_RE.fullmatch(slug or ""):
         raise ConsoleError("theme name must be lower-case letters, digits and dashes")
     return PREFIX + slug
 
@@ -239,7 +248,7 @@ class Console:
         if font is None:
             command = script("apply", folder=folder)
         else:
-            if not FONT_RE.match(str(font)):
+            if not FONT_RE.fullmatch(str(font)):
                 raise ConsoleError("bad font value")
             command = script("applyFont", folder=folder, font=str(font))
         self.shell(command, timeout=90)

@@ -1,0 +1,10 @@
+{
+  "absolute.zip": false,
+  "backslash.zip": false,
+  "bomb.zip": false,
+  "no-version.zip": false,
+  "not-zip.zip": false,
+  "ok.zip": true,
+  "parent.zip": false,
+  "symlink.zip": false
+}

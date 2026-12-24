@@ -364,6 +364,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SharedArchives(unittest.TestCase):
+    """tests/vectors/archives: the same verdicts as web/zipcheck.js."""
+
+    def test_fixtures(self):
+        from musth.console import check_archive
+        d = os.path.join(ROOT, "tests", "vectors", "archives")
+        with open(os.path.join(d, "expected.json")) as f:
+            expected = json.load(f)
+        self.assertGreaterEqual(len(expected), 8)
+        for name, ok in expected.items():
+            with open(os.path.join(d, name), "rb") as f:
+                data = f.read()
+            if ok:
+                check_archive(data)
+            else:
+                with self.assertRaises(ValueError, msg=name):
+                    check_archive(data)
+
+
 class ConsoleScriptsInShell(unittest.TestCase):
     """The shared scripts run in a real shell against a scratch theme folder."""
 
@@ -392,7 +411,9 @@ class ConsoleScriptsInShell(unittest.TestCase):
         dest = os.path.join(self.T, "musth-x")
         os.makedirs(dest)
         self.write(os.path.join(dest, "version.txt"), b"old")
-        up = os.path.join(self.tmp, "up.muxthm")
+        # Uploads must match the tmp pattern, so this one really is in /tmp.
+        up = f"/tmp/musth-test-{os.getpid()}.muxthm"
+        self.addCleanup(lambda: os.path.exists(up) and os.unlink(up))
         self.write(up, b"not a zip at all")
         self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
         with open(os.path.join(dest, "version.txt"), "rb") as f:
@@ -410,6 +431,24 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
         self.assertTrue(os.path.isfile(os.path.join(dest, "name.txt")))
         self.assertFalse(os.path.exists(up))
+
+    def test_every_value_is_checked_before_it_reaches_a_script(self):
+        bad = {"folder": "../etc", "font": "1; reboot", "upload": "/etc/passwd", "shot": "/tmp/x.png", "path": "/tmp/musth-a.png; reboot"}
+        for key, value in bad.items():
+            with self.assertRaises(ConsoleError, msg=key):
+                self.cmod.script("rmTmp", **{key: value})
+        with self.assertRaises(ConsoleError):
+            self.cmod.script("apply", folder=None)
+
+    def test_install_and_apply_survive_a_hangup(self):
+        """A pulled cable hangs up the shell; the scripts ignore SIGHUP, and
+        the frontend they start gets the default handling back."""
+        for name in ("install", "apply", "applyFont"):
+            self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
+        self.assertIn("(trap - HUP PIPE; FRONTEND start launcher)", self.cmod.RULES["scripts"]["apply"])
+        out = subprocess.run(["sh", "-c", "trap '' HUP PIPE; kill -HUP $$; echo still-here; (trap - HUP PIPE; sh -c 'kill -HUP $$; echo not-printed'); echo done"],
+                             capture_output=True, text=True).stdout
+        self.assertEqual(out.split(), ["still-here", "done"])
 
     def test_remove_keeps_the_active_theme_and_others(self):
         for f in ("musth-a", "musth-b", "Mine"):
@@ -458,12 +497,21 @@ class ConsoleScriptsInShell(unittest.TestCase):
         for name in names["folder"]["ok"]:
             self.cmod.check_folder(name)
             # The script's first statement assigns the quoted name.
-            first = self.cmod.script("apply", folder=name).split("; T=")[0]
+            first = self.cmod.script("apply", folder=name).split("; T=")[0].split("PIPE; ", 1)[1]
             out = subprocess.run(["sh", "-c", first + '; printf %s "$F"'], capture_output=True, text=True).stdout
             self.assertEqual(out, name)
         for name in names["folder"]["bad"]:
             with self.assertRaises(ConsoleError, msg=repr(name)):
                 self.cmod.check_folder(name)
+            # script() itself refuses it too, whoever calls it.
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                self.cmod.script("apply", folder=name)
+        for key, placeholder in (("font", "font"), ("tmp", "path")):
+            for value in names[key]["ok"]:
+                self.cmod.script("rmTmp" if key == "tmp" else "applyFont", folder="Stock", **{placeholder: value})
+            for value in names[key]["bad"]:
+                with self.assertRaises(ConsoleError, msg=repr(value)):
+                    self.cmod.script("rmTmp" if key == "tmp" else "applyFont", folder="Stock", **{placeholder: value})
         for name in names["slug"]["ok"]:
             folder_for(name)
         for name in names["slug"]["bad"]:
@@ -495,6 +543,36 @@ class SharedDecisions(unittest.TestCase):
                 elif op == "remove":
                     ok, _, rec = rules.plan_remove(rec, st["folder"], st["active"])
                     self.assertEqual(ok, st["expect"], case["name"])
+
+
+class StaticMode(unittest.TestCase):
+    """--static serves the page as GitHub Pages would: files only, no API,
+    no token, so the page uses WebUSB."""
+
+    def setUp(self):
+        self.httpd = make_server(0, token="t0k", static=True)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def req(self, method, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request(method, path, headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t0k"})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_files_but_no_api_and_no_token(self):
+        status, page = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"__MUSTH_TOKEN__", page)
+        self.assertNotIn(b"t0k", page)
+        for path in ("/console-rules.json", "/adb.js", "/adb-transport.js", "/variants/index.json"):
+            self.assertEqual(self.req("GET", path)[0], 200, path)
+        self.assertEqual(self.req("GET", "/api/console")[0], 404)
+        self.assertEqual(self.req("POST", "/api/console/send?name=x")[0], 404)
 
 
 class ServerHardening(unittest.TestCase):

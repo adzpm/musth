@@ -47,14 +47,22 @@
       ] }
   ],
   "names": {
-    "comment": "Theme folder names: ok for put back (any existing theme), and whether they are valid slugs for a send.",
+    "comment": "Values checked before they reach a console shell, by musth/console.py and web/console-rules.js alike: theme folders (any existing theme, for put back), slugs (for a send), font values and temporary files.",
     "folder": {
       "ok": ["Stock", "musth-paper", "Pixie's Theme", "Aurora [Dark]", "R&B", "Café", "_hidden", "a b c", "$(reboot)", "`x`"],
-      "bad": ["", ".", "..", "a/b", "/abs", "line\nbreak", "tab\there", "nul\u0000"]
+      "bad": ["", ".", "..", "a/b", "/abs", "line\nbreak", "tab\there", "nul\u0000", "trailing\n", "musth-x\n"]
     },
     "slug": {
       "ok": ["paper", "my-theme", "a", "0x"],
-      "bad": ["", "-x", "A", "a b", "a/b", "x.y", "über", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+      "bad": ["", "-x", "A", "a b", "a/b", "x.y", "über", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "x\n"]
+    },
+    "font": {
+      "ok": ["0", "1", "2", "9"],
+      "bad": ["", "10", "1\n", "a", "-1", " 1"]
+    },
+    "tmp": {
+      "ok": ["/tmp/musth-upload-0a1b2c3d.muxthm", "/tmp/musth-shot.png"],
+      "bad": ["/tmp/musth-a.png\n", "/tmp/musth-.png", "/tmp/other.png", "/tmp/musth-a/../b.png", "/etc/passwd", "/tmp/musth-A.png"]
     }
   }
 }
