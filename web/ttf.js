@@ -585,9 +585,9 @@ export function fontInfo(bytes) {
     const a = list[i - 1];
     if (a.length && a.offset + a.length > list[i].offset) throw new Error(`its ${a.tag} and ${list[i].tag} tables overlap`);
   }
-  // Table checksums, except head's: many shipping fonts carry a head
-  // checksum that fits no reading of the spec (Apple's, among others), and
-  // no renderer reads it. A checksum is a sanity check, not a safety one.
+  // Table checksums, except head's: shipping fonts often carry a head
+  // checksum that fits no reading of the spec, and no renderer reads it. A
+  // checksum is a sanity check, not a safety one.
   for (const [tag, tb] of Object.entries(t)) {
     if (tag !== 'head' && tableChecksum(b, tb, false) !== tb.sum) throw new Error(`the checksum of its ${tag.trim()} table is wrong`);
   }

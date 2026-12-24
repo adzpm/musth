@@ -22,7 +22,7 @@ import { partReset } from './reset.js';
 import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
-import { memoRetry, checkPictures } from './media.js';
+import { memoRetry, checkPictures, fontHash, draftFontDecision, rememberFontAnswer } from './media.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
@@ -393,23 +393,36 @@ async function withoutBadPictures(t) {
 export async function checkRestoredPictures() {
   if (!restored) return;
   let t = await withoutBadPictures(state.theme);
-  t = await confirmOwnFont(t, 'the kept draft', 'Pages on the same site can write the kept draft, so the font is asked about again.');
+  t = await confirmOwnFont(t, 'the kept draft', 'Pages on the same site can write the kept draft, so a new tab asks about its font again.', { session: true });
   if (t !== state.theme) commit(t);
 }
 
 // A font of the user's own that came in a file (or the kept draft) is not
 // taken silently: musth cannot re-encode fonts, so the font reaches the
 // console as it is and the console runs it. The default is to leave it out.
-async function confirmOwnFont(t, where, extra = '') {
+// `session`: for the kept draft, the answer is remembered for this tab by a
+// hash of the font bytes (media.js), so a reload does not ask again.
+function tabStorage() {
+  try {
+    return sessionStorage;
+  } catch {
+    return null;
+  }
+}
+async function confirmOwnFont(t, where, extra = '', { session = false } = {}) {
   if (!t.font.own) return t;
   const info = ownFontInfo(t.font.own);
   const name = info instanceof Error ? 'your font' : info.family;
-  const keep = await askDialog({
+  const store = tabStorage();
+  const hash = store ? await fontHash(dataUrlBytes(t.font.own)) : '';
+  const decided = session && store ? draftFontDecision(store, hash) : 'ask';
+  const keep = decided !== 'ask' ? decided === 'keep' : await askDialog({
     title: `Keep the font “${name}” from ${where}?`,
     text: `A font is passed to the console as it is and the console runs it; musth cannot re-encode fonts. Keep it only if you trust where the file came from; otherwise the theme uses a built-in font.${extra ? ' ' + extra : ''}`,
     discard: 'Keep the font',
     cancel: 'Leave it out',
   });
+  if (store) rememberFontAnswer(store, hash, keep);
   if (keep) return t;
   const next = copy(t);
   next.font.own = '';
@@ -2611,6 +2624,9 @@ async function chooseFont() {
     });
     const next = copy(state.theme);
     next.font.own = url;
+    // Picked here, so a reload in this tab does not ask about it.
+    const store = tabStorage();
+    if (store) rememberFontAnswer(store, await fontHash(bytes), true);
     next.font.id = 'own';
     commit(next);
     toast(`Your font ${r.family} is the theme font now.`);

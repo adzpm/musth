@@ -2223,3 +2223,38 @@ test('a boot picture\'s JSON takes the top and the bottom colour from their own 
   const files = unzip(await exportAny(t, { boot: { bootlogo: SCREEN_PNG } }));
   assert.deepEqual(JSON.parse(new TextDecoder().decode(files.get('bootlogo.json'))), { background_colour: '102030', background_gradient_colour: 'A0B0C0' });
 });
+
+test('a kept draft\'s own font is asked about once per tab, by a hash of its bytes', async () => {
+  const { fontHash, draftFontDecision, rememberFontAnswer } = await import('../web/media.js');
+  const tab = () => {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+  };
+  const lato = await fontBytes();
+  const other = await fontBytes('space-mono', 'SpaceMono-Regular.ttf');
+  const h = await fontHash(lato);
+  assert.match(h, /^[0-9a-f]{64}$/);
+  assert.equal(await fontHash(lato.slice()), h, 'the same bytes give the same hash');
+  assert.notEqual(await fontHash(other), h);
+  // First load in a tab: ask. The answer holds for reloads in that tab.
+  const first = tab();
+  assert.equal(draftFontDecision(first, h), 'ask');
+  rememberFontAnswer(first, h, true);
+  assert.equal(draftFontDecision(first, h), 'keep', 'a reload in the same tab does not ask');
+  // A draft whose font was changed by anything else asks again.
+  assert.equal(draftFontDecision(first, await fontHash(other)), 'ask');
+  // Leaving it out is remembered too.
+  rememberFontAnswer(first, h, false);
+  assert.equal(draftFontDecision(first, h), 'drop');
+  // A new tab (its own session storage) asks again.
+  assert.equal(draftFontDecision(tab(), h), 'ask');
+  // No storage at all: it always asks.
+  const broken = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  assert.equal(draftFontDecision(broken, h), 'ask');
+  assert.doesNotThrow(() => rememberFontAnswer(broken, h, true));
+  // The structural check runs on every load whatever was remembered: a
+  // broken font is dropped from the draft even if this tab said keep.
+  const bad = edit(lato, { hhea: () => new Uint8Array(0) });
+  rememberFontAnswer(first, await fontHash(bad), true);
+  assert.equal(normalize({ font: { id: 'own', own: fontUrl(bad) } }).font.own, '');
+});

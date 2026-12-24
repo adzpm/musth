@@ -694,8 +694,13 @@ guarantee, do not use on untrusted font files". So:
 - a font picked in the page with the file chooser is taken after the check;
 - a font inside an opened theme file, or in the draft the browser kept, is
   not taken silently: the page asks, naming the font, and leaving it out is
-  the default (keep it only if you trust where the file came from);
-- `tools/export.mjs` refuses an own font unless given `--accept-own-font`.
+  the default (keep it only if you trust where the file came from). For the
+  kept draft the answer holds for the browser tab, by a hash of the font
+  bytes: a reload in the same tab does not ask again, a new tab or a draft
+  whose font changed does; the structural check runs on every load;
+- `tools/export.mjs` refuses an own font unless given `--accept-own-font`
+  (and, the same way, your own PNG icons unless given `--accept-own-icons`:
+  the page draws those again, the command line cannot).
 
 A theme that fails to draw does not lock the page: if the kept draft throws,
 takes more than 5 seconds to draw, or froze the page the last time, the page
