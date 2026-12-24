@@ -502,3 +502,12 @@ for (const shellV2 of [true, false]) test(`a script's exit code becomes its mess
     await con.cleanup();
   }
 });
+
+test('status parsing matches musth/console.py parse_status, Glyph Sizes included', () => {
+  const R = makeRules(RULES);
+  // Measured on the console on 2026-12-24 (PTY line ends).
+  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 12, header: 0, footer: -1, grid: 0 } });
+  assert.deepEqual(R.parseStatus('Stock\n1\n-2\n-2\n-2\n-2\n').glyphOverrides, {});
+  assert.deepEqual(R.parseStatus('Stock\n1\n').glyphOverrides, {});
+  assert.deepEqual(R.parseStatus('Stock\n1\nx;y\n').glyphOverrides, {});
+});

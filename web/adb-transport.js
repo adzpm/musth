@@ -156,9 +156,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   }
 
   async function readStatus(c) {
-    const lines = (await run(c, 'status', {}, T.status)).split('\n');
-    return { connected: true, serial: serialOf(device), active: (lines[0] || '').trim(), font: (lines[1] || '').trim() };
+    return { connected: true, serial: serialOf(device), ...R.parseStatus(await run(c, 'status', {}, T.status)) };
   }
+
 
   // One thing at a time over the cable; a status check during an action
   // reports "busy" instead of waiting.
