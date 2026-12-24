@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from './render.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
@@ -16,7 +16,7 @@ import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_S
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
-import { serverTransport, STATE_TEXT } from './console.js';
+import { serverTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { confirmDiscard } from './discard.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
@@ -1232,6 +1232,12 @@ export async function putBack() {
   toast(`The console is back on “${r.active}”.`);
 }
 
+// The console's own Glyph Sizes setting against this theme (console.js).
+export function glyphOverrideText(s = consoleState.status, t = state.theme) {
+  const o = (s && s.glyphOverrides) || {};
+  return Object.keys(o).length ? glyphWarning(o, themeGlyphSizes(normalize(t))) : '';
+}
+
 export function removable(s = consoleState.status) {
   return (s.installed || []).filter((f) => f !== s.active);
 }
@@ -1275,7 +1281,10 @@ export function consoleWidget() {
     }
     popAt(more, m);
   });
-  wrap.append(dot, text, send, more);
+  const glyphWarn = el('button', 'storage-warn console-warn', 'Icon sizes set on the console');
+  glyphWarn.type = 'button';
+  glyphWarn.addEventListener('click', () => toast(glyphOverrideText()));
+  wrap.append(dot, text, glyphWarn, send, more);
   if (!transport.available) {
     more.hidden = true;
     send.hidden = true;
@@ -1286,8 +1295,11 @@ export function consoleWidget() {
     text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
     wrap.title = `Console: ${consoleLine(s)}`;
     send.disabled = !s.connected || consoleState.running;
+    const gw = s.connected ? glyphOverrideText(s) : '';
+    glyphWarn.hidden = !gw;
+    glyphWarn.title = gw;
   };
-  on((what) => what === 'console' && sync());
+  on((what) => (what === 'console' || what === 'theme') && sync());
   sync();
   return wrap;
 }

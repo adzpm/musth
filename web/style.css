@@ -309,4 +309,5 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .danger-solid { background: var(--warn); border-color: var(--warn); color: #fff; }
 .danger-solid:hover { background: #973621; }
 .thumb:disabled { opacity: 0.35; cursor: not-allowed; }
+.storage-warn.console-warn { border: 0; cursor: pointer; padding: 2px 9px; white-space: nowrap; }
 .storage-warn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }

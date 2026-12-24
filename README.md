@@ -200,6 +200,9 @@ to its internal icon set) with the theme's colours.
 ## Limits
 
 - One resolution, 640×480. Other screen sizes scale the theme.
+- The console's Glyph Sizes (Configuration › Customisation) win over the
+  theme's icon sizes unless left at Default; the page reads them and says
+  when they make the console's icons differ from the preview.
 - muOS settings win over the theme: whether the screen title, clock, battery
   percentage or network icon show, box art position and size, and the
   selection animation are console settings (Configuration, Interface Options).

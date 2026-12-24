@@ -63,3 +63,17 @@ export const STATE_TEXT = {
   error: 'adb error',
   server: 'builder server not reachable: is python3 server.py running?',
 };
+
+// The console's Glyph Sizes setting (Configuration > Customisation > Glyph
+// Sizes) wins over the theme's [glyph] values unless left at Default, and
+// the icons then come out at another size than the preview draws. overrides:
+// the console's values that are not Default (0 Auto, -1 Native, else px);
+// own: the theme's (scheme.js themeGlyphSizes). '' when nothing differs.
+const GLYPH_PARTS = { list: 'list icons', header: 'header icons', footer: 'footer icons', grid: 'grid icons' };
+export function glyphWarning(overrides, own) {
+  const parts = Object.entries(overrides || {})
+    .filter(([k, v]) => k in GLYPH_PARTS && Number.isInteger(v) && v !== own[k])
+    .map(([k, v]) => `${GLYPH_PARTS[k]} ${v === 0 ? 'Auto' : v < 0 ? 'Native (the file’s own size)' : `${v} px`}`);
+  if (!parts.length) return '';
+  return `The console sets its own icon sizes (${parts.join(', ')}), so icons there differ from the preview. To use the theme’s sizes, set Configuration › Customisation › Glyph Sizes back to Default on the console.`;
+}

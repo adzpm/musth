@@ -1035,3 +1035,77 @@ test('an opened file cannot bring in a wallpaper or icon the page would not make
   // Only real slot ids survive in overrides.
   assert.equal(Object.hasOwn(S.normalize({ overrides: { toString: '#ffffff', constructor: '#000000' } }).overrides, 'toString'), false);
 });
+
+// What the 2606.0 frontend does with the exported files when its own Glyph
+// Sizes setting is left at Default (common/ui/glyph.c resolve_glyph_size and
+// glyph_explicit_px, common/display/theme.c for the row height): a [glyph]
+// value above 0 is the size in pixels, 0 means 3/4 of the list row (list and
+// footer icons) or the header height (header icons). Worked out from the
+// archive alone, so a change that makes the console draw icons at another
+// size than the preview fails here.
+function consoleGlyphPx(files) {
+  const base = parseIni(files.get('640x480/scheme/default.ini').toString('utf8'));
+  const launch = parseIni(files.get('640x480/scheme/muxlaunch.ini').toString('utf8'));
+  const merged = (sec) => ({ ...(base[sec] || {}), ...(launch[sec] || {}) });
+  const misc = merged('misc');
+  const glyph = merged('glyph');
+  const num = (v) => Number.parseInt(v, 10);
+  const count = Math.max(1, num(misc.CONTENT_ITEM_COUNT));
+  const panel = num(misc.CONTENT_ITEM_HEIGHT) > 0 ? num(misc.CONTENT_ITEM_HEIGHT) + 2 : Math.floor(num(misc.CONTENT_HEIGHT) / count);
+  const itemH = panel - 2;
+  const pick = (v, auto) => (num(v) > 0 ? num(v) : auto);
+  return {
+    list: pick(glyph.LIST, Math.floor((itemH * 3) / 4)),
+    footer: pick(glyph.FOOTER, Math.floor((itemH * 3) / 4)),
+    header: pick(glyph.HEADER, num(merged('header').HEADER_HEIGHT)),
+    grid: num(glyph.GRID),
+  };
+}
+
+function svgSize(text) {
+  const tag = text.match(/<svg\b[^>]*>/)[0];
+  const attr = (n) => (tag.match(new RegExp(`\\s${n}="([^"]+)"`)) || [])[1];
+  const vb = attr('viewBox');
+  return { w: Number.parseFloat(attr('width')), h: Number.parseFloat(attr('height')), viewBox: vb };
+}
+
+test('the console draws every exported icon at the size the preview draws', async () => {
+  const own = {
+    icons: { custom: {
+      'muxlaunch/history': 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M1 1h14v14H1z"/></svg>').toString('base64'),
+      'footer/a': PNG_1PX,
+    } },
+  };
+  const cases = [...(await variants()).map((v) => [v.file, v.theme]), ['own icons', own], ['explicit sizes', { geo: { listIconSize: 20, hintIconSize: 18 } }]];
+  for (const [name, theme] of cases) {
+    const t = normalize(theme);
+    const L = layout(t);
+    const files = unzip(await exportTheme(theme));
+    const px = consoleGlyphPx(files);
+    if (t.list.glyphs) assert.equal(px.list, L.list.glyphSize, `${name}: list and main menu icons`);
+    assert.equal(px.footer, L.hint.iconPx, `${name}: footer icons`);
+    assert.equal(px.header, L.header.h, `${name}: header icons`);
+    if (L.grid) assert.equal(px.grid, L.grid.iconPx, `${name}: grid icons`);
+    // Every SVG glyph must scale: a viewBox, or a width and height the
+    // frontend can scale from.
+    for (const [path, data] of files) {
+      if (!/^glyph\/.*\.svg$|^640x480\/image\/grid\/.*\.svg$/.test(path)) continue;
+      const s = svgSize(data.toString('utf8'));
+      assert.ok(s.viewBox || (s.w > 0 && s.h > 0), `${name}: ${path} has neither a viewBox nor a size`);
+    }
+  }
+});
+
+test('a console Glyph Sizes setting that differs from the theme is named, one that matches is not', async () => {
+  const { glyphWarning } = await import('../web/console.js');
+  const { themeGlyphSizes } = await import('../web/scheme.js');
+  const own = themeGlyphSizes(normalize({}));
+  // Measured on the console on 2026-12-24: list 12, header Auto, footer Native, grid Auto.
+  const text = glyphWarning({ list: 12, header: 0, footer: -1, grid: 0 }, own);
+  assert.match(text, /list icons 12 px/);
+  assert.match(text, /footer icons Native/);
+  assert.doesNotMatch(text, /header icons/, 'Auto is what this theme asks for anyway');
+  assert.match(text, /Configuration › Customisation › Glyph Sizes back to Default/);
+  assert.equal(glyphWarning({}, own), '');
+  assert.equal(glyphWarning({ list: own.list }, own), '');
+});

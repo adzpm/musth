@@ -594,6 +594,14 @@ export function slug(name) {
   return s || 'theme';
 }
 
+// The [glyph] values the theme writes: 0 = the frontend's automatic size
+// (3/4 of the list row, the header height, 3/4 of a grid cell), as the
+// preview draws it. The console's own Glyph Sizes setting overrides them
+// unless it is left at Default.
+export function themeGlyphSizes(t, L = layout(t)) {
+  return { list: t.geo.listIconSize, footer: t.geo.hintIconSize, header: 0, grid: L.grid ? L.grid.iconPx : 0 };
+}
+
 // ---------------------------------------------------------------- layout
 
 // Numbers below follow the 2606.0 frontend (common/display/theme.c load_theme,
@@ -1080,9 +1088,8 @@ export function defaultIni(t, motion = motionOn(t)) {
   s.push(section('terminal', [
     ['FOREGROUND', ini(col(t, 'terminal.text'))], ['BACKGROUND', ini(col(t, 'terminal.background'))], ['FONT_SIZE', t.geo.terminalSize],
   ]));
-  s.push(section('glyph', [
-    ['LIST', t.geo.listIconSize], ['FOOTER', t.geo.hintIconSize], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],
-  ]));
+  const g = themeGlyphSizes(t, L);
+  s.push(section('glyph', [['LIST', g.list], ['FOOTER', g.footer], ['HEADER', g.header], ['GRID', g.grid]]));
   s.push(section('sdl', [
     ['TEXTURE_BLEND_MODE', 1], ['DRAW_BLEND_MODE', 0],
     ['RENDER_OFFSET_X', '0.0'], ['RENDER_OFFSET_Y', '0.0'],

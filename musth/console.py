@@ -86,6 +86,21 @@ def check_archive(data):
         raise ValueError("not a theme archive (no version.txt)")
 
 
+def parse_status(out):
+    """active, font, and the console's own glyph sizes (statusLines in the
+    rules): any that is not the default overrides the theme, so the console
+    can draw icons at another size than the preview."""
+    names = RULES["statusLines"]
+    lines = [ln.strip() for ln in out.splitlines()] + [""] * len(names)
+    values = dict(zip(names, lines))
+    glyphs = {}
+    for key, part in (("glyphList", "list"), ("glyphHeader", "header"), ("glyphFooter", "footer"), ("glyphGrid", "grid")):
+        v = values.get(key, "")
+        if re.fullmatch(r"-?\d{1,4}", v) and int(v) != RULES["glyphSettings"]["default"]:
+            glyphs[part] = int(v)
+    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs}
+
+
 class ConsoleError(Exception):
     pass
 
@@ -198,8 +213,7 @@ class Console:
             return {**base, "state": "slow", "message": str(e)}
         except ConsoleError as e:
             return {**base, "state": "error", "message": str(e)}
-        lines = (out.splitlines() + ["", ""])[:2]
-        return {**base, "state": "ok", "connected": True, "serial": self.serial, "active": lines[0].strip(), "font": lines[1].strip()}
+        return {**base, "state": "ok", "connected": True, "serial": self.serial, **parse_status(out)}
 
     def install(self, slug, archive_bytes):
         """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap

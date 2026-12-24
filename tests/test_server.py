@@ -442,6 +442,16 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.T)), ["musth-a"])
         self.assertEqual(c.shell("printf 'x\\ny\\n'"), "x\ny\n")
 
+    def test_status_reports_the_console_glyph_size_setting(self):
+        """Measured on the console: Glyph Sizes set to list 12 px, header
+        Auto, footer Native, grid Auto. Default (-2) is not reported."""
+        from musth.console import parse_status
+        s = parse_status("Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n")
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 12, "header": 0, "footer": -1, "grid": 0}})
+        self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
+        self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
+        self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})
+
     def test_any_theme_name_reaches_the_shell_as_one_word(self):
         with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:
             names = json.load(f)["names"]
