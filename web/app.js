@@ -3,7 +3,7 @@ import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { FONTS, fontById } from './fonts.js';
 import { makeZip } from './zip.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from './render.js';
 import { ICONS } from './icons.js';
 import { GLYPHS } from './glyphs.js';
 import { layout } from './scheme.js';
@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 let theme = normalize(DEFAULT_THEME);
 let screen = 'main';
 const focus = { main: 0, content: 1, settings: 0 };
-const preview = { showTitle: false, playMotion: true };
+const preview = { showTitle: false, playMotion: true, overlay: 'none' };
 let wallpaperImg = null; // decoded theme.wallpaper.image
 const fontCache = new Map(); // id -> { family, bytes, metrics, license }
 
@@ -326,10 +326,60 @@ function buildControls() {
     }
     root.append(g);
   }
+  buildOverlayGroup(root);
+}
+
+// The overlays in the side panel: which one the preview shows, and each
+// one's colours and geometry (the same rows as its quick editor).
+function buildOverlayGroup(root) {
+  const g = document.createElement('section');
+  g.className = 'group';
+  const h = document.createElement('h2');
+  h.textContent = 'Overlays';
+  g.append(h);
+  const pick = makeRow(['preview.overlay', 'select', 'Show over preview', OVERLAYS]);
+  g.append(pick.row);
+  bindings.push(pick);
+  const seen = new Set();
+  for (const [id, part] of [['message', 'ovMessage'], ['help', 'ovHelp'], ['dialog', 'ovDialog'], ['volume', 'ovBar'], ['progress', 'ovProgress'], ['keyboard', 'ovKeyboard'], ['loading', 'ovLoading'], ['charging', 'ovCharging']]) {
+    if (seen.has(part)) continue;
+    seen.add(part);
+    const [title, paths, note] = EDITORS[part];
+    const d = document.createElement('details');
+    d.className = 'ov-block';
+    const sum = document.createElement('summary');
+    sum.textContent = title;
+    d.append(sum);
+    d.addEventListener('toggle', () => {
+      if (d.open) {
+        preview.overlay = id;
+        changed();
+      }
+    });
+    for (const b of slotRows({ id: part })) {
+      d.append(b.row);
+      bindings.push(b);
+    }
+    for (const path of paths) {
+      for (const spec of specsFor(path)) {
+        if (path.startsWith('font.')) continue;
+        const b = makeRow(spec, 'p-');
+        d.append(b.row);
+        bindings.push(b);
+      }
+    }
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = note;
+    d.append(p);
+    g.append(d);
+  }
+  root.append(g);
 }
 
 function syncControls() {
   $('name').value = theme.name;
+  $('overlay-pick').value = preview.overlay;
   for (const b of [...bindings, ...quickBindings]) {
     b.row.hidden = b.when ? !b.when(theme) : false;
     b.sync();
@@ -351,7 +401,7 @@ const EDITORS = {
   footer: ['Footer bar', ['colors.footer', 'footer.barAlpha', 'footer.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
   hint: ['Button hints', ['footer.hints', 'font.footer', 'geo.hintSpacing', 'geo.hintIconSize', 'geo.footerTextPadTop', 'geo.footerTextPadBottom'],
-    'The first hint starts 12 px from the edge; that is fixed in 2606.0.'],
+    'The first hint starts 12 px plus Spacing from the edge (12 px is fixed in 2606.0); the same hints appear in the help window and dialogs.'],
   item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.padLeft', 'list.margin', 'geo.listTop', 'geo.listTextPadRight', 'geo.itemMarkWidth', 'font.id'],
     'Corner radius is one key for focused and other rows (LIST_DEFAULT_RADIUS). Row height comes from items per screen; rows are 2 px apart, fixed.'],
   focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames'],
@@ -367,6 +417,23 @@ const EDITORS = {
     'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
   cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke', 'geo.cellIconTop']],
   nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelOffsetX', 'geo.labelOffsetY', 'geo.labelRadius', 'geo.labelBorder', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom']],
+  ovMessage: ['Message box', ['geo.msgRadius', 'geo.msgPadTop', 'geo.msgPadBottom', 'font.list'],
+    'Notices and toasts, and the "saved" kind of message. The border takes the success, warning or error colour for notices of that level. Width (screen minus 25 px), place (5 px above the footer) and border width (2 px) are fixed in 2606.0; it uses the list font.'],
+  ovHelp: ['Help window', ['geo.helpRadius', 'font.list'],
+    'Opened with MENU. Size (90% of the screen), the dark veil behind it, inner padding and border widths are fixed in 2606.0. Its colours and radius also paint the progress window.'],
+  ovDialog: ['Confirm dialog', ['geo.dlgRadius', 'geo.dlgSelRadius'],
+    'Width (60% of the screen), padding and its 1 px border are fixed. Text shadows (DIALOGUE_SHADOW_*) exist in the format but are not offered.'],
+  ovBar: ['Volume and brightness bar', ['geo.barWidth', 'geo.barHeight', 'geo.barY', 'geo.barRadius', 'geo.barProgressWidth', 'geo.barProgressHeight', 'geo.barProgressRadius'],
+    'One set of keys draws both bars; the track, level and level radius also paint the progress window. The border is 2 px, fixed. The icon is the system\'s bar icon (replace it in the Icons tab); the preview only marks its place.'],
+  ovProgress: ['Progress window', ['geo.helpRadius', 'geo.barProgressRadius'],
+    'Shown while a theme or archive installs. It has no keys of its own: help window colours and radius, the bar track and level, and the confirm dialog\'s dimming.',
+    ['help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', 'help.title', 'help.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'dlg.dim']],
+  ovKeyboard: ['Keyboard', ['geo.oskRadius', 'geo.oskKeyRadius'],
+    'Its size (5/6 by 5/9 of the screen), key gaps and border widths (2 px, keys 1 px, focused key 3 px) are fixed in 2606.0. Key shadows exist but are not offered.'],
+  ovLoading: ['Loading screen', ['geo.loadY'],
+    'Shown by muxmessage while content starts and for other waits. It fills the screen; the text band is a third of the screen tall and this value moves it from the centre.'],
+  ovCharging: ['Charging screen', ['geo.chargeY'],
+    'Shown when the console charges while switched off; the band is a quarter of the screen tall and this value moves it from the centre.'],
 };
 
 function specsFor(path) {
@@ -399,7 +466,8 @@ const GEO_SPECS = [
   ['geo.statusPadRight', 'range', 'Padding right', [0, 200, 1]],
   ['geo.footerTextPadTop', 'range', 'Text padding top', [0, 20, 1], null, 'For the button hint text. ' + DOUBLED],
   ['geo.footerTextPadBottom', 'range', 'Text padding bottom', [0, 20, 1]],
-  ['geo.hintSpacing', 'range', 'Spacing', [0, 40, 1], null, 'Around each button icon and text (navigation SPACING).'],
+  ['geo.hintSpacing', 'range', 'Spacing', [0, 40, 1], null,
+    'Navigation SPACING goes before each button icon and after each text, so it also moves the first hint from the edge: 2606.0 has no separate edge key (the bar adds a fixed 12 px). Icon to text is a fixed 6 px.'],
   ['geo.hintIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
   ['geo.listTop', 'range', 'Top offset', [-40, 120, 1], null, 'Moves the whole list down from under the header (CONTENT_PADDING_TOP).'],
   ['geo.listTextPadRight', 'range', 'Text padding right', [0, 120, 1], null, 'Where long names stop or start scrolling.'],
@@ -426,6 +494,23 @@ const GEO_SPECS = [
   ['geo.labelPadRight', 'range', 'Padding right', [0, 200, 1]],
   ['geo.labelPadTop', 'range', 'Padding top', [0, 60, 1]],
   ['geo.labelPadBottom', 'range', 'Padding bottom', [0, 60, 1]],
+  ['geo.msgRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.overlay.msgRadius]],
+  ['geo.msgPadTop', 'range', 'Text padding top', [0, 40, 1], null, 'FONT_MESSAGE_PAD_TOP / _BOTTOM: space above and below the text.'],
+  ['geo.msgPadBottom', 'range', 'Text padding bottom', [0, 40, 1]],
+  ['geo.helpRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.overlay.helpRadius], null, 'Shared with the progress window (HELP_RADIUS).'],
+  ['geo.dlgRadius', 'auto', 'Corner radius', [0, 60, 1, (t, L) => L.overlay.dlgRadius]],
+  ['geo.dlgSelRadius', 'auto', 'Chosen option radius', [0, 40, 1, (t, L) => L.overlay.dlgSelRadius]],
+  ['geo.barWidth', 'range', 'Width', [80, 640, 1], null, 'Volume and brightness share every bar key.'],
+  ['geo.barHeight', 'range', 'Height', [16, 160, 1]],
+  ['geo.barY', 'range', 'From the top', [0, 460, 1]],
+  ['geo.barRadius', 'auto', 'Corner radius', [0, 80, 1, (t, L) => L.overlay.barRadius]],
+  ['geo.barProgressWidth', 'range', 'Track width', [20, 620, 1]],
+  ['geo.barProgressHeight', 'range', 'Track height', [2, 60, 1]],
+  ['geo.barProgressRadius', 'auto', 'Track radius', [0, 30, 1, (t, L) => L.overlay.barProgressRadius], null, 'Shared with the progress window bar (BAR_PROGRESS_RADIUS).'],
+  ['geo.oskRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.overlay.oskRadius]],
+  ['geo.oskKeyRadius', 'auto', 'Key radius', [0, 30, 1, (t, L) => L.overlay.oskKeyRadius]],
+  ['geo.loadY', 'range', 'Text band from centre', [-240, 240, 1]],
+  ['geo.chargeY', 'range', 'Text band from centre', [-240, 240, 1]],
 ];
 
 let quickBindings = [];
@@ -596,6 +681,8 @@ function closeQuick() {
 // Colour rows for the part's own slots (see SLOTS in scheme.js). A linked
 // slot follows the palette; picking a colour unlinks it for this part only.
 function slotRows(region) {
+  const extra = (EDITORS[region.id] && EDITORS[region.id][3]) || [];
+  if (extra.length) return extra.map(slotRow);
   const ids = Object.keys(SLOTS).filter((id) => {
     const s = SLOTS[id];
     if (s.part !== region.id) return false;
@@ -610,6 +697,8 @@ function slotRow(id) {
   row.className = 'row slot';
   const lab = document.createElement('label');
   lab.textContent = slot.label;
+  if (slot.shared) lab.title = `Shared: ${slot.shared}`;
+  if (slot.shared) lab.textContent += ' (shared)';
   const box = document.createElement('div');
   box.className = 'pair';
   const set = (v) => {
@@ -1113,6 +1202,7 @@ async function render() {
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
     showTitle: preview.showTitle,
+    overlay: preview.overlay,
     focus: focus[screen],
   };
   drawScreen(ctx, theme, screen, env);
@@ -1587,6 +1677,12 @@ function wire() {
   $('file-pick').addEventListener('change', renderFiles);
 }
 
+for (const [v, name] of OVERLAYS) $('overlay-pick').append(new Option(name, v));
+$('overlay-pick').addEventListener('change', () => {
+  preview.overlay = $('overlay-pick').value;
+  closeQuick();
+  changed();
+});
 buildControls();
 wire();
 wireQuick();

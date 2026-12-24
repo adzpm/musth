@@ -366,17 +366,32 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
   const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
   const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
-  const total = items.reduce((n, it) => n + spacing + px + spacing + it.w + spacing, 0);
-  let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
-  for (const it of items) {
-    x += spacing;
+  for (const p of hintPositions(t, px, items.map((it) => it.w))) {
+    const it = items[p.index];
     const gc = col(t, `hint.${it.g}.glyph`);
-    drawGlyph(ctx, t, 'footer', it.g, x, top + Math.floor((fh - px) / 2), px, gc, pngPx, gc);
-    hit('hint', x, top + 2, px + spacing + it.w, fh - 4, { group: 'footer', name: it.g });
-    x += px + spacing;
-    label(ctx, env, it.text, size, x, top + L.hint.textShift, fh, col(t, `hint.${it.g}.text`), 'left');
-    x += it.w + spacing;
+    drawGlyph(ctx, t, 'footer', it.g, p.glyphX, top + Math.floor((fh - px) / 2), px, gc, pngPx, gc);
+    hit('hint', p.glyphX, top + 2, px + 6 + it.w, fh - 4, { group: 'footer', name: it.g });
+    label(ctx, env, it.text, size, p.textX, top + L.hint.textShift, fh, col(t, `hint.${it.g}.text`), 'left');
   }
+}
+
+// Where each footer hint's glyph and text start. Per hint the frontend lays
+// out SPACING, the glyph, a fixed 6 px (the glyph's right padding), the text,
+// then SPACING again (common/ui/common.c create_footer_glyph and
+// create_footer_text). The bar adds a fixed 12 px at the aligned edge, so
+// SPACING also moves the first hint from the left edge (the last from the
+// right edge); there is no separate key for that edge.
+export function hintPositions(t, px, widths) {
+  const W = SCREEN.w;
+  const sp = t.geo.hintSpacing;
+  const total = widths.reduce((n, w) => n + sp + px + 6 + w + sp, 0);
+  let x = t.footer.hints === 'left' ? 12 : t.footer.hints === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
+  return widths.map((w, index) => {
+    const glyphX = x + sp;
+    const textX = glyphX + px + 6;
+    x = textX + w + sp;
+    return { index, glyphX, textX, end: textX + w };
+  });
 }
 
 // muOS keeps the focused row in the middle of the list and scrolls by pixels,
@@ -596,7 +611,323 @@ function drawGrid(ctx, t, L, env, focus) {
   }
 }
 
-// env: { family, metrics, wallpaper (image or null), showTitle, focus }
+// ---------------------------------------------------------------- overlays
+
+export const OVERLAYS = [
+  ['none', 'None'],
+  ['message', 'Message'],
+  ['help', 'Help'],
+  ['dialog', 'Confirm'],
+  ['volume', 'Volume'],
+  ['brightness', 'Brightness'],
+  ['progress', 'Progress'],
+  ['keyboard', 'Keyboard'],
+  ['loading', 'Loading'],
+  ['charging', 'Charging'],
+];
+
+function dim(ctx, a) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  ctx.restore();
+}
+
+function frame(ctx, x, y, w, h, r, width, colour, a) {
+  if (a <= 0 || width <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  borderBox(ctx, x, y, w, h, r, 'frame', width, colour);
+  ctx.restore();
+}
+
+function hline(ctx, x, y, w, colour, a) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  ctx.fillStyle = colour;
+  ctx.fillRect(x, y, w, 1);
+  ctx.restore();
+}
+
+// A row of footer-style hints (glyph + text), centred in [x, x + w].
+function hintRow(ctx, t, env, items, x, y, w, h) {
+  const size = t.font.footer;
+  const px = L_hint(t);
+  const sp = t.geo.hintSpacing;
+  const parts = items.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  const total = parts.reduce((n, p) => n + sp + px + 6 + p.w + sp, 0);
+  let cx = x + Math.floor((w - total) / 2);
+  for (const p of parts) {
+    cx += sp;
+    drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
+    cx += px + 6;
+    label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    cx += p.w + sp;
+  }
+}
+
+function L_hint(t) {
+  return layout(t).hint.iconPx;
+}
+
+// Wrap text into lines no wider than maxW.
+function wrapLines(ctx, env, text, size, maxW) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  return lines;
+}
+
+// The message box (toasts and notices): common/ui/common.c build_message_panel.
+function drawMessage(ctx, t, L, env) {
+  const o = L.overlay;
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const w = SCREEN.w - 25;
+  const h = 2 * 2 + o.msgPadTop + box.height + o.msgPadBottom;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = SCREEN.h - L.footer.h - 5 - h;
+  fillBox(ctx, x, y, w, h, o.msgRadius, col(t, 'msg.fill'), col(t, 'msg.fillAlpha'));
+  frame(ctx, x, y, w, h, o.msgRadius, 2, col(t, 'msg.border'), col(t, 'msg.borderAlpha'));
+  label(ctx, env, 'Settings saved', size, SCREEN.w / 2, y + 2 + o.msgPadTop, box.height, col(t, 'msg.text'), 'center', w - 58);
+  hit('ovMessage', x, y, w, h);
+}
+
+// The help window: a fixed dark veil, then a window at 90% of the screen.
+function drawHelp(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, 155);
+  const w = Math.round(SCREEN.w * 0.9);
+  const h = Math.round(SCREEN.h * 0.9);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
+  frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const padX = Math.round(SCREEN.w * 0.025);
+  const inner = w - 4 - 2 * padX;
+  const ix = x + 2 + padX;
+  const titleH = box.height + 16;
+  label(ctx, env, 'Explore Content', size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
+  const lines = wrapLines(ctx, env, text, size, inner);
+  const gap = Math.round(SCREEN.h * 0.03);
+  let ty = y + 2 + titleH + gap;
+  for (const ln of lines) {
+    label(ctx, env, ln, size, ix, ty, box.height, col(t, 'help.text'), 'left');
+    ty += box.height + 5;
+  }
+  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.footer).height) + 16;
+  const ey = y + h - 2 - extraH;
+  hline(ctx, ix, ey, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  hintRow(ctx, t, env, [['ud', 'Scroll'], ['b', 'Close']], ix, ey + 1, inner, extraH - 1);
+  hit('ovHelp', x, y, w, h);
+}
+
+// Confirm dialogs: common/ui/dialogue.c dialogue_init.
+function drawDialog(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, col(t, 'dlg.dim'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const fbox = Math.max(L_hint(t), lineBox(env.metrics, t.font.footer).height);
+  const w = Math.round(SCREEN.w * 0.6);
+  const optH = box.height + 12;
+  const h = 2 + (box.height + 16) + 8 + 2 * optH + 8 + 1 + (fbox + 16);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.dlgRadius, col(t, 'dlg.fill'), col(t, 'dlg.fillAlpha'));
+  frame(ctx, x, y, w, h, o.dlgRadius, 1, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  const ix = x + 1 + 16;
+  const inner = w - 2 - 32;
+  let cy = y + 1;
+  label(ctx, env, 'Confirm Reboot', size, x + w / 2, cy + 8, box.height, col(t, 'dlg.title'), 'center', inner);
+  cy += box.height + 16;
+  hline(ctx, ix, cy - 1, inner, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  cy += 8;
+  [['Yes', false], ['No', true]].forEach(([text, sel]) => {
+    if (sel) fillBox(ctx, ix, cy, inner, optH, o.dlgSelRadius, col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'));
+    label(ctx, env, text, size, x + w / 2, cy, optH, sel ? col(t, 'dlg.option') : col(t, 'dlg.text'), 'center', inner);
+    cy += optH;
+  });
+  cy += 8;
+  hline(ctx, ix, cy, inner, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  hintRow(ctx, t, env, [['a', 'Select'], ['b', 'Back']], ix, cy + 1, inner, fbox + 16);
+  hit('ovDialog', x, y, w, h);
+}
+
+// Volume and brightness: common/ui/common.c, one set of BAR_* keys for both.
+function drawBar(ctx, t, L, env, kind) {
+  const o = L.overlay;
+  const w = o.barWidth;
+  const h = o.barHeight;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = o.barY;
+  fillBox(ctx, x, y, w, h, o.barRadius, col(t, 'bar.fill'), col(t, 'bar.fillAlpha'));
+  frame(ctx, x, y, w, h, o.barRadius, 2, col(t, 'bar.border'), col(t, 'bar.borderAlpha'));
+  // The icon is the system's bar/volume_N or bright_N glyph (replaceable in
+  // the Icons tab); this stand-in only marks its place and colour.
+  const ip = Math.min(h - 8, 28);
+  const pw = Math.min(o.barProgressWidth, w - 4);
+  const free = w - 4 - ip - pw;
+  const gap = Math.max(0, Math.floor(free / 3));
+  const icx = x + 2 + gap;
+  const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
+  ctx.save();
+  ctx.strokeStyle = iconColour;
+  ctx.fillStyle = iconColour;
+  ctx.lineWidth = 2;
+  const cy = y + h / 2;
+  if (kind === 'volume') {
+    ctx.beginPath();
+    ctx.moveTo(icx + ip * 0.15, cy - ip * 0.15);
+    ctx.lineTo(icx + ip * 0.35, cy - ip * 0.15);
+    ctx.lineTo(icx + ip * 0.6, cy - ip * 0.38);
+    ctx.lineTo(icx + ip * 0.6, cy + ip * 0.38);
+    ctx.lineTo(icx + ip * 0.35, cy + ip * 0.15);
+    ctx.lineTo(icx + ip * 0.15, cy + ip * 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(icx + ip * 0.62, cy, ip * 0.3, -0.8, 0.8);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(icx + ip / 2, cy, ip * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(icx + ip / 2 + Math.cos(a) * ip * 0.32, cy + Math.sin(a) * ip * 0.32);
+      ctx.lineTo(icx + ip / 2 + Math.cos(a) * ip * 0.46, cy + Math.sin(a) * ip * 0.46);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  const bx = icx + ip + gap;
+  const bh = o.barProgressHeight;
+  const by = Math.round(cy - bh / 2);
+  fillBox(ctx, bx, by, pw, bh, o.barProgressRadius, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, bx, by, Math.round(pw * 0.6), bh, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  hit('ovBar', x, y, w, h);
+}
+
+// Task progress (theme install, extraction): help window colours, bar colours,
+// dialogue dimming; it has no keys of its own.
+function drawProgress(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, col(t, 'dlg.dim'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const w = Math.round(SCREEN.w * 0.8);
+  const h = 2 + 16 + box.height + 12 + box.height + 12 + 14 + 12 + box.height + 16;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
+  frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const ix = x + 18;
+  const inner = w - 36;
+  let cy = y + 10;
+  label(ctx, env, 'Installing Theme', size, x + w / 2, cy, box.height, col(t, 'help.title'), 'center', inner);
+  cy += box.height + 12;
+  label(ctx, env, 'Extracting archive', size, ix, cy, box.height, col(t, 'item.text'), 'left', inner);
+  cy += box.height + 12;
+  fillBox(ctx, ix, cy, inner, 14, o.barProgressRadius, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, ix, cy, Math.round(inner * 0.45), 14, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  cy += 14 + 12;
+  label(ctx, env, '45%', size, ix, cy, box.height, col(t, 'help.text'), 'left', inner);
+  hit('ovProgress', x, y, w, h);
+}
+
+// On-screen keyboard: common/ui/osk.c (5/6 of the width, 5/9 of the height).
+function drawKeyboard(ctx, t, L, env) {
+  const o = L.overlay;
+  const w = Math.floor((SCREEN.w * 5) / 6);
+  const h = Math.floor((SCREEN.h * 5) / 9);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2) + 20;
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const eh = box.height + 12 + 4;
+  const ey = y - eh - 10;
+  fillBox(ctx, x, ey, w, eh, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
+  frame(ctx, x, ey, w, eh, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
+  label(ctx, env, 'Search…', size, x + 8, ey, eh, col(t, 'osk.text'), 'left');
+  fillBox(ctx, x, y, w, h, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
+  frame(ctx, x, y, w, h, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
+  const rows = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm,./', ['abc', ' ', 'OK']];
+  const gap = 10;
+  const ix = x + 2 + 10;
+  const iy = y + 2 + 10;
+  const iw = w - 4 - 15;
+  const ih = h - 4 - 15;
+  const rh = Math.floor((ih - gap * (rows.length - 1)) / rows.length);
+  rows.forEach((row, r) => {
+    const keys = typeof row === 'string' ? row.split('') : row;
+    const kw = (iw - gap * (keys.length - 1)) / keys.length;
+    keys.forEach((k, i) => {
+      const kx = Math.round(ix + i * (kw + gap));
+      const ky = iy + r * (rh + gap);
+      const focused = r === 1 && i === 0;
+      fillBox(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, focused ? col(t, 'osk.keyFocus') : col(t, 'osk.key'), focused ? col(t, 'osk.keyFocusAlpha') : col(t, 'osk.keyAlpha'));
+      if (focused) frame(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, 3, col(t, 'osk.keyBorderFocus'), col(t, 'osk.keyBorderFocusAlpha'));
+      else frame(ctx, kx, ky, Math.round(kw), rh, o.oskKeyRadius, 1, col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'));
+      label(ctx, env, k === ' ' ? '' : k, Math.min(size, rh - 4), kx + kw / 2, ky, rh, focused ? col(t, 'osk.textFocus') : col(t, 'osk.text'), 'center');
+    });
+  });
+  hit('ovKeyboard', x, ey, w, y + h - ey);
+}
+
+// Full-screen windows: muxmessage (content loading and other waits) and
+// muxcharge, each with a band a third (a quarter) of the screen tall,
+// moved from the centre by its Y key.
+function drawFullScreen(ctx, t, L, env, kind) {
+  const o = L.overlay;
+  const p = kind === 'loading' ? 'load' : 'charge';
+  ctx.save();
+  ctx.globalAlpha = col(t, `${p}.fillAlpha`) / 255;
+  ctx.fillStyle = col(t, `${p}.fill`);
+  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  ctx.restore();
+  const bh = kind === 'loading' ? Math.floor(SCREEN.h / 3) : Math.floor(SCREEN.h / 4);
+  const by = Math.floor((SCREEN.h - bh) / 2) + (kind === 'loading' ? o.loadY : o.chargeY);
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  if (kind === 'loading') {
+    label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, bh, col(t, 'load.text'), 'center', SCREEN.w - 25);
+  } else {
+    label(ctx, env, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - box.height, box.height, col(t, 'charge.text'), 'center');
+    label(ctx, env, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, box.height, col(t, 'charge.text'), 'center');
+  }
+  hit(kind === 'loading' ? 'ovLoading' : 'ovCharging', 0, 0, SCREEN.w, SCREEN.h);
+}
+
+function drawOverlay(ctx, t, L, env, kind) {
+  if (kind === 'message') drawMessage(ctx, t, L, env);
+  else if (kind === 'help') drawHelp(ctx, t, L, env);
+  else if (kind === 'dialog') drawDialog(ctx, t, L, env);
+  else if (kind === 'volume' || kind === 'brightness') drawBar(ctx, t, L, env, kind);
+  else if (kind === 'progress') drawProgress(ctx, t, L, env);
+  else if (kind === 'keyboard') drawKeyboard(ctx, t, L, env);
+  else if (kind === 'loading' || kind === 'charging') drawFullScreen(ctx, t, L, env, kind);
+}
+
+// env: { family, metrics, wallpaper (image or null), showTitle, focus, overlay }
 export function drawScreen(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);
@@ -618,6 +949,7 @@ export function drawScreen(ctx, theme, screen, env) {
   }
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen, focus);
+  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay);
   ctx.restore();
   regions = null;
 }

@@ -15,13 +15,74 @@
     "icon": "#4a453d",
     "iconFocus": "#b4492c"
   },
-  "wallpaper": { "mode": "flat" },
-  "font": { "id": "crimson", "list": 25, "header": 21, "footer": 20, "panel": 22 },
-  "list": { "items": 8, "padLeft": 20, "radius": 3, "focusFill": 255, "mark": "left", "markWidth": 3, "panelAlpha": 0, "glyphs": true, "margin": 12 },
-  "launcher": { "layout": "list" },
-  "header": { "height": 44, "barAlpha": 0, "clock": "left", "battery": true },
-  "footer": { "height": 42, "barAlpha": 0, "hints": "left" },
-  "icons": { "stroke": 1.5 },
-  "boxart": { "listWidth": 380 },
-  "overrides": {}
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "crimson",
+    "list": 25,
+    "header": 21,
+    "footer": 20,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 20,
+    "radius": 3,
+    "focusFill": 255,
+    "mark": "left",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 12
+  },
+  "launcher": {
+    "layout": "list"
+  },
+  "header": {
+    "height": 44,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 42,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.5
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "overrides": {
+    "msg.fill": "#fbf8f1",
+    "msg.border": "#24211c",
+    "help.fill": "#fbf8f1",
+    "help.border": "#c9bfae",
+    "help.title": "#24211c",
+    "dlg.fill": "#fbf8f1",
+    "dlg.border": "#c9bfae",
+    "dlg.dim": 110,
+    "bar.fill": "#fbf8f1",
+    "bar.border": "#c9bfae",
+    "bar.borderAlpha": 255,
+    "bar.icon": "#24211c",
+    "bar.value": "#b4492c",
+    "osk.key": "#fbf8f1",
+    "osk.keyBorder": "#c9bfae",
+    "osk.keyBorderAlpha": 255
+  },
+  "geo": {
+    "msgRadius": 2,
+    "helpRadius": 4,
+    "dlgRadius": 4,
+    "dlgSelRadius": 2,
+    "barRadius": 4,
+    "barProgressHeight": 6,
+    "barProgressRadius": 0,
+    "oskRadius": 4,
+    "oskKeyRadius": 2
+  }
 }

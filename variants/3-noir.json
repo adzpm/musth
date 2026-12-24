@@ -15,13 +15,92 @@
     "icon": "#4d4d4d",
     "iconFocus": "#ffffff"
   },
-  "wallpaper": { "mode": "flat" },
-  "font": { "id": "space-mono", "list": 21, "header": 17, "footer": 16, "panel": 22 },
-  "list": { "items": 8, "padLeft": 28, "radius": 0, "focusFill": 0, "mark": "none", "markWidth": 2, "panelAlpha": 0, "glyphs": false, "margin": 0 },
-  "launcher": { "layout": "row", "columns": 3, "labels": "current", "cellRadius": 0, "iconSize": 132, "cellAlpha": 0 },
-  "header": { "height": 40, "barAlpha": 0, "clock": "right", "battery": false },
-  "footer": { "height": 40, "barAlpha": 0, "hints": "hidden" },
-  "icons": { "stroke": 1.1 },
-  "boxart": { "listWidth": 360 },
-  "overrides": {}
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "space-mono",
+    "list": 21,
+    "header": 17,
+    "footer": 16,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 28,
+    "radius": 0,
+    "focusFill": 0,
+    "mark": "none",
+    "markWidth": 2,
+    "panelAlpha": 0,
+    "glyphs": false,
+    "margin": 0
+  },
+  "launcher": {
+    "layout": "row",
+    "columns": 3,
+    "labels": "current",
+    "cellRadius": 0,
+    "iconSize": 132,
+    "cellAlpha": 0
+  },
+  "header": {
+    "height": 40,
+    "barAlpha": 0,
+    "clock": "right",
+    "battery": false
+  },
+  "footer": {
+    "height": 40,
+    "barAlpha": 0,
+    "hints": "hidden"
+  },
+  "icons": {
+    "stroke": 1.1
+  },
+  "boxart": {
+    "listWidth": 360
+  },
+  "overrides": {
+    "msg.fill": "#000000",
+    "msg.border": "#ffffff",
+    "msg.text": "#ffffff",
+    "help.fill": "#000000",
+    "help.border": "#4d4d4d",
+    "help.title": "#ffffff",
+    "help.text": "#9a9a9a",
+    "dlg.fill": "#000000",
+    "dlg.border": "#4d4d4d",
+    "dlg.title": "#ffffff",
+    "dlg.selection": "#ffffff",
+    "dlg.option": "#000000",
+    "dlg.dim": 200,
+    "bar.fill": "#000000",
+    "bar.border": "#4d4d4d",
+    "bar.borderAlpha": 255,
+    "bar.track": "#262626",
+    "bar.value": "#ffffff",
+    "bar.icon": "#ffffff",
+    "osk.key": "#0d0d0d",
+    "osk.keyFocus": "#ffffff",
+    "osk.textFocus": "#000000",
+    "load.fill": "#000000",
+    "load.text": "#9a9a9a",
+    "charge.fill": "#000000",
+    "charge.text": "#9a9a9a"
+  },
+  "geo": {
+    "msgRadius": 0,
+    "helpRadius": 0,
+    "dlgRadius": 0,
+    "dlgSelRadius": 0,
+    "barRadius": 0,
+    "barHeight": 28,
+    "barY": 420,
+    "barProgressHeight": 2,
+    "barProgressRadius": 0,
+    "oskRadius": 0,
+    "oskKeyRadius": 0,
+    "loadY": 0
+  }
 }

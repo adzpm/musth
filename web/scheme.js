@@ -52,6 +52,9 @@ export const DEFAULT_THEME = {
     cellSize: null, cellGap: null, cellBorder: null, gridOffsetX: 0, gridOffsetY: 0, cellIconTop: null, cellTextPadBottom: 8, cellTextPadSide: 4,
     labelWidth: null, labelHeight: null, labelOffsetX: 0, labelOffsetY: 0, labelRadius: null, labelBorder: 0,
     labelPadLeft: null, labelPadRight: 0, labelPadTop: 0, labelPadBottom: 0,
+    msgRadius: null, msgPadTop: 8, msgPadBottom: 8, helpRadius: null, dlgRadius: null, dlgSelRadius: null,
+    barWidth: 615, barHeight: 42, barY: 384, barRadius: null, barProgressWidth: 550, barProgressHeight: 14, barProgressRadius: null,
+    oskRadius: null, oskKeyRadius: null, loadY: 165, chargeY: 165,
   },
 };
 
@@ -67,8 +70,11 @@ const GEO_RANGES = {
   cellTextPadBottom: [0, 60], cellTextPadSide: [0, 40],
   labelWidth: [40, 640], labelHeight: [16, 200], labelOffsetX: [-320, 320], labelOffsetY: [-240, 240], labelRadius: [0, 100],
   labelBorder: [0, 8], labelPadLeft: [0, 200], labelPadRight: [0, 200], labelPadTop: [0, 60], labelPadBottom: [0, 60],
+  msgRadius: [0, 40], msgPadTop: [0, 40], msgPadBottom: [0, 40], helpRadius: [0, 60], dlgRadius: [0, 60], dlgSelRadius: [0, 40],
+  barWidth: [80, 640], barHeight: [16, 160], barY: [0, 460], barRadius: [0, 80], barProgressWidth: [20, 620], barProgressHeight: [2, 60], barProgressRadius: [0, 30],
+  oskRadius: [0, 40], oskKeyRadius: [0, 30], loadY: [-240, 240], chargeY: [-240, 240],
 };
-const GEO_AUTO = new Set(['counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft']);
+const GEO_AUTO = new Set(['counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius']);
 
 const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
@@ -164,6 +170,61 @@ export const SLOTS = {
   'label.border': { part: 'nameLabel', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
   'label.borderAlpha': { part: 'nameLabel', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
   'label.fillAlpha': { part: 'nameLabel', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.launcher.cellAlpha },
+  // Overlays: windows the frontend draws over a screen.
+  'msg.fill': { part: 'ovMessage', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'msg.fillAlpha': { part: 'ovMessage', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'msg.border': { part: 'ovMessage', label: 'Border', link: 'Accent', from: (t) => t.colors.accent },
+  'msg.borderAlpha': { part: 'ovMessage', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'msg.text': { part: 'ovMessage', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'msg.success': { part: 'ovMessage', label: 'Border, success', link: 'green', from: () => '#4d9e4d' },
+  'msg.warning': { part: 'ovMessage', label: 'Border, warning', link: 'amber', from: () => '#d9a33a' },
+  'msg.error': { part: 'ovMessage', label: 'Border, error', link: 'red', from: () => '#c24b4b' },
+  'help.fill': { part: 'ovHelp', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t), shared: 'also the progress window' },
+  'help.fillAlpha': { part: 'ovHelp', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
+  'help.border': { part: 'ovHelp', label: 'Border and lines', link: 'Background, lines', from: (t) => lineOf(t), shared: 'also the progress window' },
+  'help.borderAlpha': { part: 'ovHelp', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'also the progress window' },
+  'help.title': { part: 'ovHelp', label: 'Title', link: 'Accent', from: (t) => t.colors.accent, shared: 'also the progress window' },
+  'help.text': { part: 'ovHelp', label: 'Text', link: 'Text', from: (t) => t.colors.text, shared: 'also the progress window' },
+  'dlg.fill': { part: 'ovDialog', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'dlg.fillAlpha': { part: 'ovDialog', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.border': { part: 'ovDialog', label: 'Border and lines', link: 'Background, lines', from: (t) => lineOf(t) },
+  'dlg.borderAlpha': { part: 'ovDialog', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.title': { part: 'ovDialog', label: 'Title', link: 'Accent', from: (t) => t.colors.accent },
+  'dlg.text': { part: 'ovDialog', label: 'Text and options', link: 'Text', from: (t) => t.colors.text },
+  'dlg.option': { part: 'ovDialog', label: 'Chosen option text', link: 'Focused text', from: (t) => t.colors.focusText },
+  'dlg.selection': { part: 'ovDialog', label: 'Chosen option fill', link: 'Focused item', from: (t) => t.colors.focus },
+  'dlg.selectionAlpha': { part: 'ovDialog', label: 'Chosen option opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'dlg.dim': { part: 'ovDialog', label: 'Screen dimming', link: 'medium', alpha: true, from: () => 160, shared: 'also the progress window' },
+  'bar.fill': { part: 'ovBar', label: 'Fill', link: 'Background, tinted', from: (t) => surfaceOf(t), shared: 'volume and brightness' },
+  'bar.fillAlpha': { part: 'ovBar', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume and brightness' },
+  'bar.border': { part: 'ovBar', label: 'Border', link: 'Background, lines', from: (t) => lineOf(t), shared: 'volume and brightness' },
+  'bar.borderAlpha': { part: 'ovBar', label: 'Border opacity', link: 'none', alpha: true, from: () => 0, shared: 'volume and brightness' },
+  'bar.icon': { part: 'ovBar', label: 'Icon', link: 'Text', from: (t) => t.colors.text, shared: 'volume and brightness' },
+  'bar.iconAlpha': { part: 'ovBar', label: 'Icon tint strength', link: 'full', alpha: true, from: () => 255, shared: 'volume and brightness' },
+  'bar.track': { part: 'ovBar', label: 'Track', link: 'Background, lines', from: (t) => lineOf(t), shared: 'volume, brightness and the progress window' },
+  'bar.trackAlpha': { part: 'ovBar', label: 'Track opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
+  'bar.value': { part: 'ovBar', label: 'Level', link: 'Accent', from: (t) => t.colors.accent, shared: 'volume, brightness and the progress window' },
+  'bar.valueAlpha': { part: 'ovBar', label: 'Level opacity', link: 'opaque', alpha: true, from: () => 255, shared: 'volume, brightness and the progress window' },
+  'osk.fill': { part: 'ovKeyboard', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'osk.fillAlpha': { part: 'ovKeyboard', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.border': { part: 'ovKeyboard', label: 'Border', link: 'Background, lines', from: (t) => lineOf(t) },
+  'osk.borderAlpha': { part: 'ovKeyboard', label: 'Border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.text': { part: 'ovKeyboard', label: 'Key text', link: 'Text', from: (t) => t.colors.text },
+  'osk.textFocus': { part: 'ovKeyboard', label: 'Focused key text', link: 'Focused text', from: (t) => t.colors.focusText },
+  'osk.key': { part: 'ovKeyboard', label: 'Key', link: 'Background, tinted', from: (t) => surfaceOf(t) },
+  'osk.keyAlpha': { part: 'ovKeyboard', label: 'Key opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.keyFocus': { part: 'ovKeyboard', label: 'Focused key', link: 'Focused item', from: (t) => t.colors.focus },
+  'osk.keyFocusAlpha': { part: 'ovKeyboard', label: 'Focused key opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'osk.keyBorder': { part: 'ovKeyboard', label: 'Key border', link: 'Background, lines', from: (t) => lineOf(t) },
+  'osk.keyBorderAlpha': { part: 'ovKeyboard', label: 'Key border opacity', link: 'none', alpha: true, from: () => 0 },
+  'osk.keyBorderFocus': { part: 'ovKeyboard', label: 'Focused key border', link: 'Accent', from: (t) => t.colors.accent },
+  'osk.keyBorderFocusAlpha': { part: 'ovKeyboard', label: 'Focused key border opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'load.fill': { part: 'ovLoading', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'load.fillAlpha': { part: 'ovLoading', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'load.text': { part: 'ovLoading', label: 'Text', link: 'Text', from: (t) => t.colors.text },
+  'charge.fill': { part: 'ovCharging', label: 'Fill', link: 'Background', from: (t) => t.colors.background },
+  'charge.fillAlpha': { part: 'ovCharging', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'charge.text': { part: 'ovCharging', label: 'Text', link: 'Text', from: (t) => t.colors.text },
 };
 for (const b of HINT_BUTTONS) {
   SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, link: 'Button icons', from: (t) => col(t, 'hint.glyph') };
@@ -171,6 +232,14 @@ for (const b of HINT_BUTTONS) {
 }
 
 // The colour (or opacity) a slot has in theme t.
+function surfaceOf(t) {
+  return mix(t.colors.background, t.colors.text, 0.1);
+}
+
+function lineOf(t) {
+  return mix(t.colors.background, t.colors.text, 0.28);
+}
+
 export function col(t, id) {
   const o = t.overrides && t.overrides[id];
   return o !== undefined ? o : SLOTS[id].from(t);
@@ -359,6 +428,21 @@ export function layout(t) {
       border: G.counterBorder,
     },
     boxart: { radius: G.boxartRadius ?? Math.min(t.list.radius, 12) },
+    overlay: {
+      msgRadius: G.msgRadius ?? Math.min(t.list.radius, 12),
+      msgPadTop: G.msgPadTop,
+      msgPadBottom: G.msgPadBottom,
+      helpRadius: G.helpRadius ?? Math.min(t.list.radius, 16),
+      dlgRadius: G.dlgRadius ?? Math.min(t.list.radius, 16),
+      dlgSelRadius: G.dlgSelRadius ?? Math.min(t.list.radius, 12),
+      barWidth: G.barWidth, barHeight: G.barHeight, barY: G.barY,
+      barRadius: G.barRadius ?? Math.min(t.list.radius, 12),
+      barProgressWidth: G.barProgressWidth, barProgressHeight: G.barProgressHeight,
+      barProgressRadius: G.barProgressRadius ?? Math.min(t.list.radius, 8),
+      oskRadius: G.oskRadius ?? Math.min(t.list.radius, 12),
+      oskKeyRadius: G.oskKeyRadius ?? Math.min(t.list.radius, 10),
+      loadY: G.loadY, chargeY: G.chargeY,
+    },
     plore: { width: t.boxart.listWidth - margin },
     grid: null,
   };
@@ -578,7 +662,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['FONT_HEADER_ICON_PAD_TOP', 0], ['FONT_HEADER_ICON_PAD_BOTTOM', 0],
     ['FONT_FOOTER_PAD_TOP', t.geo.footerTextPadTop], ['FONT_FOOTER_PAD_BOTTOM', t.geo.footerTextPadBottom],
     ['FONT_FOOTER_ICON_PAD_TOP', 0], ['FONT_FOOTER_ICON_PAD_BOTTOM', 0],
-    ['FONT_MESSAGE_PAD_TOP', 8], ['FONT_MESSAGE_PAD_BOTTOM', 8],
+    ['FONT_MESSAGE_PAD_TOP', L.overlay.msgPadTop], ['FONT_MESSAGE_PAD_BOTTOM', L.overlay.msgPadBottom],
     ['FONT_MESSAGE_ICON_PAD_TOP', 0], ['FONT_MESSAGE_ICON_PAD_BOTTOM', 0],
     ['FONT_LIST_PAD_TOP', 0], ['FONT_LIST_PAD_BOTTOM', 0],
     ['FONT_LIST_PAD_LEFT', L.list.textX],
@@ -631,18 +715,18 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['PADDING_RIGHT', t.geo.titlePadRight],
   ]));
   s.push(section('help', [
-    ['HELP_BACKGROUND', ini(c.surface)], ['HELP_BACKGROUND_ALPHA', 255],
-    ['HELP_BORDER', ini(c.line)], ['HELP_BORDER_ALPHA', 255],
-    ['HELP_CONTENT', ini(c.text)], ['HELP_TITLE', ini(c.accent)],
-    ['HELP_RADIUS', Math.min(t.list.radius, 16)],
+    ['HELP_BACKGROUND', ini(col(t, 'help.fill'))], ['HELP_BACKGROUND_ALPHA', col(t, 'help.fillAlpha')],
+    ['HELP_BORDER', ini(col(t, 'help.border'))], ['HELP_BORDER_ALPHA', col(t, 'help.borderAlpha')],
+    ['HELP_CONTENT', ini(col(t, 'help.text'))], ['HELP_TITLE', ini(col(t, 'help.title'))],
+    ['HELP_RADIUS', L.overlay.helpRadius],
   ]));
   s.push(section('dialogue', [
-    ['DIALOGUE_BACKGROUND', ini(c.surface)], ['DIALOGUE_BACKGROUND_ALPHA', 255],
-    ['DIALOGUE_BORDER', ini(c.line)], ['DIALOGUE_BORDER_ALPHA', 255],
-    ['DIALOGUE_TITLE', ini(c.accent)], ['DIALOGUE_CONTENT', ini(c.text)],
-    ['DIALOGUE_OPTION', ini(c.text)], ['DIALOGUE_DIM_ALPHA', 160],
-    ['DIALOGUE_SELECTION', ini(c.focus)], ['DIALOGUE_SELECTION_ALPHA', 255],
-    ['DIALOGUE_RADIUS_MAIN', Math.min(t.list.radius, 16)], ['DIALOGUE_RADIUS_SELECTED', Math.min(t.list.radius, 12)],
+    ['DIALOGUE_BACKGROUND', ini(col(t, 'dlg.fill'))], ['DIALOGUE_BACKGROUND_ALPHA', col(t, 'dlg.fillAlpha')],
+    ['DIALOGUE_BORDER', ini(col(t, 'dlg.border'))], ['DIALOGUE_BORDER_ALPHA', col(t, 'dlg.borderAlpha')],
+    ['DIALOGUE_TITLE', ini(col(t, 'dlg.title'))], ['DIALOGUE_CONTENT', ini(col(t, 'dlg.text'))],
+    ['DIALOGUE_OPTION', ini(col(t, 'dlg.option'))], ['DIALOGUE_DIM_ALPHA', col(t, 'dlg.dim')],
+    ['DIALOGUE_SELECTION', ini(col(t, 'dlg.selection'))], ['DIALOGUE_SELECTION_ALPHA', col(t, 'dlg.selectionAlpha')],
+    ['DIALOGUE_RADIUS_MAIN', L.overlay.dlgRadius], ['DIALOGUE_RADIUS_SELECTED', L.overlay.dlgSelRadius],
     ['DIALOGUE_SHADOW_COLOUR', '000000'], ['DIALOGUE_SHADOW_ALPHA', 0],
     ['DIALOGUE_SHADOW_X_OFFSET', 0], ['DIALOGUE_SHADOW_Y_OFFSET', 0],
     ['DIALOGUE_SHADOW_COLOUR_FOCUS', '000000'], ['DIALOGUE_SHADOW_ALPHA_FOCUS', 0],
@@ -701,44 +785,45 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['IMAGE_PREVIEW_RECOLOUR', ini(c.text)], ['IMAGE_PREVIEW_RECOLOUR_ALPHA', 0],
   ]));
   s.push(section('charging', [
-    ['CHARGER_BACKGROUND', ini(c.background)], ['CHARGER_BACKGROUND_ALPHA', 255],
-    ['CHARGER_TEXT', ini(c.text)], ['CHARGER_TEXT_ALPHA', 255], ['CHARGER_Y_POS', 165],
+    ['CHARGER_BACKGROUND', ini(col(t, 'charge.fill'))], ['CHARGER_BACKGROUND_ALPHA', col(t, 'charge.fillAlpha')],
+    ['CHARGER_TEXT', ini(col(t, 'charge.text'))], ['CHARGER_TEXT_ALPHA', 255], ['CHARGER_Y_POS', L.overlay.chargeY],
   ]));
   s.push(section('verbose', [
-    ['VERBOSE_BOOT_BACKGROUND', ini(c.background)], ['VERBOSE_BOOT_BACKGROUND_ALPHA', 255],
-    ['VERBOSE_BOOT_TEXT', ini(c.text)], ['VERBOSE_BOOT_TEXT_ALPHA', 255], ['VERBOSE_BOOT_Y_POS', 165],
+    ['VERBOSE_BOOT_BACKGROUND', ini(col(t, 'load.fill'))], ['VERBOSE_BOOT_BACKGROUND_ALPHA', col(t, 'load.fillAlpha')],
+    ['VERBOSE_BOOT_TEXT', ini(col(t, 'load.text'))], ['VERBOSE_BOOT_TEXT_ALPHA', 255], ['VERBOSE_BOOT_Y_POS', L.overlay.loadY],
   ]));
   s.push(section('keyboard', [
-    ['OSK_BACKGROUND', ini(c.background)], ['OSK_BACKGROUND_ALPHA', 255],
-    ['OSK_BORDER', ini(c.line)], ['OSK_BORDER_ALPHA', 255], ['OSK_RADIUS', Math.min(t.list.radius, 12)],
-    ['OSK_TEXT', ini(c.text)], ['OSK_TEXT_ALPHA', 255],
-    ['OSK_TEXT_FOCUS', ini(c.focusText)], ['OSK_TEXT_FOCUS_ALPHA', 255],
-    ['OSK_ITEM_BACKGROUND', ini(c.surface)], ['OSK_ITEM_BACKGROUND_ALPHA', 255],
-    ['OSK_ITEM_BACKGROUND_FOCUS', ini(c.focus)], ['OSK_ITEM_BACKGROUND_FOCUS_ALPHA', 255],
-    ['OSK_ITEM_BORDER', ini(c.line)], ['OSK_ITEM_BORDER_ALPHA', 0],
-    ['OSK_ITEM_BORDER_FOCUS', ini(c.accent)], ['OSK_ITEM_BORDER_FOCUS_ALPHA', 255],
-    ['OSK_ITEM_RADIUS', Math.min(t.list.radius, 10)],
+    ['OSK_BACKGROUND', ini(col(t, 'osk.fill'))], ['OSK_BACKGROUND_ALPHA', col(t, 'osk.fillAlpha')],
+    ['OSK_BORDER', ini(col(t, 'osk.border'))], ['OSK_BORDER_ALPHA', col(t, 'osk.borderAlpha')], ['OSK_RADIUS', L.overlay.oskRadius],
+    ['OSK_TEXT', ini(col(t, 'osk.text'))], ['OSK_TEXT_ALPHA', 255],
+    ['OSK_TEXT_FOCUS', ini(col(t, 'osk.textFocus'))], ['OSK_TEXT_FOCUS_ALPHA', 255],
+    ['OSK_ITEM_BACKGROUND', ini(col(t, 'osk.key'))], ['OSK_ITEM_BACKGROUND_ALPHA', col(t, 'osk.keyAlpha')],
+    ['OSK_ITEM_BACKGROUND_FOCUS', ini(col(t, 'osk.keyFocus'))], ['OSK_ITEM_BACKGROUND_FOCUS_ALPHA', col(t, 'osk.keyFocusAlpha')],
+    ['OSK_ITEM_BORDER', ini(col(t, 'osk.keyBorder'))], ['OSK_ITEM_BORDER_ALPHA', col(t, 'osk.keyBorderAlpha')],
+    ['OSK_ITEM_BORDER_FOCUS', ini(col(t, 'osk.keyBorderFocus'))], ['OSK_ITEM_BORDER_FOCUS_ALPHA', col(t, 'osk.keyBorderFocusAlpha')],
+    ['OSK_ITEM_RADIUS', L.overlay.oskKeyRadius],
     ['OSK_ITEM_SHADOW_COLOUR', '000000'], ['OSK_ITEM_SHADOW_ALPHA', 0],
     ['OSK_ITEM_SHADOW_X_OFFSET', 0], ['OSK_ITEM_SHADOW_Y_OFFSET', 0],
     ['OSK_ITEM_SHADOW_COLOUR_FOCUS', '000000'], ['OSK_ITEM_SHADOW_ALPHA_FOCUS', 0],
     ['OSK_ITEM_SHADOW_X_OFFSET_FOCUS', 0], ['OSK_ITEM_SHADOW_Y_OFFSET_FOCUS', 0],
   ]));
   s.push(section('notification', [
-    ['MSG_BACKGROUND', ini(c.surface)], ['MSG_BACKGROUND_ALPHA', 255],
-    ['MSG_BORDER', ini(c.accent)], ['MSG_BORDER_ALPHA', 255],
-    ['MSG_RADIUS', Math.min(t.list.radius, 12)],
-    ['MSG_TEXT', ini(c.text)], ['MSG_TEXT_ALPHA', 255],
-    ['MSG_LEVEL_SUCCESS', '4D9E4D'], ['MSG_LEVEL_WARNING', 'D9A33A'], ['MSG_LEVEL_ERROR', 'C24B4B'],
+    ['MSG_BACKGROUND', ini(col(t, 'msg.fill'))], ['MSG_BACKGROUND_ALPHA', col(t, 'msg.fillAlpha')],
+    ['MSG_BORDER', ini(col(t, 'msg.border'))], ['MSG_BORDER_ALPHA', col(t, 'msg.borderAlpha')],
+    ['MSG_RADIUS', L.overlay.msgRadius],
+    ['MSG_TEXT', ini(col(t, 'msg.text'))], ['MSG_TEXT_ALPHA', 255],
+    ['MSG_LEVEL_SUCCESS', ini(col(t, 'msg.success'))], ['MSG_LEVEL_WARNING', ini(col(t, 'msg.warning'))], ['MSG_LEVEL_ERROR', ini(col(t, 'msg.error'))],
   ]));
   s.push(section('bar', [
-    ['BAR_BACKGROUND', ini(c.surface)], ['BAR_BACKGROUND_ALPHA', 255],
-    ['BAR_BORDER', ini(c.line)], ['BAR_BORDER_ALPHA', 0],
-    ['BAR_RADIUS', Math.min(t.list.radius, 12)],
-    ['BAR_PROGRESS_BACKGROUND', ini(c.line)], ['BAR_PROGRESS_BACKGROUND_ALPHA', 255],
-    ['BAR_PROGRESS_ACTIVE_BACKGROUND', ini(c.accent)], ['BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA', 255],
-    ['BAR_PROGRESS_RADIUS', Math.min(t.list.radius, 8)],
-    ['BAR_ICON', ini(c.text)], ['BAR_ICON_ALPHA', 255],
-    ['BAR_HEIGHT', 42], ['BAR_PROGRESS_HEIGHT', 14],
+    ['BAR_WIDTH', L.overlay.barWidth], ['BAR_HEIGHT', L.overlay.barHeight], ['BAR_Y_POS', L.overlay.barY],
+    ['BAR_BACKGROUND', ini(col(t, 'bar.fill'))], ['BAR_BACKGROUND_ALPHA', col(t, 'bar.fillAlpha')],
+    ['BAR_BORDER', ini(col(t, 'bar.border'))], ['BAR_BORDER_ALPHA', col(t, 'bar.borderAlpha')],
+    ['BAR_RADIUS', L.overlay.barRadius],
+    ['BAR_PROGRESS_WIDTH', L.overlay.barProgressWidth], ['BAR_PROGRESS_HEIGHT', L.overlay.barProgressHeight],
+    ['BAR_PROGRESS_BACKGROUND', ini(col(t, 'bar.track'))], ['BAR_PROGRESS_BACKGROUND_ALPHA', col(t, 'bar.trackAlpha')],
+    ['BAR_PROGRESS_ACTIVE_BACKGROUND', ini(col(t, 'bar.value'))], ['BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA', col(t, 'bar.valueAlpha')],
+    ['BAR_PROGRESS_RADIUS', L.overlay.barProgressRadius],
+    ['BAR_ICON', ini(col(t, 'bar.icon'))], ['BAR_ICON_ALPHA', col(t, 'bar.iconAlpha')],
   ]));
   s.push(section('roll', [
     ['ROLL_TEXT', ini(c.muted)], ['ROLL_TEXT_ALPHA', 255],

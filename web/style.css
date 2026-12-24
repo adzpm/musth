@@ -154,3 +154,7 @@ figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
 .icon-tile .state { color: var(--muted); }
 .icon-tile.replaced .state { color: var(--accent); }
 .icon-tile button { font-size: 11px; padding: 1px 6px; }
+
+.overlay-pick { margin-left: 12px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.ov-block { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 6px; }
+.ov-block > summary { cursor: pointer; font-weight: 600; margin: 4px 0; }

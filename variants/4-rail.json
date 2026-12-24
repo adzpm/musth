@@ -15,13 +15,85 @@
     "icon": "#52606d",
     "iconFocus": "#ffffff"
   },
-  "wallpaper": { "mode": "flat" },
-  "font": { "id": "varela-round", "list": 22, "header": 18, "footer": 18, "panel": 34 },
-  "list": { "items": 8, "padLeft": 16, "radius": 10, "focusFill": 255, "mark": "none", "markWidth": 3, "panelAlpha": 0, "glyphs": true, "margin": 12 },
-  "launcher": { "layout": "rail", "labels": "current", "cellRadius": 18, "iconSize": 52, "cellAlpha": 0 },
-  "header": { "height": 42, "barAlpha": 0, "clock": "left", "battery": true },
-  "footer": { "height": 42, "barAlpha": 0, "hints": "left" },
-  "icons": { "stroke": 1.75 },
-  "boxart": { "listWidth": 384 },
-  "overrides": {"label.text": "#2f6f5e"}
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "varela-round",
+    "list": 22,
+    "header": 18,
+    "footer": 18,
+    "panel": 34
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 16,
+    "radius": 10,
+    "focusFill": 255,
+    "mark": "none",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 12
+  },
+  "launcher": {
+    "layout": "rail",
+    "labels": "current",
+    "cellRadius": 18,
+    "iconSize": 52,
+    "cellAlpha": 0
+  },
+  "header": {
+    "height": 42,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 42,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.75
+  },
+  "boxart": {
+    "listWidth": 384
+  },
+  "overrides": {
+    "label.text": "#2f6f5e",
+    "msg.fill": "#ffffff",
+    "msg.border": "#2f6f5e",
+    "help.fill": "#ffffff",
+    "help.border": "#d5dade",
+    "help.title": "#2f6f5e",
+    "dlg.fill": "#ffffff",
+    "dlg.border": "#d5dade",
+    "dlg.selection": "#2f6f5e",
+    "dlg.option": "#ffffff",
+    "dlg.dim": 120,
+    "bar.fill": "#ffffff",
+    "bar.track": "#d5dade",
+    "bar.value": "#2f6f5e",
+    "bar.icon": "#52606d",
+    "osk.key": "#ffffff",
+    "osk.keyFocus": "#2f6f5e",
+    "osk.textFocus": "#ffffff"
+  },
+  "geo": {
+    "msgRadius": 18,
+    "msgPadTop": 10,
+    "msgPadBottom": 10,
+    "helpRadius": 18,
+    "dlgRadius": 18,
+    "dlgSelRadius": 12,
+    "barRadius": 21,
+    "barWidth": 360,
+    "barY": 30,
+    "barProgressWidth": 260,
+    "barProgressHeight": 8,
+    "barProgressRadius": 4,
+    "oskRadius": 18,
+    "oskKeyRadius": 10
+  }
 }

@@ -378,6 +378,60 @@ const SLOT_KEYS = {
   'label.fillAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BACKGROUND_ALPHA'],
   'label.border': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER'],
   'label.borderAlpha': ['muxlaunch', 'grid', 'CURRENT_ITEM_LABEL_BORDER_ALPHA'],
+  'msg.fill': ['default', 'notification', 'MSG_BACKGROUND'],
+  'msg.fillAlpha': ['default', 'notification', 'MSG_BACKGROUND_ALPHA'],
+  'msg.border': ['default', 'notification', 'MSG_BORDER'],
+  'msg.borderAlpha': ['default', 'notification', 'MSG_BORDER_ALPHA'],
+  'msg.text': ['default', 'notification', 'MSG_TEXT'],
+  'msg.success': ['default', 'notification', 'MSG_LEVEL_SUCCESS'],
+  'msg.warning': ['default', 'notification', 'MSG_LEVEL_WARNING'],
+  'msg.error': ['default', 'notification', 'MSG_LEVEL_ERROR'],
+  'help.fill': ['default', 'help', 'HELP_BACKGROUND'],
+  'help.fillAlpha': ['default', 'help', 'HELP_BACKGROUND_ALPHA'],
+  'help.border': ['default', 'help', 'HELP_BORDER'],
+  'help.borderAlpha': ['default', 'help', 'HELP_BORDER_ALPHA'],
+  'help.title': ['default', 'help', 'HELP_TITLE'],
+  'help.text': ['default', 'help', 'HELP_CONTENT'],
+  'dlg.fill': ['default', 'dialogue', 'DIALOGUE_BACKGROUND'],
+  'dlg.fillAlpha': ['default', 'dialogue', 'DIALOGUE_BACKGROUND_ALPHA'],
+  'dlg.border': ['default', 'dialogue', 'DIALOGUE_BORDER'],
+  'dlg.borderAlpha': ['default', 'dialogue', 'DIALOGUE_BORDER_ALPHA'],
+  'dlg.title': ['default', 'dialogue', 'DIALOGUE_TITLE'],
+  'dlg.text': ['default', 'dialogue', 'DIALOGUE_CONTENT'],
+  'dlg.option': ['default', 'dialogue', 'DIALOGUE_OPTION'],
+  'dlg.selection': ['default', 'dialogue', 'DIALOGUE_SELECTION'],
+  'dlg.selectionAlpha': ['default', 'dialogue', 'DIALOGUE_SELECTION_ALPHA'],
+  'dlg.dim': ['default', 'dialogue', 'DIALOGUE_DIM_ALPHA'],
+  'bar.fill': ['default', 'bar', 'BAR_BACKGROUND'],
+  'bar.fillAlpha': ['default', 'bar', 'BAR_BACKGROUND_ALPHA'],
+  'bar.border': ['default', 'bar', 'BAR_BORDER'],
+  'bar.borderAlpha': ['default', 'bar', 'BAR_BORDER_ALPHA'],
+  'bar.icon': ['default', 'bar', 'BAR_ICON'],
+  'bar.iconAlpha': ['default', 'bar', 'BAR_ICON_ALPHA'],
+  'bar.track': ['default', 'bar', 'BAR_PROGRESS_BACKGROUND'],
+  'bar.trackAlpha': ['default', 'bar', 'BAR_PROGRESS_BACKGROUND_ALPHA'],
+  'bar.value': ['default', 'bar', 'BAR_PROGRESS_ACTIVE_BACKGROUND'],
+  'bar.valueAlpha': ['default', 'bar', 'BAR_PROGRESS_ACTIVE_BACKGROUND_ALPHA'],
+  'osk.fill': ['default', 'keyboard', 'OSK_BACKGROUND'],
+  'osk.fillAlpha': ['default', 'keyboard', 'OSK_BACKGROUND_ALPHA'],
+  'osk.border': ['default', 'keyboard', 'OSK_BORDER'],
+  'osk.borderAlpha': ['default', 'keyboard', 'OSK_BORDER_ALPHA'],
+  'osk.text': ['default', 'keyboard', 'OSK_TEXT'],
+  'osk.textFocus': ['default', 'keyboard', 'OSK_TEXT_FOCUS'],
+  'osk.key': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND'],
+  'osk.keyAlpha': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_ALPHA'],
+  'osk.keyFocus': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_FOCUS'],
+  'osk.keyFocusAlpha': ['default', 'keyboard', 'OSK_ITEM_BACKGROUND_FOCUS_ALPHA'],
+  'osk.keyBorder': ['default', 'keyboard', 'OSK_ITEM_BORDER'],
+  'osk.keyBorderAlpha': ['default', 'keyboard', 'OSK_ITEM_BORDER_ALPHA'],
+  'osk.keyBorderFocus': ['default', 'keyboard', 'OSK_ITEM_BORDER_FOCUS'],
+  'osk.keyBorderFocusAlpha': ['default', 'keyboard', 'OSK_ITEM_BORDER_FOCUS_ALPHA'],
+  'load.fill': ['default', 'verbose', 'VERBOSE_BOOT_BACKGROUND'],
+  'load.fillAlpha': ['default', 'verbose', 'VERBOSE_BOOT_BACKGROUND_ALPHA'],
+  'load.text': ['default', 'verbose', 'VERBOSE_BOOT_TEXT'],
+  'charge.fill': ['default', 'charging', 'CHARGER_BACKGROUND'],
+  'charge.fillAlpha': ['default', 'charging', 'CHARGER_BACKGROUND_ALPHA'],
+  'charge.text': ['default', 'charging', 'CHARGER_TEXT'],
 };
 for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
   SLOT_KEYS[`hint.${b}.glyph`] = ['default', 'navigation', `NAV_${b.toUpperCase()}_GLYPH`];
@@ -537,4 +591,42 @@ test('glyph list: musth-drawn icons and every source-found name are included', (
 test('web/glyphs.js is what tools/glyph_names.py generates', { skip: !process.env.MUSTH_FRONTEND }, async () => {
   const out = execFileSync('python3', [join(root, 'tools', 'glyph_names.py'), process.env.MUSTH_FRONTEND, process.env.MUSTH_SYSTEM_GLYPHS], { encoding: 'utf8' });
   assert.equal(out, await readFile(join(root, 'web', 'glyphs.js'), 'utf8'));
+});
+
+import { hintPositions } from '../web/render.js';
+
+test('overlay geometry reaches its keys', () => {
+  const geo = { msgRadius: 6, msgPadTop: 11, msgPadBottom: 12, helpRadius: 7, dlgRadius: 8, dlgSelRadius: 3, barWidth: 400, barHeight: 30, barY: 50, barRadius: 9, barProgressWidth: 300, barProgressHeight: 5, barProgressRadius: 2, oskRadius: 4, oskKeyRadius: 1, loadY: -20, chargeY: 30 };
+  const d = parseIni(schemeFiles({ geo })['640x480/scheme/default.ini']);
+  const want = {
+    notification: { MSG_RADIUS: 6 }, font: { FONT_MESSAGE_PAD_TOP: 11, FONT_MESSAGE_PAD_BOTTOM: 12 }, help: { HELP_RADIUS: 7 },
+    dialogue: { DIALOGUE_RADIUS_MAIN: 8, DIALOGUE_RADIUS_SELECTED: 3 },
+    bar: { BAR_WIDTH: 400, BAR_HEIGHT: 30, BAR_Y_POS: 50, BAR_RADIUS: 9, BAR_PROGRESS_WIDTH: 300, BAR_PROGRESS_HEIGHT: 5, BAR_PROGRESS_RADIUS: 2 },
+    keyboard: { OSK_RADIUS: 4, OSK_ITEM_RADIUS: 1 }, verbose: { VERBOSE_BOOT_Y_POS: -20 }, charging: { CHARGER_Y_POS: 30 },
+  };
+  for (const [sec, keys] of Object.entries(want)) for (const [k, v] of Object.entries(keys)) assert.equal(d[sec][k], String(v), k);
+  // Defaults are the frontend's own: a 615 x 42 bar 384 px from the top.
+  const def = parseIni(schemeFiles({})['640x480/scheme/default.ini']);
+  assert.deepEqual([def.bar.BAR_WIDTH, def.bar.BAR_HEIGHT, def.bar.BAR_Y_POS, def.bar.BAR_PROGRESS_WIDTH], ['615', '42', '384', '550']);
+});
+
+test('each variant has its own overlay look', async () => {
+  const looks = new Set();
+  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
+    const t = normalize(JSON.parse(await readFile(join(root, 'variants', `${f}.json`), 'utf8')));
+    const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
+    looks.add(JSON.stringify([d.notification, d.help, d.dialogue, d.bar, d.keyboard]));
+    assert.ok(Object.keys(t.overrides).some((k) => /^(msg|help|dlg|bar|osk)\./.test(k)), f);
+  }
+  assert.equal(looks.size, 4);
+});
+
+test('footer hints: spacing sits around each hint, icon to text is a fixed 6 px', () => {
+  const t = normalize({ footer: { hints: 'left' }, geo: { hintSpacing: 20 } });
+  const [a, b] = hintPositions(t, 30, [50, 40]);
+  assert.equal(a.glyphX, 12 + 20); // the bar's fixed 12 px, then SPACING
+  assert.equal(a.textX, a.glyphX + 30 + 6);
+  assert.equal(b.glyphX, a.end + 20 + 20); // SPACING after the text and before the next icon
+  const r = hintPositions(normalize({ footer: { hints: 'right' }, geo: { hintSpacing: 20 } }), 30, [50, 40]);
+  assert.equal(r[1].end, 640 - 12 - 20);
 });

@@ -15,13 +15,75 @@
     "icon": "#a9a69f",
     "iconFocus": "#d9a521"
   },
-  "wallpaper": { "mode": "flat" },
-  "font": { "id": "lato", "list": 22, "header": 19, "footer": 18, "panel": 21 },
-  "list": { "items": 9, "padLeft": 18, "radius": 6, "focusFill": 255, "mark": "left", "markWidth": 3, "panelAlpha": 0, "glyphs": true, "margin": 0 },
-  "launcher": { "layout": "grid", "labels": "current", "cellRadius": 12, "iconSize": 60, "cellAlpha": 255 },
-  "header": { "height": 42, "barAlpha": 0, "clock": "left", "battery": true },
-  "footer": { "height": 42, "barAlpha": 0, "hints": "left" },
-  "icons": { "stroke": 1.6 },
-  "boxart": { "listWidth": 372 },
-  "overrides": {}
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "lato",
+    "list": 22,
+    "header": 19,
+    "footer": 18,
+    "panel": 21
+  },
+  "list": {
+    "items": 9,
+    "padLeft": 18,
+    "radius": 6,
+    "focusFill": 255,
+    "mark": "left",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 0
+  },
+  "launcher": {
+    "layout": "grid",
+    "labels": "current",
+    "cellRadius": 12,
+    "iconSize": 60,
+    "cellAlpha": 255
+  },
+  "header": {
+    "height": 42,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 42,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.6
+  },
+  "boxart": {
+    "listWidth": 372
+  },
+  "overrides": {
+    "msg.fill": "#262624",
+    "msg.border": "#d9a521",
+    "help.border": "#3a3936",
+    "dlg.border": "#3a3936",
+    "dlg.selection": "#d9a521",
+    "dlg.option": "#1c1c1b",
+    "bar.value": "#d9a521",
+    "bar.track": "#3a3936",
+    "osk.keyFocus": "#d9a521",
+    "osk.textFocus": "#1c1c1b"
+  },
+  "geo": {
+    "msgRadius": 10,
+    "helpRadius": 12,
+    "dlgRadius": 12,
+    "dlgSelRadius": 8,
+    "barRadius": 12,
+    "barWidth": 420,
+    "barY": 400,
+    "barProgressWidth": 340,
+    "barProgressHeight": 10,
+    "barProgressRadius": 5,
+    "oskRadius": 12,
+    "oskKeyRadius": 8
+  }
 }

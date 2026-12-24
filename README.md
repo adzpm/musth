@@ -162,6 +162,26 @@ A border in 2606.0 narrows the inside of a box on all four sides, whichever
 sides it is drawn on, so a list mark moves the text right by its width;
 the preview does the same.
 
+## Overlays
+
+"Over it" next to the screen tabs draws a window over the preview the way
+2606.0 does; click it to edit it. The same controls are under Overlays in
+the side panel.
+
+| Overlay | Own colours | Geometry | Fixed in 2606.0 |
+| --- | --- | --- | --- |
+| Message box (toasts, notices) | fill, border, text, success/warning/error border | radius, text padding top/bottom | width (screen − 25), place (5 px above the footer), 2 px border |
+| Help window | fill, border/lines, title, text (shared with progress) | radius (shared with progress) | 90% size, dark veil, padding, border widths |
+| Confirm dialog | fill, border/lines, title, text, chosen option text and fill, screen dimming (shared with progress) | radius, chosen option radius | 60% width, padding, 1 px border; text shadows not offered |
+| Volume and brightness bar (one set of keys) | fill, border, icon tint, track, level (track and level shared with progress) | width, height, from top, radius, track width/height/radius | 2 px border; the icon is the system bar icon |
+| Progress window | none of its own: help, bar and dialog keys | – | 80% width |
+| Keyboard | fill, border, key, focused key, key text, key borders | radius, key radius | 5/6 × 5/9 size, gaps, border widths; key shadows not offered |
+| Loading screen (muxmessage) | fill, text | text band offset from centre | full screen, band a third tall |
+| Charging screen | fill, text | text band offset from centre | full screen, band a quarter tall |
+
+The `[roll]` keys colour the passcode roller, a screen rather than an
+overlay; they follow the palette and are not previewed.
+
 ## Animations
 
 What a 2606.0 theme controls: the moving background (an MP4 video, and so
