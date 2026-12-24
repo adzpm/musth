@@ -14,7 +14,12 @@
 //
 // The local server transport needs `python3 server.py`: the page it serves
 // carries a token, and the API lives next to the page (relative URLs, so the
-// page also works from a sub-path).
+// page also works from a sub-path). The other one is ADB over WebUSB from
+// the browser itself (adb-transport.js), for the page served as plain files.
+// pickTransport chooses: the server's when the page came from it, WebUSB
+// otherwise; the console line says which one is in use.
+
+import { usbTransport } from './adb-transport.js';
 
 const TOKEN_PLACEHOLDER = '__MUSTH_' + 'TOKEN__';
 
@@ -33,6 +38,7 @@ export function serverTransport(doc = document) {
   };
   return {
     name: 'local server',
+    kind: 'server',
     available,
     unavailableText: 'Sending to a console needs the local server: run python3 server.py and open the page it serves.',
     async status() {
@@ -51,8 +57,19 @@ export function serverTransport(doc = document) {
   };
 }
 
+export function pickTransport(doc = document, usb = globalThis.navigator && globalThis.navigator.usb) {
+  const server = serverTransport(doc);
+  return server.available ? server : usbTransport({ usb });
+}
+
 // Text for each state a transport reports.
 export const STATE_TEXT = {
+  'no-webusb': 'this browser has no WebUSB: use desktop Chrome, Edge or Opera, or run python3 server.py',
+  'no-device-chosen': 'no console chosen: plug it in, then press Connect',
+  claimed: 'the desktop adb server is holding the console: run “adb kill-server”, then Check again',
+  auth: 'the console asks for an adb key, which this page does not give: use python3 server.py',
+  stalled: 'the console stopped answering: replug the cable, then Check again',
+  'no-interface': 'the chosen device has no adb interface: turn on ADB (USB debugging) on the console',
   'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
   'no-device': 'no console connected',
   several: 'more than one device connected; unplug the others',

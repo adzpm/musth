@@ -16,13 +16,15 @@ import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_S
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
-import { serverTransport, STATE_TEXT, glyphWarning } from './console.js';
+import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { confirmDiscard } from './discard.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
-// The console transport (console.js): the local server's for now.
-export const transport = serverTransport();
+// The console transport (console.js): the local server's when the page came
+// from python3 server.py, ADB over WebUSB in this browser otherwise.
+export const transport = pickTransport();
+const VIA = transport.kind === 'usb' ? 'USB' : 'the local server';
 
 export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
 export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
@@ -1184,7 +1186,7 @@ export async function checkConsole() {
 export function consoleLine(s = consoleState.status) {
   if (!transport.available) return transport.unavailableText;
   if (s.state === 'checking') return 'Checking the console…';
-  if (s.connected) return `Connected · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
+  if (s.connected) return `Connected over ${VIA} · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
   return `${STATE_TEXT[s.state] || 'not connected'}${s.state === 'error' && s.message ? `: ${s.message}` : ''}`.replace(/^./, (c) => c.toUpperCase());
 }
 
@@ -1238,6 +1240,26 @@ export function glyphOverrideText(s = consoleState.status, t = state.theme) {
   return Object.keys(o).length ? glyphWarning(o, themeGlyphSizes(normalize(t))) : '';
 }
 
+// The browser's own device chooser, only from a click (Connect, or Choose
+// another console): requestDevice is the first thing connect() does. A
+// cancelled chooser is not an error.
+const CONNECT_STATES = new Set(['no-device-chosen', 'no-device', 'several', 'no-interface']);
+
+export async function connectConsole() {
+  try {
+    await transport.connect();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return;
+    throw e;
+  }
+}
+
+// Leaving mid-send is safe for the console (see adb-transport.js), but the
+// theme would not be applied; the browser asks first.
+addEventListener('beforeunload', (e) => {
+  if (consoleState.running) e.preventDefault();
+});
+
 export function removable(s = consoleState.status) {
   return (s.installed || []).filter((f) => f !== s.active);
 }
@@ -1255,11 +1277,14 @@ export function consoleWidget() {
   const dot = el('span', 'dot');
   const text = el('span', 'console-text');
   const send = el('button', 'primary', 'Send to console');
+  const connect = el('button', 'primary', 'Connect…');
   const more = el('button', 'mini', '•••');
   more.dataset.popAnchor = '1';
   more.setAttribute('aria-label', 'More console actions');
-  for (const b of [send, more]) b.type = 'button';
+  connect.title = 'Choose the console in the browser’s USB list (once; later visits find it by themselves)';
+  for (const b of [send, connect, more]) b.type = 'button';
   send.addEventListener('click', () => consoleAction(sendToConsole));
+  connect.addEventListener('click', () => consoleAction(connectConsole));
   more.addEventListener('click', () => {
     const s = consoleState.status;
     const m = el('div', 'menu');
@@ -1267,6 +1292,7 @@ export function consoleWidget() {
       ['Capture console screen', () => consoleAction(() => capture()), s.connected],
       [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
       ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
+      ...(transport.needsConnect ? [['Choose another console…', () => consoleAction(connectConsole), true]] : []),
       ['Check again', () => checkConsole(), true],
     ];
     for (const [label, fn, ok] of items) {
@@ -1284,20 +1310,26 @@ export function consoleWidget() {
   const glyphWarn = el('button', 'storage-warn console-warn', 'Icon sizes set on the console');
   glyphWarn.type = 'button';
   glyphWarn.addEventListener('click', () => toast(glyphOverrideText()));
-  wrap.append(dot, text, glyphWarn, send, more);
+  wrap.append(dot, text, glyphWarn, send, connect, more);
   if (!transport.available) {
     more.hidden = true;
     send.hidden = true;
   }
+  connect.hidden = true;
   const sync = () => {
     const s = consoleState.status;
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
     text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
-    wrap.title = `Console: ${consoleLine(s)}`;
+    wrap.title = `Console: ${consoleLine(s)} (via ${transport.name})`;
     send.disabled = !s.connected || consoleState.running;
     const gw = s.connected ? glyphOverrideText(s) : '';
     glyphWarn.hidden = !gw;
     glyphWarn.title = gw;
+    // Connect replaces Send while there is no console to send to.
+    const ask = Boolean(transport.available && transport.needsConnect && CONNECT_STATES.has(s.state));
+    connect.hidden = !ask;
+    send.hidden = ask || !transport.available;
+    connect.disabled = consoleState.running;
   };
   on((what) => (what === 'console' || what === 'theme') && sync());
   sync();
@@ -1307,6 +1339,9 @@ export function consoleWidget() {
 setInterval(() => {
   if (transport.available && !document.hidden && !consoleState.running) checkConsole();
 }, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (transport.available && !document.hidden && !consoleState.running) checkConsole();
+});
 
 // ---------------------------------------------------------------- icon library
 
