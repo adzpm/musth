@@ -51,7 +51,8 @@ with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
   page encodes the video itself (the browser's VideoEncoder; recent Chrome)
   and the preview plays it. It costs about 150 KB for a 10 s built-in loop
   plus a 300–350 KB first-frame picture.
-- **Preview**: 640×480 canvas, keys `1` `2` `3` switch screens, arrow keys move
+- **Preview**: 640×480 canvas, keys `1`–`4` switch screens (main menu, content
+  list, settings, passcode) and `5` opens the Icons tab, arrow keys move
   the focus; long names scroll as the console's default does. The preview uses the same layout numbers the exporter writes.
 - **Export**: `Export .muxthm` downloads the archive. On the console, put it in
   an `ARCHIVE` folder on the SD card and install it with Archive Manager; it
@@ -130,7 +131,7 @@ variant replaces the list.
 | Header bar | bar colour and opacity, title text | border, gradient |
 | Clock | text | its own background |
 | Battery | normal, charging, low; Wi-Fi/Bluetooth on and off | the percentage text (uses the battery colour); Wi-Fi and Bluetooth are set together here |
-| Footer bar | bar colour and opacity | `FOOTER_TEXT` only colours the video player's labels; it is under Colours, "Screens the preview does not draw", with the passcode and terminal colours |
+| Footer bar | bar colour and opacity | `FOOTER_TEXT` only colours the video player's and games' corner labels; it is on the Video player overlay |
 | Button hints | icon and text for all, and per button | the Start hint shares Menu's colours |
 | List items | text, fill and opacity, unavailable text, mark and its opacity | fill gradient end (always the screen background); the mark width and side are shared with the focused item |
 | Focused item | fill and opacity, text, mark | its own mark width or side |
@@ -195,6 +196,8 @@ each overlay's block).
 | Loading screen | – | band offset (VERBOSE_BOOT_Y_POS) | text is centred across at the top of its band |
 | Charging screen | – | band offset (CHARGER_Y_POS) | lines centred |
 | Volume and brightness bar | no text | | |
+| Passcode digits | – | – | centred in their roller |
+| Terminal, video player labels | – | text size (terminal) | fixed places |
 
 Every key also exists per screen in the format (`scheme/<module>.ini`); the
 builder writes one value for all screens, except the content list
@@ -216,9 +219,44 @@ the side panel.
 | Keyboard | fill, border, key, focused key, key text, key borders | radius, key radius | 5/6 × 5/9 size, gaps, border widths; key shadows not offered |
 | Loading screen (muxmessage) | fill, text | text band offset from centre | full screen, band a third tall |
 | Charging screen | fill, text | text band offset from centre | full screen, band a quarter tall |
+| Terminal (muxterm) | background, text | text size (`[terminal] FONT_SIZE`) | the console's monospace font; its own terminal options win |
+| Video player (and games' corner labels) | time and status text (`FOOTER_TEXT`); bar track and level shared | – | black boxes at 140 with 4 px corners; footer font; the badge icon is the system one unless replaced |
 
-The `[roll]` keys colour the passcode roller, a screen rather than an
-overlay; they are under Colours, "Screens the preview does not draw".
+## Passcode screen
+
+The Passcode tab draws the screen muOS shows before a protected action
+(module muxpass): six digit rollers between the header and footer. Click a
+column to edit it.
+
+| Part | Colours | Geometry | Fixed in 2606.0 |
+| --- | --- | --- | --- |
+| Passcode digits | digits, chosen digit (all columns), chosen row fill, each with opacity | chosen row radius (`ROLL_RADIUS`) | rollers 80 × 320, spread evenly, 24 px line gap; the digits use the console's own font at 32 px |
+| Focused column | chosen row fill and opacity, outline and opacity | chosen row radius (`ROLL_SELECT_RADIUS`), outline radius (`ROLL_BORDER_RADIUS`) | outline 2 px, 5 px outside the roller |
+
+The preview draws the digits in a plain sans serif, since the theme cannot
+set their font.
+
+## Screens a theme styles
+
+Every screen of 2606.0 that a theme can style is drawn, or is made of parts
+that are:
+
+| Screen | Where |
+| --- | --- |
+| Main menu (list, grid, row, rail) | Main menu tab |
+| Content explorer, collections, history | Content list tab (same keys, counter and box art) |
+| Settings and every other list, including option lists with values on the right | Settings tab: values use the list text colours and the text padding right and top |
+| Passcode | Passcode tab |
+| Messages, help, confirm, volume and brightness, progress, keyboard, loading, charging | Over it |
+| Terminal, video player and games' corner labels | Over it |
+| In-game and video player menus | made of list, dialog, keyboard and bar parts already drawn |
+
+Not set by musth, so nothing in the builder changes them: a grid view for
+content lists (a theme turns it on with `[grid]` keys for those screens;
+musth keeps lists), the shutdown, reboot and install splash pictures
+(`image/shutdown.png` and the like), screensaver pictures and slideshows,
+the "no box art" picture, per-item static pictures, and the terminal's own
+font or background picture.
 
 ## Animations
 

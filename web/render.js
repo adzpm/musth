@@ -64,11 +64,13 @@ const HINTS = {
   main: [['a', 'Select']],
   content: [['a', 'Open'], ['b', 'Back'], ['x', 'Options'], ['y', 'Collect'], ['menu', 'More']],
   settings: [['a', 'Select'], ['b', 'Back'], ['x', 'Advanced']],
+  passcode: [['a', 'Check'], ['b', 'Back']],
 };
 
-const TITLES = { main: 'Main Menu', content: 'Explore Content', settings: 'Configuration' };
+const TITLES = { main: 'Main Menu', content: 'Explore Content', settings: 'Configuration', passcode: 'Passcode' };
 
 export function itemCount(screen) {
+  if (screen === 'passcode') return 6;
   return screen === 'main' ? MAIN_ITEMS.length : screen === 'settings' ? SETTINGS_ITEMS.length : CONTENT_ITEMS.length;
 }
 
@@ -654,6 +656,137 @@ function drawGrid(ctx, t, L, env, focus) {
   }
 }
 
+// ---------------------------------------------------------------- passcode
+
+// The passcode screen (module/ui/ui_muxpass.c, apply_pass_theme in
+// common/display/theme.c): six LVGL rollers, 80 x 320, spread evenly across
+// the content area and centred in it. Each shows 0-F with 24 px between
+// lines; the chosen row is a box one line plus the gap tall across the whole
+// roller. The focused roller gets a 2 px outline 5 px outside it. The digits
+// use the console's own font at 32 px (load_font_pass_roller), which a
+// theme cannot change; the preview stands in a plain sans serif.
+const ROLL_SIZE = 32;
+const ROLL_LINE = Math.round(ROLL_SIZE * 1.36);
+const ROLL_DIGITS = '0123456789ABCDEF';
+
+function drawPasscode(ctx, t, L, focus) {
+  const W = SCREEN.w;
+  const top = L.content.y;
+  const h = L.content.height;
+  const rw = 80;
+  const rh = 320;
+  const gap = Math.max(0, (W - L.list.x - 6 * rw) / 7);
+  const y = top + Math.floor((h - rh) / 2);
+  const R = L.roll;
+  const pitch = ROLL_LINE + 24;
+  const selH = ROLL_LINE + 24;
+  const selY = y + Math.floor((rh - selH) / 2);
+  for (let i = 0; i < 6; i++) {
+    const x = Math.round(L.list.x + gap * (i + 1) + rw * i);
+    const focused = i === focus;
+    const value = [0, 4, 9, 2, 0, 7][i];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, rw, rh);
+    ctx.clip();
+    if (focused) fillBox(ctx, x, selY, rw, selH, Math.min(R.selectRadius, selH / 2), col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'));
+    else fillBox(ctx, x, selY, rw, selH, Math.min(R.radius, selH / 2), col(t, 'roll.fill'), col(t, 'roll.fillAlpha'));
+    ctx.font = `${ROLL_SIZE}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const mid = selY + selH / 2;
+    for (let k = -3; k <= 3; k++) {
+      const d = ROLL_DIGITS[(value + k + 16) % 16];
+      const cy = mid + k * pitch;
+      const chosen = k === 0;
+      ctx.globalAlpha = (chosen ? col(t, 'roll.selectTextAlpha') : col(t, 'roll.textAlpha')) / 255;
+      ctx.fillStyle = chosen ? col(t, 'roll.selectText') : col(t, 'roll.text');
+      ctx.fillText(d, x + rw / 2, cy + 1);
+    }
+    ctx.restore();
+    if (focused) {
+      const r = Math.min(R.borderRadius, 45) + 2;
+      frame(ctx, x - 7, y - 7, rw + 14, rh + 14, r, 2, col(t, 'roll.border'), col(t, 'roll.borderAlpha'));
+    }
+    hit(focused ? 'rollFocus' : 'roll', x, y, rw, rh);
+  }
+}
+
+// The terminal (muxterm): the theme's [terminal] colours and text size, in
+// the console's own monospace font unless the theme ships font/muterm.ttf
+// (musth does not). Settings in the console's own terminal options win.
+function drawTerminal(ctx, t, L) {
+  ctx.save();
+  ctx.fillStyle = col(t, 'terminal.background');
+  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  const size = L.terminal.size;
+  ctx.font = `${size}px ui-monospace, Menlo, monospace`;
+  ctx.fillStyle = col(t, 'terminal.text');
+  ctx.textBaseline = 'top';
+  const lines = ['Terminal', '', '$ ls', 'apps  docs  notes.txt  scripts', '$ uptime', ' 10:24:07 up  1:12,  load average: 0.08, 0.12, 0.09', '$ echo hello', 'hello', '$ _'];
+  const lh = Math.round(size * 1.25);
+  lines.forEach((ln, i) => ctx.fillText(ln, 4, 4 + i * lh));
+  ctx.restore();
+  hit('ovTerminal', 0, 0, SCREEN.w, SCREEN.h);
+}
+
+// The video player's time labels (video/ui/ui_pause.c): a playtime badge in
+// the bottom-right corner and, after a seek, the timeline above it, both on
+// fixed black at 140 with 4 px corners. Their text takes FOOTER_TEXT and the
+// footer font; the bar takes the bar track and level keys. Games show the
+// same badge for playtime and FPS.
+function drawVideo(ctx, t, L, env) {
+  const W = SCREEN.w;
+  const H = SCREEN.h;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2b3a46');
+  g.addColorStop(1, '#0e1317');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.72);
+  ctx.lineTo(W * 0.35, H * 0.45);
+  ctx.lineTo(W * 0.6, H * 0.62);
+  ctx.lineTo(W, H * 0.38);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.fill();
+  ctx.restore();
+  const size = t.font.footer;
+  const box = lineBox(env.metrics, size);
+  const px = L.hint.iconPx;
+  const text = col(t, 'footer.text');
+  // Playtime badge: glyph + label, 4 px padding and gap, 4 px from the corner.
+  const label0 = '00:12';
+  const tw = Math.ceil(textWidth(ctx, env, label0, size));
+  const bh = Math.max(px, box.height) + 8;
+  const bw = 4 + px + 4 + tw + 4;
+  const bx = W - 4 - bw;
+  const by = H - 4 - bh;
+  fillBox(ctx, bx, by, bw, bh, 4, '#000000', 140);
+  const custom = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get('muxmedia/playtime');
+  if (custom) drawGlyph(ctx, t, 'muxmedia', 'playtime', bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'));
+  else drawIcon(ctx, ICONS.muxlaunch.history, bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'), t.icons.stroke);
+  label(ctx, env, label0, size, bx + 4 + px + 4, by, bh, text, 'left');
+  // Timeline: W - 8 wide, 58 + 2 * 5 tall, 4 px above the badge.
+  const padX = 8;
+  const padY = 5;
+  const th = 58 + padY * 2;
+  const tl = { x: 4, y: by - 4 - th, w: W - 8, h: th };
+  fillBox(ctx, tl.x, tl.y, tl.w, tl.h, 4, '#000000', 140);
+  const trackW = tl.w - padX * 2;
+  const barH = Math.max(5, Math.min(20, L.overlay.barProgressHeight));
+  const barY = tl.y + padY + Math.floor((28 - barH) / 2);
+  const r = Math.min(L.overlay.barProgressRadius, barH / 2);
+  fillBox(ctx, tl.x + padX, barY, trackW, barH, r, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, tl.x + padX, barY, Math.round(trackW * 0.38), barH, r, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  label(ctx, env, '08:41', size, tl.x + padX, tl.y + padY + 29, box.height, text, 'left');
+  label(ctx, env, '23:05', size, tl.x + tl.w - padX, tl.y + padY + 29, box.height, text, 'right');
+  hit('ovVideo', 0, tl.y, W, H - tl.y);
+}
+
 // ---------------------------------------------------------------- overlays
 
 export const OVERLAYS = [
@@ -667,6 +800,8 @@ export const OVERLAYS = [
   ['keyboard', 'Keyboard'],
   ['loading', 'Loading'],
   ['charging', 'Charging'],
+  ['terminal', 'Terminal'],
+  ['video', 'Video player'],
 ];
 
 function dim(ctx, a) {
@@ -1002,6 +1137,8 @@ function drawOverlay(ctx, t, L, env, kind) {
   else if (kind === 'progress') drawProgress(ctx, t, L, env);
   else if (kind === 'keyboard') drawKeyboard(ctx, t, L, env);
   else if (kind === 'loading' || kind === 'charging') drawFullScreen(ctx, t, L, env, kind);
+  else if (kind === 'terminal') drawTerminal(ctx, t, L);
+  else if (kind === 'video') drawVideo(ctx, t, L, env);
 }
 
 // env: { family, metrics, wallpaper (image or null), showTitle, focus, overlay }
@@ -1019,6 +1156,8 @@ export function drawScreen(ctx, theme, screen, env) {
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else if (screen === 'passcode') {
+    drawPasscode(ctx, t, L, focus);
   } else {
     // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
     // 0-2), so names that reach under it are hidden by the picture.

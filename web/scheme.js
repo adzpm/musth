@@ -62,6 +62,7 @@ export const DEFAULT_THEME = {
     msgRadius: null, msgPadTop: 8, msgPadBottom: 8, helpRadius: null, dlgRadius: null, dlgSelRadius: null,
     barWidth: 615, barHeight: 42, barY: 384, barRadius: null, barProgressWidth: 550, barProgressHeight: 14, barProgressRadius: null,
     oskRadius: null, oskKeyRadius: null, loadY: 165, chargeY: 165,
+    rollRadius: null, rollSelectRadius: null, rollBorderRadius: null, terminalSize: 15,
   },
 };
 
@@ -80,6 +81,7 @@ const GEO_RANGES = {
   msgRadius: [0, 40], msgPadTop: [0, 40], msgPadBottom: [0, 40], helpRadius: [0, 60], dlgRadius: [0, 60], dlgSelRadius: [0, 40],
   barWidth: [80, 640], barHeight: [16, 160], barY: [0, 460], barRadius: [0, 80], barProgressWidth: [20, 620], barProgressHeight: [2, 60], barProgressRadius: [0, 30],
   oskRadius: [0, 40], oskKeyRadius: [0, 30], loadY: [-240, 240], chargeY: [-240, 240],
+  rollRadius: [0, 40], rollSelectRadius: [0, 40], rollBorderRadius: [0, 60], terminalSize: [8, 32],
 };
 // Geometry values that are a choice rather than a number; null means auto
 // where GEO_AUTO lists the key.
@@ -89,7 +91,7 @@ const GEO_ENUMS = {
   listAlign: ['left', 'center', 'right'],
   labelTextAlign: ['left', 'center', 'right'],
 };
-const GEO_AUTO = new Set(['labelTextAlign', 'counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius']);
+const GEO_AUTO = new Set(['labelTextAlign', 'counterRadius', 'counterTop', 'itemMarkWidth', 'boxartRadius', 'cellSize', 'cellGap', 'cellBorder', 'cellIconTop', 'labelWidth', 'labelHeight', 'labelRadius', 'labelPadLeft', 'msgRadius', 'helpRadius', 'dlgRadius', 'dlgSelRadius', 'barRadius', 'barProgressRadius', 'oskRadius', 'oskKeyRadius', 'rollRadius', 'rollSelectRadius', 'rollBorderRadius']);
 
 const ENUMS = {
   'wallpaper.mode': ['flat', 'gradient', 'image'],
@@ -246,15 +248,22 @@ export const SLOTS = {
   'charge.fill': { part: 'ovCharging', label: 'Fill', def: 'background' },
   'charge.fillAlpha': { part: 'ovCharging', label: 'Fill opacity', link: 'opaque', alpha: true, from: () => 255 },
   'charge.text': { part: 'ovCharging', label: 'Text', def: 'text' },
-  // Colours of screens the preview does not draw.
-  'footer.text': { part: 'other', label: 'Video player text (FOOTER_TEXT)', def: 'text' },
-  'roll.text': { part: 'other', label: 'Passcode digits', def: 'muted' },
-  'roll.fill': { part: 'other', label: 'Passcode fill', def: 'surface' },
-  'roll.selectText': { part: 'other', label: 'Passcode chosen digit', def: 'focusText' },
-  'roll.selectFill': { part: 'other', label: 'Passcode chosen fill', def: 'focus' },
-  'roll.border': { part: 'other', label: 'Passcode border', def: 'line' },
-  'terminal.text': { part: 'other', label: 'Terminal text', def: 'text' },
-  'terminal.background': { part: 'other', label: 'Terminal background', def: 'background' },
+  // The passcode screen (muxpass): six digit rollers.
+  'roll.text': { part: 'roll', label: 'Digits', def: 'muted' },
+  'roll.textAlpha': { part: 'roll', label: 'Digits opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.selectText': { part: 'roll', label: 'Chosen digit', def: 'focusText', shared: 'every column, focused or not' },
+  'roll.selectTextAlpha': { part: 'roll', label: 'Chosen digit opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.fill': { part: 'roll', label: 'Chosen row fill', def: 'surface' },
+  'roll.fillAlpha': { part: 'roll', label: 'Chosen row opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.selectFill': { part: 'rollFocus', label: 'Chosen row fill', def: 'focus' },
+  'roll.selectFillAlpha': { part: 'rollFocus', label: 'Chosen row opacity', link: 'opaque', alpha: true, from: () => 255 },
+  'roll.border': { part: 'rollFocus', label: 'Outline', def: 'line' },
+  'roll.borderAlpha': { part: 'rollFocus', label: 'Outline opacity', link: 'opaque', alpha: true, from: () => 255 },
+  // The terminal (muxterm) and the corner labels of the video player and
+  // games.
+  'terminal.text': { part: 'ovTerminal', label: 'Text', def: 'text' },
+  'terminal.background': { part: 'ovTerminal', label: 'Background', def: 'background' },
+  'footer.text': { part: 'ovVideo', label: 'Time and status text (FOOTER_TEXT)', def: 'text', shared: 'also the playtime and FPS labels in games' },
 };
 for (const b of HINT_BUTTONS) {
   SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' } };
@@ -606,6 +615,12 @@ export function layout(t) {
       oskKeyRadius: G.oskKeyRadius ?? Math.min(t.list.radius, 10),
       loadY: G.loadY, chargeY: G.chargeY,
     },
+    roll: {
+      radius: G.rollRadius ?? Math.min(t.list.radius, 12),
+      selectRadius: G.rollSelectRadius ?? Math.min(t.list.radius, 12),
+      borderRadius: G.rollBorderRadius ?? Math.min(t.list.radius, 12),
+    },
+    terminal: { size: G.terminalSize },
     plore: { width: t.boxart.listWidth - margin },
     grid: null,
   };
@@ -981,12 +996,12 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['BAR_ICON', ini(col(t, 'bar.icon'))], ['BAR_ICON_ALPHA', col(t, 'bar.iconAlpha')],
   ]));
   s.push(section('roll', [
-    ['ROLL_TEXT', ini(col(t, 'roll.text'))], ['ROLL_TEXT_ALPHA', 255],
-    ['ROLL_BACKGROUND', ini(col(t, 'roll.fill'))], ['ROLL_BACKGROUND_ALPHA', 255], ['ROLL_RADIUS', Math.min(t.list.radius, 12)],
-    ['ROLL_SELECT_TEXT', ini(col(t, 'roll.selectText'))], ['ROLL_SELECT_TEXT_ALPHA', 255],
-    ['ROLL_SELECT_BACKGROUND', ini(col(t, 'roll.selectFill'))], ['ROLL_SELECT_BACKGROUND_ALPHA', 255],
-    ['ROLL_SELECT_RADIUS', Math.min(t.list.radius, 12)],
-    ['ROLL_BORDER_COLOUR', ini(col(t, 'roll.border'))], ['ROLL_BORDER_ALPHA', 255], ['ROLL_BORDER_RADIUS', Math.min(t.list.radius, 12)],
+    ['ROLL_TEXT', ini(col(t, 'roll.text'))], ['ROLL_TEXT_ALPHA', col(t, 'roll.textAlpha')],
+    ['ROLL_BACKGROUND', ini(col(t, 'roll.fill'))], ['ROLL_BACKGROUND_ALPHA', col(t, 'roll.fillAlpha')], ['ROLL_RADIUS', L.roll.radius],
+    ['ROLL_SELECT_TEXT', ini(col(t, 'roll.selectText'))], ['ROLL_SELECT_TEXT_ALPHA', col(t, 'roll.selectTextAlpha')],
+    ['ROLL_SELECT_BACKGROUND', ini(col(t, 'roll.selectFill'))], ['ROLL_SELECT_BACKGROUND_ALPHA', col(t, 'roll.selectFillAlpha')],
+    ['ROLL_SELECT_RADIUS', L.roll.selectRadius],
+    ['ROLL_BORDER_COLOUR', ini(col(t, 'roll.border'))], ['ROLL_BORDER_ALPHA', col(t, 'roll.borderAlpha')], ['ROLL_BORDER_RADIUS', L.roll.borderRadius],
   ]));
   s.push(section('counter', [
     ['COUNTER_ALIGNMENT', { left: 0, center: 1, right: 2 }[L.counter.align]],
@@ -1016,7 +1031,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['ANTIALIASING', 1],
   ]));
   s.push(section('terminal', [
-    ['FOREGROUND', ini(col(t, 'terminal.text'))], ['BACKGROUND', ini(col(t, 'terminal.background'))], ['FONT_SIZE', 15],
+    ['FOREGROUND', ini(col(t, 'terminal.text'))], ['BACKGROUND', ini(col(t, 'terminal.background'))], ['FONT_SIZE', t.geo.terminalSize],
   ]));
   s.push(section('glyph', [
     ['LIST', t.geo.listIconSize], ['FOOTER', t.geo.hintIconSize], ['HEADER', 0], ['GRID', L.grid ? L.grid.iconPx : 0],

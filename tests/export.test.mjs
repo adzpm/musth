@@ -443,6 +443,11 @@ const SLOT_KEYS = {
   'roll.selectText': ['default', 'roll', 'ROLL_SELECT_TEXT'],
   'roll.selectFill': ['default', 'roll', 'ROLL_SELECT_BACKGROUND'],
   'roll.border': ['default', 'roll', 'ROLL_BORDER_COLOUR'],
+  'roll.textAlpha': ['default', 'roll', 'ROLL_TEXT_ALPHA'],
+  'roll.fillAlpha': ['default', 'roll', 'ROLL_BACKGROUND_ALPHA'],
+  'roll.selectTextAlpha': ['default', 'roll', 'ROLL_SELECT_TEXT_ALPHA'],
+  'roll.selectFillAlpha': ['default', 'roll', 'ROLL_SELECT_BACKGROUND_ALPHA'],
+  'roll.borderAlpha': ['default', 'roll', 'ROLL_BORDER_ALPHA'],
   'terminal.text': ['default', 'terminal', 'FOREGROUND'],
   'terminal.background': ['default', 'terminal', 'BACKGROUND'],
 };
@@ -746,4 +751,22 @@ test('variants ship their own named colours and use them', async () => {
     lists.add(t.colors.map((c) => c.name).join());
   }
   assert.equal(lists.size, 4);
+});
+
+test('every colour slot belongs to a part the preview draws', async () => {
+  const src = await readFile(join(root, 'web', 'render.js'), 'utf8');
+  const drawn = new Set([...src.matchAll(/hit\(\s*(?:focused \? '(\w+)' : '(\w+)'|'(\w+)')/g)].flatMap((m) => m.slice(1).filter(Boolean)));
+  for (const k of ["'ovLoading'", "'ovCharging'"]) assert.ok(src.includes(k));
+  drawn.add('ovLoading').add('ovCharging').add('ovProgress');
+  const missing = [...new Set(Object.values(SLOTS).map((s) => s.part))].filter((p) => !drawn.has(p));
+  assert.deepEqual(missing, []);
+});
+
+test('passcode and terminal geometry reach their keys', () => {
+  const ini = (g, o = {}) => parseIni(schemeFiles({ geo: g, overrides: o })['640x480/scheme/default.ini']);
+  const d = ini({ rollRadius: 6, rollSelectRadius: 9, rollBorderRadius: 40, terminalSize: 20 }, { 'roll.fillAlpha': 100, 'roll.borderAlpha': 0 });
+  assert.deepEqual([d.roll.ROLL_RADIUS, d.roll.ROLL_SELECT_RADIUS, d.roll.ROLL_BORDER_RADIUS, d.roll.ROLL_BACKGROUND_ALPHA, d.roll.ROLL_BORDER_ALPHA, d.terminal.FONT_SIZE], ['6', '9', '40', '100', '0', '20']);
+  // Left on auto they keep the values musth wrote before.
+  const a = ini({});
+  assert.deepEqual([a.roll.ROLL_RADIUS, a.roll.ROLL_SELECT_RADIUS, a.roll.ROLL_BORDER_RADIUS, a.terminal.FONT_SIZE], ['8', '8', '8', '15']);
 });

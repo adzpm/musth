@@ -169,7 +169,7 @@
     "load.text": "ink",
     "charge.fill": "paper",
     "charge.text": "ink",
-    "footer.text": "ink",
+    "footer.text": "card",
     "roll.text": "pencil-grey",
     "roll.fill": "paper-tinted",
     "roll.selectText": "ink",

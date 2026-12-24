@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 
 let theme = normalize(DEFAULT_THEME);
 let screen = 'main';
-const focus = { main: 0, content: 1, settings: 0 };
+const focus = { main: 0, content: 1, settings: 0, passcode: 0 };
 const preview = { showTitle: false, playMotion: true, overlay: 'none' };
 let wallpaperImg = null; // decoded theme.wallpaper.image
 const fontCache = new Map(); // id -> { family, bytes, metrics, license }
@@ -27,7 +27,6 @@ const GROUPS = [
   ['Colours', [
     ['colors', 'palette', 'Colours', null, null,
       'Your colours. Every part colour either uses one of these by name, so changing it here changes every part that uses it, or has a colour of its own.'],
-    ['other', 'slots', 'Screens the preview does not draw'],
   ]],
   ['Wallpaper', [
     ['wallpaper.mode', 'seg', 'Kind', [['flat', 'Flat'], ['gradient', 'Gradient'], ['image', 'Image']]],
@@ -120,7 +119,6 @@ function makeRow(spec, prefix = 'c-') {
   const [path, kind, text, opts, when, note] = spec;
   if (kind === 'slot') return { ...slotRow(path, text), when };
   if (kind === 'palette') return paletteEditor(note);
-  if (kind === 'slots') return slotBlock(path, text);
   const row = document.createElement('div');
   row.className = 'row';
   let id = prefix + path.replace(/\./g, '-');
@@ -328,7 +326,7 @@ function buildOverlayGroup(root) {
   g.append(pick.row);
   bindings.push(pick);
   const seen = new Set();
-  for (const [id, part] of [['message', 'ovMessage'], ['help', 'ovHelp'], ['dialog', 'ovDialog'], ['volume', 'ovBar'], ['progress', 'ovProgress'], ['keyboard', 'ovKeyboard'], ['loading', 'ovLoading'], ['charging', 'ovCharging']]) {
+  for (const [id, part] of [['message', 'ovMessage'], ['help', 'ovHelp'], ['dialog', 'ovDialog'], ['volume', 'ovBar'], ['progress', 'ovProgress'], ['keyboard', 'ovKeyboard'], ['loading', 'ovLoading'], ['charging', 'ovCharging'], ['terminal', 'ovTerminal'], ['video', 'ovVideo']]) {
     if (seen.has(part)) continue;
     seen.add(part);
     const [title, paths, note] = EDITORS[part];
@@ -446,6 +444,15 @@ const EDITORS = {
     'Shown by muxmessage while content starts and for other waits. It fills the screen; the text band is a third of the screen tall and this value moves it from the centre.'],
   ovCharging: ['Charging screen', [],
     'Shown when the console charges while switched off; the band is a quarter of the screen tall and this value moves it from the centre.'],
+  roll: ['Passcode digits', ['geo.rollRadius'],
+    'The passcode screen asks for the code before a protected action. Six rollers, 80 x 320 px each, spread evenly; their size, the 24 px line gap and the digits\' font (the console\'s own, 32 px) are fixed in 2606.0. The chosen row here is the one in columns without focus.'],
+  rollFocus: ['Focused column', ['geo.rollSelectRadius', 'geo.rollBorderRadius'],
+    'The outline is 2 px, 5 px outside the roller (fixed); its radius is ROLL_BORDER_RADIUS. The chosen digit\'s colour is shared with the other columns.'],
+  ovTerminal: ['Terminal', ['geo.terminalSize'],
+    'The terminal app and scripts that show their output. The font is the console\'s own monospace (a theme may ship font/muterm.ttf; musth does not). Colours and size set in the console\'s terminal options win over the theme.'],
+  ovVideo: ['Video player', [],
+    'The playtime badge and, for two seconds after a seek, the timeline. Their boxes are fixed black at 140 with 4 px corners; the text uses the footer font; the bar uses the bar track and level (shared). The badge icon is the system one unless replaced in the Icons tab (muxmedia/playtime). Games show the same kind of badge for playtime and FPS.',
+    ['footer.text', 'bar.track', 'bar.trackAlpha', 'bar.value', 'bar.valueAlpha', 'listIcon.normal']],
 };
 
 // Where each part's text sits: the controls 2606.0 offers for it (an
@@ -478,6 +485,10 @@ const TEXT = {
   ovKeyboard: [[], 'No key moves its text: typed text starts 6 px in from the field\'s top-left corner and key labels are centred, both fixed in 2606.0.'],
   ovLoading: [['geo.loadY'], 'The text is centred across and starts at the top of its band, a third of the screen tall; only the band moves (VERBOSE_BOOT_Y_POS).'],
   ovCharging: [['geo.chargeY'], 'The lines are centred; only their band moves (CHARGER_Y_POS).'],
+  roll: [[], 'Digits are centred in their roller; no key moves them.'],
+  rollFocus: [[], 'Digits are centred in their roller; no key moves them.'],
+  ovTerminal: [[], 'No key moves the text: it starts at the top-left corner.'],
+  ovVideo: [[], 'No key moves the labels: the badge sits 4 px from the bottom-right corner and the times at the ends of the timeline.'],
 };
 
 // The "Text" rows of a part, appended to `root`; returns the bindings.
@@ -580,6 +591,10 @@ const GEO_SPECS = [
   ['geo.barProgressRadius', 'auto', 'Track radius', [0, 30, 1, (t, L) => L.overlay.barProgressRadius], null, 'Shared with the progress window bar (BAR_PROGRESS_RADIUS).'],
   ['geo.oskRadius', 'auto', 'Corner radius', [0, 40, 1, (t, L) => L.overlay.oskRadius]],
   ['geo.oskKeyRadius', 'auto', 'Key radius', [0, 30, 1, (t, L) => L.overlay.oskKeyRadius]],
+  ['geo.rollRadius', 'auto', 'Chosen row radius', [0, 40, 1, (t, L) => L.roll.radius]],
+  ['geo.rollSelectRadius', 'auto', 'Chosen row radius', [0, 40, 1, (t, L) => L.roll.selectRadius]],
+  ['geo.rollBorderRadius', 'auto', 'Outline radius', [0, 60, 1, (t, L) => L.roll.borderRadius]],
+  ['geo.terminalSize', 'range', 'Text size', [8, 32, 1], null, '[terminal] FONT_SIZE.'],
   ['geo.loadY', 'range', 'Text band from centre', [-240, 240, 1]],
   ['geo.chargeY', 'range', 'Text band from centre', [-240, 240, 1]],
 ];
@@ -976,19 +991,6 @@ function paletteEditor(note) {
     add.disabled = theme.colors.length >= MAX_COLORS;
   };
   return { row, sync, when: null };
-}
-
-// A titled block of slot rows for one part (used for the screens the
-// preview does not draw).
-function slotBlock(part, title) {
-  const d = document.createElement('details');
-  d.className = 'ov-block';
-  const sum = document.createElement('summary');
-  sum.textContent = title;
-  d.append(sum);
-  const subs = slotRows({ id: part });
-  for (const b of subs) d.append(b.row);
-  return { row: d, sync: () => subs.forEach((b) => b.sync()), when: null };
 }
 
 function quickExtras(region) {
@@ -1855,7 +1857,7 @@ function wire() {
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest('input[type="text"], input[type="number"], input[type="search"], select, textarea');
     if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (['1', '2', '3', '4'].includes(e.key)) setScreen(['main', 'content', 'settings', 'icons'][Number(e.key) - 1]);
+    if (['1', '2', '3', '4', '5'].includes(e.key)) setScreen(['main', 'content', 'settings', 'passcode', 'icons'][Number(e.key) - 1]);
     else if (e.target === $('preview')) {
       const grid = screen === 'main' && theme.launcher.layout !== 'list';
       const step = { ArrowUp: grid && theme.launcher.layout === 'grid' ? -4 : -1, ArrowDown: grid && theme.launcher.layout === 'grid' ? 4 : 1, ArrowLeft: -1, ArrowRight: 1 }[e.key];
