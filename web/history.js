@@ -4,8 +4,13 @@
 // Changes of the same control in quick succession (a slider being dragged)
 // count as one step.
 
-export function createHistory(initial, { limit = 200, coalesceMs = 800, now = () => Date.now() } = {}) {
+// `cost(prev, next)` says how many bytes a step adds that the step before
+// did not already hold (new pictures or video); the oldest steps go once the
+// total passes `maxCost`, as well as after `limit` steps.
+export function createHistory(initial, { limit = 200, coalesceMs = 800, now = () => Date.now(), cost = () => 0, maxCost = Infinity } = {}) {
   const past = [];
+  const costs = [];
+  let total = 0;
   const future = [];
   let present = initial;
   let lastKey = '';
@@ -33,7 +38,13 @@ export function createHistory(initial, { limit = 200, coalesceMs = 800, now = ()
       const t = now();
       if (!(key && key === lastKey && t - lastAt < coalesceMs)) {
         past.push(present);
-        if (past.length > limit) past.shift();
+        const c = cost(present, next);
+        costs.push(c);
+        total += c;
+        while (past.length > limit || (total > maxCost && past.length > 1)) {
+          past.shift();
+          total -= costs.shift();
+        }
       }
       lastKey = key;
       lastAt = t;
@@ -45,19 +56,29 @@ export function createHistory(initial, { limit = 200, coalesceMs = 800, now = ()
       if (!past.length) return present;
       future.push(present);
       present = past.pop();
+      total -= costs.pop();
       lastKey = '';
       return present;
     },
     redo() {
       if (!future.length) return present;
       past.push(present);
-      present = future.pop();
+      const next = future.pop();
+      const c = cost(present, next);
+      costs.push(c);
+      total += c;
+      present = next;
       lastKey = '';
       return present;
     },
     // Start over from a theme without any steps (a page reload).
+    get steps() {
+      return past.length;
+    },
     reset(theme, dirty = false) {
       past.length = 0;
+      costs.length = 0;
+      total = 0;
       future.length = 0;
       present = theme;
       clean = dirty ? null : theme;

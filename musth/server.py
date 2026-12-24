@@ -15,9 +15,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .console import Console, ConsoleError, folder_for
+from .console import Console, ConsoleError, check_archive, folder_for
+from . import rules
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 WEB = os.path.join(ROOT, "web")
 VARIANTS = os.path.join(ROOT, "web", "variants")
 MAX_UPLOAD = 64 * 1024 * 1024
@@ -43,8 +44,23 @@ class State:
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        with open(self.path, "w") as f:
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
             json.dump(self.data, f)
+        os.replace(tmp, self.path)
+
+    def device(self, serial):
+        """The record for one console (by adb serial). A record kept before
+        records were per device goes to the first console seen."""
+        devices = self.data.setdefault("devices", {})
+        key = serial or "unknown"
+        if key not in devices:
+            old = {k: self.data.pop(k) for k in ("previous", "applied", "session", "installed") if k in self.data}
+            devices[key] = old
+        return devices[key]
+
+    def set_device(self, serial, rec):
+        self.data.setdefault("devices", {})[serial or "unknown"] = rec
 
 
 def make_handler(token, console, state, port_holder):
@@ -94,7 +110,12 @@ def make_handler(token, console, state, port_holder):
             self._send(status, {"error": message})
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ValueError("bad Content-Length")
+            if n < 0:
+                raise ValueError("bad Content-Length")
             if n > MAX_UPLOAD:
                 raise ValueError("upload too large")
             return self.rfile.read(n) if n else b""
@@ -150,8 +171,9 @@ def make_handler(token, console, state, port_holder):
         def _static(self, path):
             if path in ("", "/") or path.endswith("/"):
                 path = path.rstrip("/") + "/index.html"
-            full = os.path.realpath(os.path.join(WEB, path.lstrip("/")))
-            if full.startswith(WEB + os.sep) and os.path.isdir(full) and os.path.isfile(os.path.join(full, "index.html")):
+            web = os.path.realpath(WEB)
+            full = os.path.realpath(os.path.join(web, path.lstrip("/")))
+            if full.startswith(web + os.sep) and os.path.isdir(full) and os.path.isfile(os.path.join(full, "index.html")):
                 # A folder without its slash: send the browser to it, so the
                 # page's relative links resolve inside the folder.
                 self.send_response(HTTPStatus.MOVED_PERMANENTLY)
@@ -159,7 +181,7 @@ def make_handler(token, console, state, port_holder):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if not full.startswith(WEB + os.sep) or not os.path.isfile(full):
+            if not full.startswith(web + os.sep) or not os.path.isfile(full):
                 return self._error(HTTPStatus.NOT_FOUND, "not found")
             with open(full, "rb") as f:
                 data = f.read()
@@ -190,11 +212,9 @@ def make_handler(token, console, state, port_holder):
             else:
                 s = {**(last["status"] or {"adb": True, "connected": False}), "state": "busy"}
             s = dict(s)
-            # Offer "put back" only while the console still shows the theme
-            # this builder applied.
-            prev = state.data.get("previous")
-            s["previous"] = prev if prev and s.get("active") and s.get("active") == state.data.get("applied") else None
-            s["installed"] = state.data.get("installed", [])
+            rec = state.device(s.get("serial")) if s.get("connected") else {}
+            s["previous"] = rules.offer_put_back(rec, s.get("active"))
+            s["installed"] = rec.get("installed", [])
             return self._send(HTTPStatus.OK, s)
 
         def _console_send(self, query, body):
@@ -203,60 +223,50 @@ def make_handler(token, console, state, port_holder):
                 folder_for(slug)
             except ConsoleError as e:
                 raise ValueError(str(e))
-            if not body.startswith(b"PK"):
-                raise ValueError("not a zip archive")
-            # What to put back is read from the console right before the
-            # apply, never from an older session: it is the theme that was
-            # active before this run of builder applies. A chain of sends
-            # from the same page keeps the first one; anything else (the
-            # owner switched themes, another page or machine applied one, a
-            # stale file) starts afresh.
+            check_archive(body)
             session = (query.get("session") or [""])[0][:64] or None
             before = console.status()
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
-            prev = state.data.get("previous")
-            ours = state.data.get("applied")
-            same_page = session == state.data.get("session")
-            if not (prev and ours and before["active"] == ours and same_page):
-                state.data["previous"] = {"active": before["active"], "font": before["font"]}
-            state.data["session"] = session
+            serial = before.get("serial")
+            # Worked out first, kept only once the install has succeeded.
+            planned = rules.plan_send(state.device(serial), before, session)
             folder = console.install(slug, body)
-            installed = state.data.setdefault("installed", [])
-            if folder not in installed:
-                installed.append(folder)
-            state.data["applied"] = folder
+            state.set_device(serial, rules.after_install(planned, folder))
             state.save()
             console.apply(folder)
             return self._send(HTTPStatus.OK, {"installed": folder})
 
         def _console_restore(self):
-            prev = state.data.get("previous")
-            ours = state.data.get("applied")
-            if not prev or not ours:
-                raise ConsoleError("nothing to restore: no theme was applied from this machine")
             now = console.status()
             if not now.get("connected"):
                 raise ConsoleError("no console connected")
-            if now["active"] != ours:
-                # Someone chose another theme since; putting ours "back" would
-                # override their choice. Forget the stale record instead.
-                state.data.pop("previous", None)
-                state.data.pop("applied", None)
+            serial = now.get("serial")
+            verdict, info, rec = rules.plan_restore(state.device(serial), now["active"])
+            if verdict == "refuse":
+                state.set_device(serial, rec)
                 state.save()
-                raise ConsoleError(f"not restoring: the console shows {now['active']}, not {ours} that this builder applied")
-            console.apply(prev["active"], font=prev.get("font") or None)
-            state.data.pop("previous", None)
-            state.data.pop("applied", None)
+                raise ConsoleError(info)
+            console.apply(info["active"], font=info.get("font") or None)
+            state.set_device(serial, rec)
             state.save()
-            return self._send(HTTPStatus.OK, {"active": prev["active"]})
+            return self._send(HTTPStatus.OK, {"active": info["active"]})
 
         def _console_remove(self, data):
-            folder = str(data.get("folder", ""))
+            if not isinstance(data, dict):
+                raise ValueError("expected a JSON object")
+            folder = data.get("folder")
+            if not isinstance(folder, str):
+                raise ValueError("folder missing")
+            now = console.status()
+            if not now.get("connected"):
+                raise ConsoleError("no console connected")
+            serial = now.get("serial")
+            ok, message, rec = rules.plan_remove(state.device(serial), folder, now.get("active"))
+            if not ok:
+                raise ValueError(message)
             console.remove(folder)
-            installed = state.data.get("installed", [])
-            if folder in installed:
-                installed.remove(folder)
+            state.set_device(serial, rec)
             state.save()
             return self._send(HTTPStatus.OK, {"removed": folder})
 

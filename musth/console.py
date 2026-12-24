@@ -12,22 +12,78 @@ name starts with PREFIX, and only changes the two config values Theme Picker
 changes.
 """
 
+import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
-PREFIX = "musth-"
-THEME_DIR = "/run/muos/storage/theme"
-UPLOAD = "/tmp/musth-upload.muxthm"
+# The rules (patterns, scripts, exit codes) are shared with the browser's
+# adb transport: web/console-rules.json is the one place they are written.
+RULES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "web", "console-rules.json")
+with open(RULES_FILE) as _f:
+    RULES = json.load(_f)
+
+PREFIX = RULES["prefix"]
+THEME_DIR = RULES["themeDir"]
+SLUG_RE = re.compile(RULES["patterns"]["slug"])
+FOLDER_RE = re.compile(RULES["patterns"]["folder"])
+FONT_RE = re.compile(RULES["patterns"]["font"])
+TMP_RE = re.compile(RULES["patterns"]["tmp"])
 SHOT = "/tmp/musth-shot.png"
-SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,63}$")
 
-# Sourcing service.sh gives FRONTEND, SET_VAR and GET_VAR, as the system
-# scripts use them.
-ENV = ". /opt/muos/script/var/service.sh"
+
+def quote(value):
+    """A single-quoted shell word for any string."""
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+def script(name, **values):
+    """A rules script with each {placeholder} replaced by a quoted value."""
+    values = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"], **values}
+    return re.sub(r"\{(\w+)\}", lambda m: quote(values[m.group(1)]), RULES["scripts"][name])
+
+
+def check_folder(folder):
+    """Any existing theme folder name (Put back can be any theme), but never
+    a path, a control character, '.' or '..'."""
+    if not isinstance(folder, str) or not FOLDER_RE.match(folder):
+        raise ConsoleError("bad theme folder name")
+    return folder
+
+
+def check_archive(data):
+    """What muOS's own SAFE_ARCHIVE check refuses, refused before pushing:
+    absolute or parent paths, backslashes, symlinks, too many entries, too
+    much unpacked data, extreme compression; and it must be a theme."""
+    import io
+    limits = RULES["archive"]
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        infos = z.infolist()
+    except (zipfile.BadZipFile, ValueError) as e:
+        raise ValueError(f"not a zip archive ({e})")
+    if len(infos) > limits["maxEntries"]:
+        raise ValueError("too many files in the archive")
+    total = 0
+    names = set()
+    for info in infos:
+        n = info.filename
+        if n.startswith("/") or "\\" in n or ".." in n.split("/") or "\x00" in n:
+            raise ValueError(f"unsafe path in the archive: {n!r}")
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise ValueError(f"symbolic link in the archive: {n!r}")
+        total += info.file_size
+        if info.compress_size and info.file_size > 1_000_000 and info.file_size / info.compress_size > limits["maxRatio"]:
+            raise ValueError(f"suspiciously compressed file in the archive: {n!r}")
+        names.add(n)
+    if total > limits["maxTotalBytes"]:
+        raise ValueError("the archive unpacks to too much data")
+    if "version.txt" not in names:
+        raise ValueError("not a theme archive (no version.txt)")
 
 
 class ConsoleError(Exception):
@@ -62,6 +118,8 @@ class Console:
     def __init__(self, adb=None, runner=subprocess.run):
         self._adb_path = adb
         self.run = runner
+        # The one device status() found; every later command goes to it.
+        self.serial = None
 
     @property
     def adb(self):
@@ -73,8 +131,9 @@ class Console:
     def _adb(self, *args, timeout=60, check=True):
         if not self.adb:
             raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
+        pin = ["-s", self.serial] if self.serial and args and args[0] != "devices" else []
         try:
-            proc = self.run([self.adb, *args], capture_output=True, text=True, timeout=timeout)
+            proc = self.run([self.adb, *pin, *args], capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise ConsoleTimeout(f"adb {args[0]} did not answer within {timeout} s")
         except OSError as e:
@@ -93,10 +152,11 @@ class Console:
                 pairs.append((parts[0].strip(), parts[1].strip()))
         return pairs
 
-    def shell(self, script, timeout=60):
-        proc = self._adb("shell", script, timeout=timeout, check=False)
+    def shell(self, command, timeout=60):
+        proc = self._adb("shell", command, timeout=timeout, check=False)
         if proc.returncode != 0:
-            raise ConsoleError((proc.stderr or proc.stdout or "command failed").strip())
+            known = RULES["exitCodes"].get(str(proc.returncode))
+            raise ConsoleError(known or (proc.stderr or proc.stdout or "command failed").strip())
         return proc.stdout
 
     def status(self):
@@ -113,6 +173,7 @@ class Console:
         except ConsoleError as e:
             return {**base, "state": "error", "message": str(e)}
         ready = [d for d in devs if d[1] == "device"]
+        self.serial = ready[0][0] if len(ready) == 1 else None
         if not devs:
             return {**base, "state": "no-device"}
         if len(ready) > 1:
@@ -121,75 +182,55 @@ class Console:
             return {**base, "state": devs[0][1] if devs[0][1] in ("unauthorized", "offline") else "error",
                     "message": f"device is {devs[0][1]}"}
         try:
-            out = self.shell(
-                f'{ENV}; printf "%s\\n%s\\n" "$(GET_VAR config theme/active)" '
-                '"$(GET_VAR config settings/advanced/font)"',
-                timeout=20,
-            )
+            out = self.shell(script("status"), timeout=20)
         except ConsoleTimeout as e:
             return {**base, "state": "slow", "message": str(e)}
         except ConsoleError as e:
             return {**base, "state": "error", "message": str(e)}
         lines = (out.splitlines() + ["", ""])[:2]
-        return {**base, "state": "ok", "connected": True, "active": lines[0].strip(), "font": lines[1].strip()}
+        return {**base, "state": "ok", "connected": True, "serial": self.serial, "active": lines[0].strip(), "font": lines[1].strip()}
 
     def install(self, slug, archive_bytes):
-        """Unpack the archive into THEME_DIR/musth-<slug>, replacing an older copy."""
+        """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap
+        it into place; an older copy (even the active one) is only replaced
+        once the new one is complete."""
         folder = folder_for(slug)
+        upload = f"/tmp/musth-upload-{secrets.token_hex(4)}.muxthm"
         with tempfile.NamedTemporaryFile(suffix=".muxthm", delete=False) as f:
             f.write(archive_bytes)
             local = f.name
         try:
-            self._adb("push", local, UPLOAD, timeout=120)
+            self._adb("push", local, upload, timeout=120)
         finally:
             os.unlink(local)
-        dest = f"{THEME_DIR}/{folder}"
-        # The rm is guarded twice: the folder name is checked above and the
-        # shell re-checks the prefix before touching anything.
-        self.shell(
-            f'D="{dest}"; case "$D" in "{THEME_DIR}/{PREFIX}"?*) ;; *) exit 9 ;; esac; '
-            f'rm -rf "$D" && mkdir -p "$D" && unzip -o -q "{UPLOAD}" -d "$D"; rc=$?; '
-            f'rm -f "{UPLOAD}"; sync; exit $rc',
-            timeout=180,
-        )
+        self.shell(script("install", folder=folder, upload=upload), timeout=180)
         return folder
 
     def apply(self, folder, font=None):
         """Make `folder` the active theme the way Theme Picker does, then restart
         the frontend so it is drawn. `font` forces settings/advanced/font (used
         when restoring); otherwise the Theme Picker rule applies."""
-        if not NAME_RE.match(folder or "") or "/" in folder:
-            raise ConsoleError("bad theme folder name")
+        check_folder(folder)
         if font is None:
-            font_step = (
-                f'if [ -d "{THEME_DIR}/{folder}/font" ]; then SET_VAR config settings/advanced/font 1; '
-                'elif [ "$(GET_VAR config settings/advanced/font)" = 1 ]; then SET_VAR config settings/advanced/font 2; fi'
-            )
+            command = script("apply", folder=folder)
         else:
-            if not re.match(r"^[0-9]$", str(font)):
+            if not FONT_RE.match(str(font)):
                 raise ConsoleError("bad font value")
-            font_step = f"SET_VAR config settings/advanced/font {font}"
-        self.shell(
-            f'[ -f "{THEME_DIR}/{folder}/version.txt" ] || exit 8; {ENV}; FRONTEND stop; '
-            f'SET_VAR config theme/active "{folder}"; {font_step}; sync; FRONTEND start launcher',
-            timeout=90,
-        )
+            command = script("applyFont", folder=folder, font=str(font))
+        self.shell(command, timeout=90)
 
     def remove(self, folder):
-        if not folder.startswith(PREFIX):
+        if not isinstance(folder, str) or not folder.startswith(PREFIX):
             raise ConsoleError("only musth- themes can be removed")
         folder_for(folder[len(PREFIX):])
-        self.shell(
-            f'D="{THEME_DIR}/{folder}"; case "$D" in "{THEME_DIR}/{PREFIX}"?*) ;; *) exit 9 ;; esac; '
-            '[ "$(cat /opt/muos/config/theme/active)" = "' + folder + '" ] && exit 7; rm -rf "$D"; sync'
-        )
+        self.shell(script("remove", folder=folder))
 
     def screenshot(self):
         """PNG of what the console shows now (the frontend's own capture tool)."""
-        self.shell(f"rm -f {SHOT}; /opt/muos/frontend/mufbset -g {SHOT}", timeout=30)
+        self.shell(script("shot", shot=SHOT), timeout=30)
         with tempfile.TemporaryDirectory() as tmp:
             local = os.path.join(tmp, "shot.png")
             self._adb("pull", SHOT, local, timeout=30)
-            self.shell(f"rm -f {SHOT}")
+            self.shell(script("rmTmp", path=SHOT))
             with open(local, "rb") as f:
                 return f.read()

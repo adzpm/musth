@@ -48,7 +48,17 @@ function buildTop() {
     m.append(keys, classic);
     K.popAt(menu, m);
   });
-  top.append(el('span', 'brand', 'musth'), K.nameField(), K.historyButtons(), find, el('span', 'spacer'), open, save, exp, K.consoleWidget(), menu);
+  const warn = el('span', 'storage-warn');
+  warn.setAttribute('role', 'status');
+  const warnSave = el('button', 'mini', 'Save to a file');
+  warnSave.type = 'button';
+  warnSave.addEventListener('click', K.saveJson);
+  warn.append(el('span', '', 'Too large to keep after a reload'), warnSave);
+  warn.title = 'Browsers keep about 5 MB per site; this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.';
+  const syncWarn = () => (warn.hidden = state.storage !== 'too-big');
+  syncWarn();
+  K.on((what) => what === 'storage' && syncWarn());
+  top.append(el('span', 'brand', 'musth'), K.nameField(), warn, K.historyButtons(), find, el('span', 'spacer'), open, save, exp, K.consoleWidget(), menu);
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !e.target.closest('input, select, textarea')) {
       e.preventDefault();

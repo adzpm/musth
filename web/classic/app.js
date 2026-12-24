@@ -1429,7 +1429,19 @@ const STATE_TEXT = {
 
 let consoleState = { connected: false };
 let actionRunning = false;
+// Served without the local server (a static host), the page has no token.
+const SERVER = TOKEN && TOKEN !== '__MUSTH_' + 'TOKEN__';
+// Sends from this page load: Put back chains them, and only they are removed.
+const PAGE_SESSION = Math.random().toString(36).slice(2, 12);
+const sentHere = new Set();
+
 async function checkConsole() {
+  if (!SERVER) {
+    $('console-status').textContent = 'Console: sending needs the local server (python3 server.py).';
+    for (const id of ['send', 'capture']) $(id).disabled = true;
+    for (const id of ['restore', 'remove', 'refresh']) $(id).hidden = true;
+    return;
+  }
   let next;
   try {
     next = await api('../api/console');
@@ -1459,9 +1471,9 @@ async function checkConsole() {
   const prev = consoleState.previous;
   $('restore').hidden = !(consoleState.connected && prev);
   if (prev) $('restore').textContent = `Put back “${prev.active}”`;
-  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
+  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active && sentHere.has(f));
   $('remove').hidden = !(consoleState.connected && removable.length);
-  $('remove').textContent = `Remove sent themes (${removable.length})`;
+  $('remove').textContent = `Remove themes sent from this page (${removable.length})`;
 }
 
 // Notice plugging and unplugging without a click; paused during actions.
@@ -1485,7 +1497,7 @@ async function consoleAction(fn) {
 
 // Deletes only the musth- folders this machine sent, never the active one.
 async function removeSent() {
-  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active);
+  const removable = (consoleState.installed || []).filter((f) => f !== consoleState.active && sentHere.has(f));
   for (const folder of removable) {
     await api('../api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) });
   }
@@ -1510,11 +1522,12 @@ async function send() {
   $('send').disabled = true;
   try {
     const zip = await buildArchive();
-    await api(`../api/console/send?name=${encodeURIComponent(name)}`, {
+    await api(`../api/console/send?name=${encodeURIComponent(name)}&session=${PAGE_SESSION}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/zip' },
       body: zip,
     });
+    sentHere.add(`musth-${name}`);
     say(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
     await sleep(10000);
     await capture(`Console: musth-${name} (whatever screen it is on)`);
@@ -1535,7 +1548,8 @@ async function restore() {
 
 let variants = [];
 async function loadVariants() {
-  variants = await api('../api/variants');
+  const files = await (await fetch('../variants/index.json')).json();
+  variants = await Promise.all(files.map(async (file) => ({ file, theme: await (await fetch(`../variants/${file}`)).json() })));
   const sel = $('variants');
   for (const v of variants) sel.append(new Option(v.theme.name, v.file));
 }

@@ -981,3 +981,57 @@ test('windows are offered only over screens the console shows them on', async ()
   assert.equal(overlayAllowed('progress', 'main'), false);
   for (const o of ['message', 'volume', 'brightness', 'loading', 'charging', 'terminal', 'video', 'none']) assert.equal(overlayAllowed(o, 'passcode'), true, o);
 });
+
+test('edits share media between undo steps instead of copying them', async () => {
+  const S = await import('../web/scheme.js');
+  const { setPath } = await import('../web/defs.js');
+  const { createHistory } = await import('../web/history.js');
+  const video = 'data:video/mp4;base64,' + 'A'.repeat(16 * 1024 * 1024);
+  let t = S.normalize({ wallpaper: { motion: { kind: 'video', video } } });
+  assert.equal(t.wallpaper.motion.video.length, video.length);
+  const h = createHistory(t, { now: () => 0 });
+  const before = process.memoryUsage().heapUsed;
+  for (let i = 0; i < 40; i++) {
+    const next = S.copy(h.present); // what the page does for every edit
+    setPath(next, 'list.radius', i % 30);
+    h.commit(S.normalize(next));
+  }
+  const grown = process.memoryUsage().heapUsed - before;
+  // JSON copies kept 40 x 16 MB (about 670 MB); shared strings keep a few MB.
+  assert.ok(grown < 150 * 1024 * 1024, `heap grew by ${Math.round(grown / 1048576)} MB`);
+  assert.equal(h.present.wallpaper.motion.video.length, video.length);
+});
+
+test('undo history is bounded by the size of new media as well as by steps', async () => {
+  const { createHistory } = await import('../web/history.js');
+  const h = createHistory({ v: 0, media: 'x' }, { now: () => 0, cost: (a, b) => (a.media === b.media ? 1000 : b.media.length), maxCost: 50_000_000 });
+  for (let i = 1; i <= 40; i++) h.commit({ v: i, media: String(i).padEnd(5_000_000, '.') });
+  assert.ok(h.steps <= 10 && h.steps >= 9, `steps kept: ${h.steps}`);
+  for (let i = 0; i < 100; i++) h.commit({ v: 100 + i, media: h.present.media });
+  assert.ok(h.steps > 50, 'plain edits after that still have undo');
+});
+
+test('an opened file cannot bring in a wallpaper or icon the page would not make', async () => {
+  const S = await import('../web/scheme.js');
+  for (const image of ['https://example.com/pixel.png', 'x', 'data:image/svg+xml;base64,PHN2Zy8+', 'javascript:alert(1)']) {
+    assert.equal(S.normalize({ wallpaper: { mode: 'image', image } }).wallpaper.image, '', image);
+  }
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(S.normalize({ wallpaper: { mode: 'image', image: png } }).wallpaper.image, png);
+  const svg = (s) => 'data:image/svg+xml;base64,' + Buffer.from(s).toString('base64');
+  const good = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h22"/><use href="#a"/></svg>');
+  const bad = [
+    '<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>',
+    '<svg viewBox="0 0 1 1"><image href="http://example.com/x.png"/></svg>',
+    '<svg viewBox="0 0 1 1" onload="alert(1)"><path d="M0 0"/></svg>',
+    '<svg viewBox="0 0 1 1"><path style="fill:url(http://x/y)" d="M0 0"/></svg>',
+    '<!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 1 1"/>',
+    '<svg viewBox="0 0 1 1"><text>hi</text></svg>',
+  ].map(svg);
+  const t = S.normalize({ icons: { custom: { 'muxlaunch/explore': good, ...Object.fromEntries(bad.map((b, i) => [['muxlaunch/apps', 'muxlaunch/info', 'muxlaunch/history', 'muxlaunch/config', 'muxlaunch/reboot', 'muxlaunch/shutdown'][i], b])) } } });
+  assert.deepEqual(Object.keys(t.icons.custom), ['muxlaunch/explore']);
+  // Names are one printable line (name.txt, credits.txt).
+  assert.equal(S.normalize({ name: 'Two\nlines\u0000here' }).name, 'Two lines here');
+  // Only real slot ids survive in overrides.
+  assert.equal(Object.hasOwn(S.normalize({ overrides: { toString: '#ffffff', constructor: '#000000' } }).overrides, 'toString'), false);
+});

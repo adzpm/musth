@@ -144,6 +144,35 @@ that on the console). Undo history starts afresh on reload.
   layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
   name beside it).
 
+## The console
+
+Sending, capturing, putting back and removing go through `web/console.js`
+(the page) and `musth/console.py` (the local server), which both take their
+rules from one file, `web/console-rules.json`: the name patterns, the shell
+scripts and what their exit codes mean.
+
+- **Nothing unchecked reaches a shell.** A value is checked against its
+  pattern (a sent theme is `musth-` plus lower-case letters, digits and
+  dashes; a theme to put back may have any name but no `/`, control
+  character, `.` or `..`) and then placed into the script as one
+  single-quoted shell word. Theme files, opened JSON and the address bar
+  never supply a command.
+- **An archive is checked before it is pushed**, like muOS's own install
+  does: no absolute or `..` paths, no backslashes or links, a limit on files,
+  size and compression, and it must have `version.txt`.
+- **A re-send never breaks the active theme**: the new copy is unpacked into
+  a hidden folder beside it, checked, and only then swapped in; the old copy
+  is put back if the swap fails. The theme is made active only after that.
+- **Put back** returns the console to the theme it showed right before this
+  page's first send, with its font setting, and only while the console still
+  shows the theme the builder applied. A reload starts a new chain.
+- **Remove** deletes only a `musth-` theme sent from this machine to this
+  console (records are kept per console, by adb serial), never the active one.
+- The local server listens on 127.0.0.1 only and every request needs the token
+  in the page it serves. Anyone who can log in to this computer can read that
+  page, and with it control the console as root over adb; keep that in mind on
+  a shared machine.
+
 ## What goes into the archive
 
 ```

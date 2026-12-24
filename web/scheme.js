@@ -314,8 +314,8 @@ function cleanOverrides(v) {
   const out = {};
   if (!v || typeof v !== 'object') return out;
   for (const [id, value] of Object.entries(v)) {
+    if (!Object.hasOwn(SLOTS, id)) continue;
     const slot = SLOTS[id];
-    if (!slot) continue;
     if (slot.alpha) {
       const n = Number(value);
       if (Number.isFinite(n)) out[id] = Math.min(255, Math.max(0, Math.round(n)));
@@ -362,7 +362,7 @@ function settleSlots(t, givenLinks) {
   const links = {};
   if (givenLinks && typeof givenLinks === 'object') {
     for (const [id, cid] of Object.entries(givenLinks)) {
-      if (SLOTS[id] && !SLOTS[id].alpha && t.overrides[id] === undefined && namedValue(t, cid) !== undefined) links[id] = cid;
+      if (Object.hasOwn(SLOTS, id) && !SLOTS[id].alpha && t.overrides[id] === undefined && namedValue(t, cid) !== undefined) links[id] = cid;
     }
   }
   t.links = links;
@@ -430,8 +430,27 @@ export function ownSlot(t, slot, value) {
 // INI colour: six hex digits, upper case, no '#'.
 const ini = (h) => hex(h).slice(1).toUpperCase();
 
-function clone(v) {
-  return JSON.parse(JSON.stringify(v));
+// A copy of the objects and arrays that shares every string with the
+// original. Pictures, videos and icons are long data-URL strings, so a theme
+// copied for each undo step costs only its structure, not its media.
+export function copy(v) {
+  if (Array.isArray(v)) return v.map(copy);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = copy(v[k]);
+    return o;
+  }
+  return v;
+}
+const clone = copy;
+
+// The long media strings of a theme (wallpaper, video, icons).
+export function mediaOf(t) {
+  const out = [];
+  if (t.wallpaper && t.wallpaper.image) out.push(t.wallpaper.image);
+  if (t.wallpaper && t.wallpaper.motion && t.wallpaper.motion.video) out.push(t.wallpaper.motion.video);
+  for (const url of Object.values((t.icons && t.icons.custom) || {})) out.push(url);
+  return out;
 }
 
 // Merge `input` onto the defaults and force every value into range, so the
@@ -439,7 +458,8 @@ function clone(v) {
 export function normalize(input) {
   const out = clone(DEFAULT_THEME);
   const src = input && typeof input === 'object' ? input : {};
-  if (typeof src.name === 'string' && src.name.trim()) out.name = src.name.trim().slice(0, 48);
+  // One line of printable text (name.txt and credits.txt on the console).
+  if (typeof src.name === 'string' && src.name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()) out.name = src.name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 48);
   if (typeof src.author === 'string') out.author = src.author.trim().slice(0, 64);
   out.overrides = cleanOverrides(src.overrides);
   const colors = cleanColors(src.colors);
@@ -465,7 +485,7 @@ export function normalize(input) {
         }
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
       else if (key === 'id') def[key] = fontById(String(v)).id;
-      else if (key === 'image') def[key] = typeof v === 'string' ? v : '';
+      else if (key === 'image') def[key] = typeof v === 'string' && WALLPAPER_URL.test(v) && v.length <= MAX_WALLPAPER_BYTES * 1.4 ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
       else if (path === 'wallpaper.motion') def[key] = cleanMotion(v, def[key]);
       else if (group === 'geo') {
@@ -495,12 +515,37 @@ export const ICON_KEYS = new Set([
   ...Object.entries(GLYPHS).flatMap(([group, names]) => names.map(([n]) => `${group}/${n}`)).filter((k) => !k.startsWith('header/capacity_')),
 ]);
 
+// The wallpaper the page makes: a 640x480 PNG as a data URL.
+const WALLPAPER_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
+const MAX_WALLPAPER_BYTES = 4 * 1024 * 1024;
+
+// SVG elements the console's renderer (plutosvg) draws; the page's upload
+// sanitizer keeps only these. An SVG from an opened file must already be
+// made of them alone, with no event handlers, external references or
+// entities, or it is dropped.
+export const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
+export function svgIsClean(url) {
+  let text;
+  try {
+    const bin = atob(url.slice(url.indexOf(',') + 1));
+    text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return false;
+  }
+  if (/<!(DOCTYPE|ENTITY)|<\?xml-stylesheet/i.test(text)) return false;
+  for (const m of text.matchAll(/<\s*([A-Za-z][\w:.-]*)/g)) if (!SVG_ALLOWED.has(m[1])) return false;
+  if (/\son[a-z]+\s*=/i.test(text)) return false;
+  if (/(^|\s)(xlink:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
+  if (/url\(\s*['"]?\s*(?!#)/i.test(text)) return false;
+  return /<\s*svg[\s>]/.test(text);
+}
+
 function cleanCustomIcons(v) {
   const out = {};
   if (!v || typeof v !== 'object') return out;
   const allowed = ICON_KEYS;
   for (const [key, url] of Object.entries(v)) {
-    if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4) out[key] = url;
+    if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4 && (url.startsWith('data:image/png') || svgIsClean(url))) out[key] = url;
   }
   return out;
 }

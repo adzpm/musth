@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from './render.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
@@ -33,7 +33,16 @@ export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
 // Each history step holds the theme and what it started from (the variant
 // or file loaded last), so undo across "Start from" brings both back.
 const entry = (theme, base = theme, baseName = theme.name) => ({ theme, base, baseName });
-const hist = createHistory(entry(normalize(DEFAULT_THEME), normalize(DEFAULT_THEME), 'Default'), { now: () => performance.now() });
+// What a step adds: the media strings the step before did not hold, plus a
+// little for the rest. Media are shared between steps (copy() keeps strings),
+// so only new pictures and videos count; the history keeps at most ~150 MB.
+function stepCost(prev, next) {
+  const had = new Set([...mediaOf(prev.theme), ...mediaOf(prev.base)]);
+  let bytes = 20_000;
+  for (const m of [...mediaOf(next.theme), ...mediaOf(next.base)]) if (!had.has(m)) bytes += m.length;
+  return bytes;
+}
+const hist = createHistory(entry(normalize(DEFAULT_THEME), normalize(DEFAULT_THEME), 'Default'), { now: () => performance.now(), cost: stepCost, maxCost: 150 * 1024 * 1024 });
 
 export const state = {
   get theme() {
@@ -54,6 +63,7 @@ export const state = {
   variants: [],
   // Page layout, kept between reloads.
   ui: { zoom: 'fit', open: {}, group: 'Colours' },
+  storage: 'kept', // or 'too-big': the theme is not kept between reloads
   lastMove: performance.now(),
 };
 
@@ -141,7 +151,11 @@ export function moveFocus(delta) {
 // The page remembers the theme (with the variant it started from), the
 // screen, the overlay, the zoom and which sections are open. Undo history
 // starts afresh on reload.
-const KEY = 'musth.page.v1';
+// Kept per page path, so other pages on the same host (a GitHub Pages site
+// shares one origin) do not see or overwrite it. The key before that is read
+// once so work kept by an older page is not lost.
+const KEY = `musth.page.v2:${location.pathname}`;
+const OLD_KEY = 'musth.page.v1';
 let restored = false;
 let saveTimer = 0;
 let quotaWarned = false;
@@ -149,31 +163,44 @@ function saveSoon() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 400);
 }
+// Browsers keep about 5 MB per site; a theme with large pictures or a video
+// does not fit. That is shown on the page (state.storage), never silent.
+const STORE_LIMIT = 4 * 1024 * 1024;
 function save() {
   const page = { screen: state.screen, overlay: state.overlay, focus: state.focus, preview: state.preview, ui: state.ui, baseName: state.baseName, dirty: hist.dirty };
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ ...page, theme: state.theme, base: state.base }));
-  } catch {
-    // Too big to keep (a long video or many pictures): keep the page state.
+  const media = [...new Set([...mediaOf(state.theme), ...mediaOf(state.base)])].reduce((n, m) => n + m.length, 0);
+  let kept = false;
+  if (media < STORE_LIMIT) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ ...page, theme: state.theme, base: state.base }));
+      kept = true;
+    } catch {
+      /* over the browser's limit */
+    }
+  }
+  if (!kept) {
     try {
       localStorage.setItem(KEY, JSON.stringify(page));
     } catch {
       /* storage unavailable */
     }
-    if (!quotaWarned) {
-      quotaWarned = true;
-      toast('This theme is too large for the browser to keep between reloads; save it as a file.');
-    }
+  }
+  const was = state.storage;
+  state.storage = kept ? 'kept' : 'too-big';
+  if (was !== state.storage) for (const fn of listeners) fn('storage');
+  if (!kept && !quotaWarned) {
+    quotaWarned = true;
+    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true);
   }
 }
 export function restore() {
   let saved;
   try {
-    saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY) || 'null');
   } catch {
     saved = null;
   }
-  if (!saved) return;
+  if (!saved || typeof saved !== 'object') return;
   if (saved.theme) {
     const t = normalize(saved.theme);
     hist.reset(entry(t, normalize(saved.base || saved.theme), saved.baseName || t.name), Boolean(saved.dirty));
@@ -181,9 +208,13 @@ export function restore() {
   }
   if (SCREENS.some(([s]) => s === saved.screen)) state.screen = saved.screen;
   if (OVERLAYS.some(([o]) => o === saved.overlay) && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
-  if (saved.focus) Object.assign(state.focus, saved.focus);
-  if (saved.preview) Object.assign(state.preview, saved.preview);
-  if (saved.ui) Object.assign(state.ui, saved.ui);
+  // Only known keys of the expected types; anything else keeps its default.
+  for (const k of Object.keys(state.focus)) if (Number.isInteger(saved.focus?.[k]) && saved.focus[k] >= 0) state.focus[k] = saved.focus[k];
+  for (const k of ['showTitle', 'playMotion']) if (typeof saved.preview?.[k] === 'boolean') state.preview[k] = saved.preview[k];
+  const ui = saved.ui || {};
+  if (ui.zoom === 'fit' || (Number.isFinite(ui.zoom) && ui.zoom > 0)) state.ui.zoom = ui.zoom;
+  if (ui.open && typeof ui.open === 'object') for (const [k, v] of Object.entries(ui.open)) if (typeof v === 'boolean') state.ui.open[k] = v;
+  if (typeof ui.group === 'string') state.ui.group = ui.group;
 }
 export function setUi(key, value) {
   state.ui[key] = value;
@@ -462,7 +493,7 @@ function write(path, v) {
     emit('preview');
     return;
   }
-  const next = JSON.parse(JSON.stringify(state.theme));
+  const next = copy(state.theme);
   setPath(next, path, v);
   commit(next, path);
 }
@@ -636,7 +667,7 @@ export function slotRow(id, text, when) {
     r.setAttribute('aria-label', lab.textContent);
     const out = el('output');
     r.addEventListener('input', () => {
-      const next = JSON.parse(JSON.stringify(state.theme));
+      const next = copy(state.theme);
       next.overrides[id] = Number(r.value);
       commit(next, 'slot:' + id);
     });
@@ -775,7 +806,7 @@ export function paletteEditor() {
 // ---------------------------------------------------------------- icons
 
 export function setCustomIcon(key, url) {
-  const next = JSON.parse(JSON.stringify(state.theme));
+  const next = copy(state.theme);
   if (url) next.icons.custom[key] = url;
   else delete next.icons.custom[key];
   commit(next);
@@ -1425,7 +1456,6 @@ export function iconLibrary() {
 // dropped, which is also what the console would do; scripts, event handlers
 // and external references go too. The SVG is parsed as an inert XML
 // document and only ever shown through an <img>.
-const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
 
 function sanitizeSvg(text) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');

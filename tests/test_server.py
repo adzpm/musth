@@ -20,6 +20,19 @@ from musth.console import Console, ConsoleError, folder_for  # noqa: E402
 from musth.server import State, make_server  # noqa: E402
 
 
+def theme_zip(extra=None):
+    """A small archive the server accepts as a theme."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("version.txt", "2606.0\n")
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+THEME_ZIP = theme_zip()
+
+
 class FakeConsole:
     def __init__(self):
         self.active = "Stock"
@@ -103,9 +116,9 @@ class ServerTest(unittest.TestCase):
 
     def test_send_then_restore(self):
         tok = {"X-Musth-Token": "t0k"}
-        status, _ = self.req("POST", "/api/console/send?name=paper", b"PK\x03\x04rest", tok)
+        status, _ = self.req("POST", "/api/console/send?name=paper", THEME_ZIP, tok)
         self.assertEqual(status, 200)
-        self.assertEqual(self.console.calls[:2], [("install", "paper", 8), ("apply", "musth-paper", None)])
+        self.assertEqual(self.console.calls[:2], [("install", "paper", len(THEME_ZIP)), ("apply", "musth-paper", None)])
         status, body = self.req("GET", "/api/console", headers=tok)
         self.assertEqual(json.loads(body)["previous"], {"active": "Stock", "font": "2"})
         status, _ = self.req("POST", "/api/console/restore", b"", tok)
@@ -117,9 +130,9 @@ class ServerTest(unittest.TestCase):
         just before this builder's own applies (the bug where an old
         "previous" from another session was applied over the owner's theme)."""
         tok = {"X-Musth-Token": "t0k"}
-        self.req("POST", "/api/console/send?name=one", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP, tok)
         # Sends in a row keep the theme from before the first one.
-        self.req("POST", "/api/console/send?name=two", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=two", THEME_ZIP, tok)
         self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
         # The owner then switches to a theme of his own (even one named musth-).
         self.console.active = "musth-mine"
@@ -129,7 +142,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.console.active, "musth-mine")
         self.assertNotIn(("apply", "Stock", "2"), self.console.calls)
         # The next send records his theme, and restore puts exactly that back.
-        self.req("POST", "/api/console/send?name=three", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=three", THEME_ZIP, tok)
         status, body = self.req("POST", "/api/console/restore", b"", tok)
         self.assertEqual((status, json.loads(body)["active"]), (200, "musth-mine"))
         self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
@@ -140,10 +153,10 @@ class ServerTest(unittest.TestCase):
         """Sends from one page form a chain; a send from another page (a
         reload, or the owner's own session) puts back what is active now."""
         tok = {"X-Musth-Token": "t0k"}
-        self.req("POST", "/api/console/send?name=one&session=a", b"PK\x03\x04", tok)
-        self.req("POST", "/api/console/send?name=two&session=a", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP, tok)
+        self.req("POST", "/api/console/send?name=two&session=a", THEME_ZIP, tok)
         self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "Stock")
-        self.req("POST", "/api/console/send?name=three&session=b", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=three&session=b", THEME_ZIP, tok)
         self.assertEqual(json.loads(self.req("GET", "/api/console", headers=tok)[1])["previous"]["active"], "musth-two")
         self.req("POST", "/api/console/restore", b"", tok)
         self.assertEqual(self.console.active, "musth-two")
@@ -160,7 +173,7 @@ class ServerTest(unittest.TestCase):
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.assertEqual(self.req("POST", "/api/console/restore", b"", tok)[0], 502)
-        self.req("POST", "/api/console/send?name=x", b"PK\x03\x04", tok)
+        self.req("POST", "/api/console/send?name=x", THEME_ZIP, tok)
         self.req("POST", "/api/console/restore", b"", tok)
         self.assertEqual(self.console.calls[-1], ("apply", "musth-mine", "2"))
 
@@ -195,8 +208,8 @@ class ConsoleCommandTest(unittest.TestCase):
         c, seen = self.run_console()
         c.install("dusk", b"PK")
         script = seen[-1][-1]
-        self.assertIn('case "$D" in "/run/muos/storage/theme/musth-"?*) ;; *) exit 9', script)
-        self.assertIn('D="/run/muos/storage/theme/musth-dusk"', script)
+        self.assertIn('case "$D" in "$T/$P"?*) ;; *) exit 9', script)
+        self.assertIn("P='musth-'; T='/run/muos/storage/theme'; D=\"$T/\"'musth-dusk'", script)
 
     def test_remove_refuses_other_themes(self):
         c, seen = self.run_console()
@@ -209,10 +222,11 @@ class ConsoleCommandTest(unittest.TestCase):
         c, seen = self.run_console()
         c.apply("musth-dusk")
         script = seen[-1][-1]
-        for part in ("FRONTEND stop", 'SET_VAR config theme/active "musth-dusk"', "settings/advanced/font 1", "FRONTEND start launcher"):
+        for part in ("F='musth-dusk'", "FRONTEND stop", 'SET_VAR config theme/active "$F"', "settings/advanced/font 1", "FRONTEND start launcher"):
             self.assertIn(part, script)
-        with self.assertRaises(ConsoleError):
-            c.apply('x"; rm -rf /; "')
+        for bad in ("a/b", "..", "line\nbreak", ""):
+            with self.assertRaises(ConsoleError):
+                c.apply(bad)
 
 
 def runner_with(devices_out, shell=None):
@@ -311,7 +325,7 @@ class StatusOverHttpTest(unittest.TestCase):
 
         def send():
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-            c.request("POST", "/api/console/send?name=x", body=b"PK..",
+            c.request("POST", "/api/console/send?name=x", body=THEME_ZIP,
                       headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t"})
             c.getresponse().read()
 
@@ -347,3 +361,209 @@ class ArchiveCrossCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConsoleScriptsInShell(unittest.TestCase):
+    """The shared scripts run in a real shell against a scratch theme folder."""
+
+    def setUp(self):
+        from musth import console as cmod
+        self.cmod = cmod
+        self.tmp = tempfile.mkdtemp()
+        self.T = os.path.join(self.tmp, "theme")
+        os.makedirs(self.T)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def run_script(self, name, **values):
+        values.setdefault("themeDir", self.T)
+        values.setdefault("activeFile", os.path.join(self.tmp, "active"))
+        cmd = self.cmod.script(name, **values)
+        return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).returncode
+
+    def write(self, path, data):
+        with open(path, "wb") as f:
+            f.write(data)
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_failed_install_leaves_the_old_copy_in_place(self):
+        dest = os.path.join(self.T, "musth-x")
+        os.makedirs(dest)
+        self.write(os.path.join(dest, "version.txt"), b"old")
+        up = os.path.join(self.tmp, "up.muxthm")
+        self.write(up, b"not a zip at all")
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
+        with open(os.path.join(dest, "version.txt"), "rb") as f:
+            self.assertEqual(f.read(), b"old")
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        # An archive without version.txt is not a theme: refused the same way.
+        self.write(up, theme_zip())
+        with zipfile.ZipFile(up, "w") as z:
+            z.writestr("scheme.ini", "x")
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        # A good one replaces it, with nothing left over.
+        self.write(up, theme_zip({"name.txt": "new"}))
+        self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 0)
+        self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
+        self.assertTrue(os.path.isfile(os.path.join(dest, "name.txt")))
+        self.assertFalse(os.path.exists(up))
+
+    def test_remove_keeps_the_active_theme_and_others(self):
+        for f in ("musth-a", "musth-b", "Mine"):
+            os.makedirs(os.path.join(self.T, f))
+        self.write(os.path.join(self.tmp, "active"), b"musth-a")
+        self.assertEqual(self.run_script("remove", folder="musth-a"), 7)
+        self.assertEqual(self.run_script("remove", folder="Mine"), 9)
+        self.assertEqual(self.run_script("remove", folder="musth-b"), 0)
+        self.assertEqual(sorted(os.listdir(self.T)), ["Mine", "musth-a"])
+
+    def test_any_theme_name_reaches_the_shell_as_one_word(self):
+        with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:
+            names = json.load(f)["names"]
+        for name in names["folder"]["ok"]:
+            self.cmod.check_folder(name)
+            # The script's first statement assigns the quoted name.
+            first = self.cmod.script("apply", folder=name).split("; T=")[0]
+            out = subprocess.run(["sh", "-c", first + '; printf %s "$F"'], capture_output=True, text=True).stdout
+            self.assertEqual(out, name)
+        for name in names["folder"]["bad"]:
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                self.cmod.check_folder(name)
+        for name in names["slug"]["ok"]:
+            folder_for(name)
+        for name in names["slug"]["bad"]:
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                folder_for(name)
+
+
+class SharedDecisions(unittest.TestCase):
+    """musth/rules.py against the cases web/console-state.js must also pass."""
+
+    def test_vectors(self):
+        from musth import rules
+        with open(os.path.join(ROOT, "tests", "vectors", "console-state.json")) as f:
+            cases = json.load(f)["cases"]
+        for case in cases:
+            rec = {}
+            for st in case["steps"]:
+                op = st["op"]
+                if op == "send":
+                    rec = rules.after_install(rules.plan_send(rec, {"active": st["active"], "font": st["font"]}, st["session"]), st["folder"])
+                elif op == "offer":
+                    self.assertEqual(rules.offer_put_back(rec, st["active"]), st["expect"], case["name"])
+                elif op == "restore":
+                    verdict, info, rec = rules.plan_restore(rec, st["active"])
+                    want = st["expect"]
+                    self.assertEqual(verdict, want[0], case["name"])
+                    if verdict == "apply":
+                        self.assertEqual([info["active"], info["font"]], want[1:], case["name"])
+                elif op == "remove":
+                    ok, _, rec = rules.plan_remove(rec, st["folder"], st["active"])
+                    self.assertEqual(ok, st["expect"], case["name"])
+
+
+class ServerHardening(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.console = FakeConsole()
+        self.serve()
+
+    def serve(self, web=None):
+        import musth.server as srv
+        self.srv = srv
+        self.old_web = srv.WEB
+        if web:
+            srv.WEB = web
+        self.httpd = make_server(0, console=self.console, state=State(os.path.join(self.tmp, "s.json")), token="t0k")
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.srv.WEB = self.old_web
+        shutil.rmtree(self.tmp)
+
+    def req(self, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t0k"}
+        h.update(headers or {})
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_a_failed_install_changes_nothing_remembered(self):
+        class Failing(FakeConsole):
+            def install(self, slug, data):
+                raise ConsoleError("cable pulled")
+        self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP)
+        self.console.__class__ = Failing
+        self.console.active = "musth-one"
+        self.assertEqual(self.req("POST", "/api/console/send?name=two&session=b", THEME_ZIP)[0], 502)
+        status = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual(status["previous"]["active"], "Stock")
+        self.assertEqual(status["installed"], ["musth-one"])
+
+    def test_remove_only_what_was_sent_from_here(self):
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP)
+        self.console.active = "Stock"
+        self.assertEqual(self.req("POST", "/api/console/remove", json.dumps({"folder": "musth-owners"}).encode())[0], 400)
+        self.assertNotIn(("remove", "musth-owners"), self.console.calls)
+        self.assertEqual(self.req("POST", "/api/console/remove", json.dumps({"folder": "musth-one"}).encode())[0], 200)
+
+    def test_records_are_per_console(self):
+        class Serial(FakeConsole):
+            serial = "A"
+
+            def status(self):
+                return {**super().status(), "serial": self.serial}
+        self.console.__class__ = Serial
+        self.req("POST", "/api/console/send?name=one", THEME_ZIP)
+        self.console.serial = "B"
+        status = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual((status["installed"], status["previous"]), ([], None))
+        self.assertEqual(self.req("POST", "/api/console/restore", b"")[0], 502)
+        self.console.serial = "A"
+        self.assertEqual(json.loads(self.req("GET", "/api/console")[1])["installed"], ["musth-one"])
+
+    def test_unsafe_archives_are_refused_before_pushing(self):
+        def zipped(entries, symlink=None):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for n, d in entries.items():
+                    z.writestr(n, d)
+                if symlink:
+                    info = zipfile.ZipInfo(symlink)
+                    info.external_attr = (0o120777 << 16)
+                    z.writestr(info, "/etc")
+            return buf.getvalue()
+        bad = {
+            "parent": zipped({"version.txt": "x", "../evil": "x"}),
+            "absolute": zipped({"version.txt": "x", "/etc/evil": "x"}),
+            "backslash": zipped({"version.txt": "x", "a\\b": "x"}),
+            "symlink": zipped({"version.txt": "x"}, symlink="link"),
+            "not a theme": zipped({"scheme.ini": "x"}),
+            "bomb": zipped({"version.txt": "x", "big": b"\0" * 5_000_000}),
+            "not a zip": b"PK\x03\x04garbage",
+        }
+        for name, data in bad.items():
+            self.assertEqual(self.req("POST", "/api/console/send?name=x", data)[0], 400, name)
+        self.assertEqual([c for c in self.console.calls if c[0] == "install"], [])
+
+    def test_malformed_requests_get_an_answer(self):
+        self.assertEqual(self.req("POST", "/api/console/remove", b"[1, 2]")[0], 400)
+        self.assertEqual(self.req("POST", "/api/console/remove", b"{not json")[0], 400)
+        self.assertEqual(self.req("POST", "/api/console/remove", b"", {"Content-Length": "-1"})[0], 400)
+
+    def test_pages_are_served_through_a_symlinked_path(self):
+        link = os.path.join(self.tmp, "web-link")
+        os.symlink(os.path.realpath(self.srv.WEB), link)
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.srv.WEB = self.old_web
+        self.serve(web=link)
+        self.assertEqual(self.req("GET", "/")[0], 200)
+        self.assertEqual(self.req("GET", "/app.js")[0], 200)
+        self.assertEqual(self.req("GET", "/../server.py")[0], 404)
