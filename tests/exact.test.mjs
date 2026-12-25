@@ -512,3 +512,39 @@ test('the content counter reads its separator the way the console reads the them
   // What musth writes is read back as ' / ', the stock theme's separator.
   assert.equal(iniRead(COUNTER_SEPARATOR), ' / ');
 });
+
+test('gradient backgrounds: drawn opaque, and rounded ones in the SDL backend’s parts', async () => {
+  const { gradientStrip } = await import('../web/exact/raster.js');
+  const black = '#000000', white = '#ffffff';
+  const strip = gradientStrip([0, 0, 0], [255, 255, 255]);
+  // No alpha modulation for gradients: the background opacity does not apply.
+  const a = new Painter(8, 8), b = new Painter(8, 8);
+  a.clear('#ff0000'); b.clear('#ff0000');
+  a.rect(0, 0, 8, 8, 0, black, 128, white);
+  b.rect(0, 0, 8, 8, 0, black, 255, white);
+  assert.deepEqual([...a.data], [...b.data]);
+  // ... unless it is at most LV_OPA_MIN, where LVGL drops the gradient.
+  const c = new Painter(8, 8);
+  c.clear('#ff0000');
+  c.rect(0, 0, 8, 8, 0, black, 2, white);
+  assert.notDeepEqual([...c.data], [...b.data]);
+  // Rounded: the middle column band and the side bands are separate copies of
+  // the strip, each with its own source rows (draw_bg_grad_radius).
+  const W = 40, H = 20, R = 6;
+  const p = new Painter(W, H);
+  p.clear('#ff0000');
+  p.rect(0, 0, W, H, R, black, 255, white);
+  const px = (x, y) => [...p.data.slice((y * W + x) * 4, (y * W + x) * 4 + 3)];
+  const sample = (s0, sn, dn, j) => strip[Math.min(255, Math.floor(s0 + ((j + 0.5) * sn) / dn))];
+  for (let y = 0; y < H; y++) assert.deepEqual(px(W >> 1, y), sample(0, 256, H, y), `middle row ${y}`);
+  const s0 = Math.trunc((R * 255) / H), sn = Math.trunc(((H - 2 * R) * 256) / H);
+  for (let y = R; y < H - R; y++) assert.deepEqual(px(0, y), sample(s0, sn, H - 2 * R, y - R), `side row ${y}`);
+  // The corner keeps its mask: its outermost pixel stays the background.
+  assert.deepEqual(px(0, 0), [255, 0, 0]);
+  // A radius past half the box only draws its corners, sized by the clamped
+  // radius, from a fragment built with the radius as given.
+  const q = new Painter(20, 20);
+  q.clear('#ff0000');
+  q.rect(0, 0, 20, 20, 15, black, 255, white);
+  assert.equal(q.data[(10 * 20 + 10) * 4 + 3], 255);
+});
