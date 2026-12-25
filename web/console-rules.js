@@ -3,7 +3,7 @@
 // transports cannot drift apart in what they run on a console.
 
 export function makeRules(json) {
-  const fixed = { prefix: json.prefix, themeDir: json.themeDir, activeFile: json.activeFile };
+  const fixed = Object.fromEntries(json.fixedKeys.map((k) => [k, json[k]]));
   const reserved = new Set(json.reservedFolders || []);
   const re = {};
   for (const [name, src] of Object.entries(json.patterns)) re[name] = new RegExp(src, 'u');
@@ -42,6 +42,13 @@ export function makeRules(json) {
     // line ends (the twin of hex_cap in musth/console.py).
     hexCap: (limit) => Math.ceil(limit / 16) * 50 + 256,
     decodeHex,
+    assets: json.assets.names,
+    // The /tmp file an asset is copied to before it is pulled.
+    assetFile: (name) => `/tmp/musth-asset-${name}.bin`,
+    // What an asset may be, by the file name the script found it under,
+    // and how large (the twin of asset_limit in musth/console.py).
+    assetKinds: (name) => (name.startsWith('font-') ? ['ttf', 'otf'] : ['svg', 'png']),
+    assetLimit: (name) => Number(name.startsWith('font-') ? json.maxFontBytes : json.maxGlyphBytes),
     quote,
     // A rules script with each {placeholder} replaced by a quoted value.
     // Fails closed, like script() in musth/console.py: every value must be
@@ -66,8 +73,8 @@ export function makeRules(json) {
       if (typeof folder !== 'string' || !re.folder.test(folder) || reserved.has(folder)) throw new Error('bad theme folder name');
       return folder;
     },
-    // active, font, and the console's own Glyph Sizes that are not Default
-    // (statusLines); the twin of parse_status in musth/console.py, with the
+    // active, font, the console's own Glyph Sizes that are not Default and
+    // the further settings (statusLines, settingLines); the twin of parse_status in musth/console.py, with the
     // same rules (tests/vectors/status.json): split on \n only; the active
     // line loses trailing \r only, since folder names may end in spaces; the
     // others lose spaces, tabs and \r at both ends; ASCII digits only.
@@ -82,7 +89,17 @@ export function makeRules(json) {
         const v = values[key];
         if (/^-?[0-9]{1,4}$/.test(v) && Number(v) !== json.glyphSettings.default) glyphOverrides[part] = Number(v);
       }
-      return { active: values.active, font: values.font, glyphOverrides };
+      // The further settings (settingLines): integers only as ASCII digits
+      // within their range, text only when it matches its pattern.
+      const settings = {};
+      for (const [name, rule] of Object.entries(json.settingLines)) {
+        if (name === 'comment') continue;
+        const v = values[name];
+        if (rule.pattern) {
+          if (re[rule.pattern].test(v)) settings[name] = v;
+        } else if (/^[0-9]{1,4}$/.test(v) && Number(v) >= rule.min && Number(v) <= rule.max) settings[name] = Number(v);
+      }
+      return { active: values.active, font: values.font, glyphOverrides, settings };
     },
     exitText(code) {
       return json.exitCodes[String(code)] || null;

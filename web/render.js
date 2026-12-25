@@ -378,6 +378,9 @@ function consoleFont(env, size, panel = false) {
     env.fontSlow = true;
     return null;
   }
+  // The console's own system font has no em-scaled copy: every section,
+  // list text included, is loaded at its own size (font.c load_font_section).
+  if (env.plainPanel) panel = false;
   let per = fontCache.get(bytes);
   if (!per) fontCache.set(bytes, (per = new Map()));
   const key = `${panel ? 'p' : 'd'}${size}`;
@@ -448,7 +451,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   if (font.skipped) note(ctx, 'Some letters of this font are too large for the console’s glyph cache: the console leaves them out, and so does the preview.');
   heavyNote(ctx, font);
   if (cps(text).some((c) => c >= 0x20 && c !== 0xf8ff && c !== 0x200c && !font.glyph(c))) note(ctx, 'This font lacks some letters of the text; the console takes them from its own fonts, which the preview leaves out.');
-  if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.');
+  if (env.fontOwn && font.info.gsub) note(ctx, `${env.plainPanel ? 'The console’s system font' : 'Your font'} may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.`);
   const tw = widthOf(font, cps(text));
   // A list row's label is aligned to the middle of the row (mid()); the
   // others measured on the console sit at the floor of the halved space.
@@ -618,7 +621,9 @@ function drawHeader(ctx, t, L, env, screen) {
   fillBox(ctx, 0, 0, W, hh, 0, col(t, 'header.bar'), t.header.barAlpha);
   hit('header', 0, 0, W, hh);
   const size = t.font.header;
-  if (t.header.clock !== 'hidden') {
+  // A connected console's own settings (common/ui/nav.c process_visual_element).
+  const vis = (env.console && env.console.settings) || {};
+  if (t.header.clock !== 'hidden' && vis.clock !== 0) {
     const align = t.header.clock;
     const ht = L.headerText;
     // [date] PADDING_LEFT/RIGHT; centred text moves by half their difference.
@@ -628,7 +633,8 @@ function drawHeader(ctx, t, L, env, screen) {
     const cw = textWidth(ctx, env, clock, size);
     hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
-  if (env.showTitle && !(screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.title)) {
+  const showTitle = vis.headerTitle !== undefined ? vis.headerTitle === 1 : env.showTitle;
+  if (showTitle && !(screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.title)) {
     // A full-width label: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT.
     const a = t.geo.titleAlign;
     const tx = a === 'left' ? t.geo.titlePadLeft : a === 'right' ? W - t.geo.titlePadRight : W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
@@ -639,15 +645,19 @@ function drawHeader(ctx, t, L, env, screen) {
     const px = L.header.glyph;
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const p = statusPositions(t, L, tw, env.status);
+    // Battery: 0 icon only, 1 text only, 2 text and icon, 3 hidden; the
+    // preview shows both while no console says otherwise.
+    const mode = vis.battery ?? 2;
+    const shown = { icon: mode === 0 || mode === 2, text: mode === 1 || mode === 2 };
+    const p = statusPositions(t, L, tw, env.status, shown);
     for (const ic of p.icons) {
       // The theme's own icon for it when it has one, as the console shows it.
       drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
       hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
     }
-    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), L.header.glyphPng);
-    hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
-    label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
+    if (shown.icon) drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), L.header.glyphPng);
+    if (shown.icon || shown.text) hit('battery', shown.text ? p.textX : p.iconX, 4, (shown.icon ? px : 0) + (shown.text ? tw : 0) + (shown.icon && shown.text ? 8 : 0), hh - 8, { group: 'header', name: 'capacity_80' });
+    if (shown.text) label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
 }
 
@@ -663,20 +673,24 @@ function drawHeader(ctx, t, L, env, screen) {
 // height), 6 px after what comes before it, and the percentage follows
 // 4 px after the last; with the row on the right the battery icon stays put
 // and the rest grows to the left, with the row on the left it all moves right.
-export function statusPositions(t, L, tw, status = {}) {
+export function statusPositions(t, L, tw, status = {}, shown = { icon: true, text: true }) {
   const px = L.header.glyph;
   const s = Math.floor((px * 75) / 100);
   const icons = [status.bluetooth && 'bluetooth', status.network && 'network'].filter(Boolean);
-  const run = icons.length * (6 + s);
-  if (t.header.clock !== 'right') {
-    const iconX = SCREEN.w - L.headerText.statusRight - px;
-    const textX = iconX - 8 - tw;
-    const start = textX - 4 - run;
-    return { iconX, textX, size: s, icons: icons.map((name, i) => ({ name, x: start + 6 + i * (6 + s) })) };
+  // The row's parts as measured: each icon with 6 px before it, the
+  // percentage with 4 px before and 2 px after it. A part the console hides
+  // (the battery setting) leaves the row, which is laid out again.
+  const parts = [...icons.map((name) => ({ name, w: 6 + s })), ...(shown.text ? [{ text: true, w: 4 + tw + 2 }] : []), ...(shown.icon ? [{ icon: true, w: 6 + px }] : [])];
+  const total = parts.reduce((n, q) => n + q.w, 0);
+  let x = t.header.clock !== 'right' ? SCREEN.w - L.headerText.statusRight - total : L.headerText.statusLeft;
+  const out = { size: s, icons: [], textX: x + 4, iconX: x + 6 };
+  for (const q of parts) {
+    if (q.name) out.icons.push({ name: q.name, x: x + 6 });
+    else if (q.text) out.textX = x + 4;
+    else out.iconX = x + 6;
+    x += q.w;
   }
-  const left = L.headerText.statusLeft;
-  const textX = left + run + 4;
-  return { textX, iconX: textX + tw + 8, size: s, icons: icons.map((name, i) => ({ name, x: left + 6 + i * (6 + s) })) };
+  return out;
 }
 
 // Where the console's own live state shows in the header, as boxes the
@@ -1044,7 +1058,19 @@ const ROLL_SIZE = 32;
 const ROLL_LINE = Math.round(ROLL_SIZE * 1.36);
 const ROLL_DIGITS = '0123456789ABCDEF';
 
-function drawPasscode(ctx, t, L, focus) {
+// The font of the passcode digits (font.c load_font_pass_roller): the
+// system font in System mode with a font chosen, else Noto Sans, read from
+// a connected console; null when it was not read (or is a language font).
+function passFont(env) {
+  const con = env && env.console;
+  if (!con) return null;
+  const s = con.settings;
+  const sys = con.font === '2' && s.fontName ? con.fonts['font-system'] : null;
+  const bytes = sys ? sys.bytes : con.font === '0' && s.fontName ? null : con.fonts['font-default'] && con.fonts['font-default'].bytes;
+  return bytes ? consoleFont({ fontBytes: bytes }, ROLL_SIZE) : null;
+}
+
+function drawPasscode(ctx, t, L, focus, env) {
   const W = SCREEN.w;
   const top = L.content.y;
   const h = L.content.height;
@@ -1065,10 +1091,21 @@ function drawPasscode(ctx, t, L, focus) {
     if (focused) fillBox(ctx, x, selY, rw, selH, Math.min(R.selectRadius, selH / 2), col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'));
     else fillBox(ctx, x, selY, rw, selH, Math.min(R.radius, selH / 2), col(t, 'roll.fill'), col(t, 'roll.fillAlpha'));
     // The digits are in the console's own font, which a theme does not
-    // set: a stand-in drawn by the browser.
-    note(ctx, 'The passcode digits are in the console’s own font; a stand-in is shown.');
+    // set: read from a connected console, else a stand-in drawn by the
+    // browser.
     const mid = selY + selH / 2;
-    ctx.approx({ x, y, w: rw, h: rh }, (c) => {
+    const font = passFont(env);
+    if (font) {
+      note(ctx, 'The passcode digits are in the console’s own font; where the rollers put them is the preview’s estimate.');
+      for (let k = -3; k <= 3; k++) {
+        const d = ROLL_DIGITS[(value + k + 16) % 16];
+        const chosen = k === 0;
+        const tw = widthOf(font, cps(d));
+        const rowTop = Math.round(mid + k * pitch - pitch / 2);
+        ctx.text(font, d, x + Math.trunc(rw / 2) - Math.trunc(tw / 2), rowTop + Math.floor((pitch - font.lineHeight) / 2), chosen ? col(t, 'roll.selectText') : col(t, 'roll.text'), chosen ? col(t, 'roll.selectTextAlpha') : col(t, 'roll.textAlpha'));
+      }
+    } else note(ctx, 'The passcode digits are in the console’s own font; a stand-in is shown.');
+    if (!font) ctx.approx({ x, y, w: rw, h: rh }, (c) => {
       c.font = `${ROLL_SIZE}px sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
@@ -1397,10 +1434,28 @@ function drawBar(ctx, t, L, env, kind) {
   const gap = Math.max(0, Math.floor(free / 3));
   const icx = x + 2 + gap;
   const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
-  note(ctx, 'The volume and brightness icons are the console’s own; a stand-in is shown.');
   const cy = y + h / 2;
   hit('ovBarIcon', icx - 2, y, ip + 4, h);
-  ctx.approx({ x: icx - 2, y: y, w: ip + 4, h }, (ctx) => {
+  // The theme's own bar icon if it has one, else the console's (its own
+  // theme's, read from a connected console), else a stand-in. Where the icon
+  // sits in the bar is the preview's estimate, not checked on a capture.
+  const glyph = `${kind === 'volume' ? 'volume' : 'bright'}_2`;
+  const own = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(`bar/${glyph}`);
+  const fromConsole = env.console && env.console.icons[`bar-${glyph.replace('_', '-')}`];
+  if (own) {
+    drawGlyph(ctx, t, 'bar', glyph, icx, Math.round(cy - ip / 2), ip, iconColour);
+  } else if (fromConsole && fromConsole.kind === 'svg') {
+    const native = svgSize(fromConsole.svg);
+    const [sw, sh] = native ? svgTargetSize(Math.trunc(native[0]), Math.trunc(native[1]), ip) : [ip, ip];
+    const pxs = native && svgPixels(fromConsole.svg, sw, sh);
+    if (pxs) ctx.pixels(pxs, Math.round(icx + ip / 2 - sw / 2), Math.round(cy - sh / 2), col(t, 'bar.iconAlpha') > 0 ? iconColour : null);
+    else note(ctx, 'The console’s volume and brightness icons use SVG features the preview does not draw the console’s way.');
+  } else if (fromConsole) {
+    note(ctx, 'The console’s volume and brightness icons are pictures, drawn here by the browser.');
+    ctx.approx({ x: icx, y: Math.round(cy - ip / 2), w: ip, h: ip }, (c) => c.drawImage(fromConsole.img, icx, Math.round(cy - ip / 2), ip, ip), `con:${glyph}`);
+  }
+  if (!own && !fromConsole) note(ctx, 'The volume and brightness icons are the console’s own; a stand-in is shown.');
+  if (!own && !fromConsole) ctx.approx({ x: icx - 2, y: y, w: ip + 4, h }, (ctx) => {
     ctx.save();
     ctx.strokeStyle = iconColour;
     ctx.fillStyle = iconColour;
@@ -1750,6 +1805,54 @@ function drawPicturesMain(ctx, t, env, focus) {
   return moving;
 }
 
+// What the frame takes from a connected console (ui.js consoleView): its
+// further settings, and its own system font in System font mode. Returns the
+// theme to draw (a copy where a setting changes it) and fills env. The
+// console's files are only ever in env, never in the theme.
+export function applyConsole(t, env, con) {
+  env.console = con;
+  if (!con) return t;
+  const s = con.settings;
+  const notes = [];
+  let out = t;
+  // Configuration > Interface > List Glyphs off: the text takes the icon's
+  // place (theme.c: list_pad_left becomes the glyph's left padding).
+  if (s.listGlyph === 0 && t.list.glyphs) out = { ...out, list: { ...out.list, glyphs: false } };
+  // Font mode 2, System: the frontend draws every section in its system
+  // font at the console's sizes (font.c get_custom_section_size): its own
+  // size setting, else the theme's, else 20, times its scale.
+  if (con.font === '2') {
+    const sys = con.fonts['font-system'];
+    if (sys) {
+      const scale = s.fontScale || 100;
+      const size = (own, theme) => Math.trunc(((own > 0 ? own : theme > 0 ? theme : 20) * scale) / 100);
+      out = { ...out, font: { ...out.font, list: size(s.fontList, t.font.list), header: size(s.fontHeader, t.font.header), footer: size(s.fontFooter, t.font.footer), panel: size(s.fontPanel, t.font.panel) } };
+      env.fontBytes = sys.bytes;
+      env.metrics = fontMetrics(sys.bytes);
+      env.fontOwn = true;
+      env.plainPanel = true;
+      if (s.fontFace > 0 || s.fontWidth > 0 || s.fontItalic > 0) notes.push('The console sets a face, width or italic for its system font; the preview shows the font as it is.');
+    } else notes.push('The console draws text in its system font, which could not be read; the theme font is shown.');
+  } else if (con.font === '0' || con.font === '3') {
+    notes.push('The console draws text in a font of its own choosing (language or added font); the theme font is shown.');
+  }
+  const read = [];
+  if (con.fonts['font-system'] && con.font === '2') read.push('its system font');
+  if (con.fonts['font-default']) read.push('the font of its passcode digits');
+  if (Object.keys(con.icons).length) read.push('its volume and brightness icons');
+  const set = [];
+  if (s.clock === 0) set.push('clock off');
+  if (s.headerTitle !== undefined) set.push(`screen title ${s.headerTitle ? 'on' : 'off'}`);
+  if (s.battery !== undefined) set.push(`battery as ${['an icon', 'text', 'text and an icon', 'nothing'][s.battery]}`);
+  if (s.listGlyph === 0) set.push('list icons off');
+  if (con.font === '2' && (s.fontScale || 100) !== 100) set.push(`text at ${s.fontScale} %`);
+  if (set.length) read.push(`its settings (${set.join(', ')})`);
+  const list = read.length > 1 ? `${read.slice(0, -1).join(', ')} and ${read[read.length - 1]}` : read[0];
+  if (read.length) notes.unshift(`Read from the console for this preview, kept in memory only: ${list}.`);
+  env.consoleNotes = notes;
+  return out;
+}
+
 // env: { family, metrics, wallpaper (image or null), showTitle, status, focus, overlay }
 // One redraw: its drawing is held to exact/deadline.js REDRAW_MS.
 export function drawScreen(ctx, theme, screen, env) {
@@ -1761,6 +1864,7 @@ function drawScreenIn(ctx, theme, screen, env) {
   const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
   regions = env.regions || null;
   iconEnv = env;
+  for (const n of env.consoleNotes || []) note(ctx, n);
   ctx.save();
   drawBackground(ctx, t, env, screen);
   if (screen === 'main' && t.launcher.layout === 'pictures') {
@@ -1775,7 +1879,7 @@ function drawScreenIn(ctx, theme, screen, env) {
   } else if (screen === 'info') {
     drawList(ctx, t, L, env, INFO_ITEMS, 'muxinfo', L.list.width, focus);
   } else if (screen === 'passcode') {
-    drawPasscode(ctx, t, L, focus);
+    drawPasscode(ctx, t, L, focus, env);
   } else if (screen === 'search') {
     // Content search (muxsearch), which the keyboard opens from: its frame
     // only; its rows hold the console's own text, and are left empty here.

@@ -1,5 +1,5 @@
 {
-  "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
+  "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits. The further settings (settingLines in web/console-rules.json) are kept only within their range or pattern.",
   "cases": [
     {
       "name": "PTY line ends (CR LF), a name with spaces and a hyphen, sizes, Auto (0) and Native (-1)",
@@ -11,77 +11,179 @@
         "header": 0,
         "footer": -1,
         "grid": 28
-      }
+      },
+      "settings": {}
     },
     {
       "name": "line separator inside a folder name stays in the name",
-      "input": "Foo\u2028Bar\n2\n",
-      "active": "Foo\u2028Bar",
+      "input": "Foo Bar\n2\n",
+      "active": "Foo Bar",
       "font": "2",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "next line (U+0085) stays in the name",
-      "input": "Odd\u0085Name\n2\n",
-      "active": "Odd\u0085Name",
+      "input": "OddName\n2\n",
+      "active": "OddName",
       "font": "2",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "byte order mark is kept",
-      "input": "\ufeffStock\n1\n",
-      "active": "\ufeffStock",
+      "input": "﻿Stock\n1\n",
+      "active": "﻿Stock",
       "font": "1",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "folder names may end in spaces",
       "input": "My Theme \n2\n",
       "active": "My Theme ",
       "font": "2",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "only ASCII digits count",
-      "input": "Stock\n1\n\u0661\u0662\n",
+      "input": "Stock\n1\n١٢\n",
       "active": "Stock",
       "font": "1",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "Default (-2) is not reported; padding around numbers goes",
       "input": "Stock\n 1 \n-2\n\t-2\n-2\n-2\n",
       "active": "Stock",
       "font": "1",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "garbage is ignored",
       "input": "Stock\n1\nx;y\n",
       "active": "Stock",
       "font": "1",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "more than four digits is not a size",
       "input": "Stock\n1\n12345\n",
       "active": "Stock",
       "font": "1",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "several carriage returns",
       "input": "A\r\r\nB\n",
       "active": "A",
       "font": "B",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
     },
     {
       "name": "nothing at all",
       "input": "",
       "active": "",
       "font": "",
-      "glyphOverrides": {}
+      "glyphOverrides": {},
+      "settings": {}
+    },
+    {
+      "name": "further settings, each in range",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n0\n1\n2\n0\n120\n24\n22\n18\n0\nNoto Sans\nEnglish\n0\n100\n1\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "clock": 0,
+        "headerTitle": 1,
+        "battery": 2,
+        "listGlyph": 0,
+        "fontScale": 120,
+        "fontList": 24,
+        "fontHeader": 22,
+        "fontFooter": 18,
+        "fontPanel": 0,
+        "fontName": "Noto Sans",
+        "language": "English",
+        "fontFace": 0,
+        "fontWidth": 100,
+        "fontItalic": 1
+      }
+    },
+    {
+      "name": "out of range, signed, non-ASCII or over-long numbers are left out; spaces at the ends are not part of a number",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n2\n-1\n7\n١\n30\n999\n 24\n+5\n00012\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "fontHeader": 24
+      }
+    },
+    {
+      "name": "a font name with a slash, a control character or more than 64 characters is left out",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nFonts/Inter\n\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {}
+    },
+    {
+      "name": "text lines lose spaces, tabs and CR at both ends; inner spaces stay",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n1\r\n1\t\n3 \n1\n100\n0\n0\n0\n0\n  Atkinson Hyperlegible \r\nChinese (Simplified)\r\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "clock": 1,
+        "headerTitle": 1,
+        "battery": 3,
+        "listGlyph": 1,
+        "fontScale": 100,
+        "fontList": 0,
+        "fontHeader": 0,
+        "fontFooter": 0,
+        "fontPanel": 0,
+        "fontName": "Atkinson Hyperlegible",
+        "language": "Chinese (Simplified)"
+      }
+    },
+    {
+      "name": "a language with digits or a leading space is not a language",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nInter\nEng1ish\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "fontName": "Inter"
+      }
+    },
+    {
+      "name": "a font name of 65 characters and one with a control character are left out",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nEnglish\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "language": "English"
+      }
+    },
+    {
+      "name": "a font name with a control character is left out",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nIn\u0007ter\nEnglish\n",
+      "active": "Stock",
+      "font": "2",
+      "glyphOverrides": {},
+      "settings": {
+        "language": "English"
+      }
     }
   ]
 }

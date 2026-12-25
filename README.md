@@ -78,9 +78,9 @@ one of these:
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
-  port does not read, pictures from files, moving backgrounds, the
-  console's own fonts) is drawn by the browser, and a small note above the
-  preview says so.
+  port does not read, pictures from files, moving backgrounds, and the
+  console's own fonts and icons while no console is connected) is drawn by
+  the browser, and a small note above the preview says so.
 
 The pictures musth makes itself (the picture-menu pictures, the wallpapers
 it writes as PNGs, the boot, charge, reboot and shutdown pictures and the
@@ -349,6 +349,19 @@ The rules:
 - **Reserved entries are not themes**: `active` and `override` in the theme
   folder are refused wherever a theme name is taken. (The stock theme,
   MustardOS, can be put back.)
+- **What the preview reads from a connected console stays in memory.** Its
+  further settings (clock, screen title, battery display, list icons, and in
+  System font mode its font sizes and scale, read by the status script) and
+  a few of its own files: the system font it uses in System font mode, the
+  font of the passcode digits, and the volume and brightness icons of its
+  own theme. Each file is copied by the fixed `asset` script from a fixed
+  folder to a `/tmp/musth-…` file, pulled and removed; the script refuses
+  links, files over the size limit (2 MB for a font, 256 KB for an icon)
+  and files that do not start like a font or an icon, and the page checks a
+  font as it checks your own font and an SVG as it checks your own icon.
+  Nothing read is put in the theme, the kept draft, an export or a saved
+  file, nothing is sent anywhere, and all of it is dropped when the console
+  goes away. A note above the preview says what was read.
 - **The local server listens on 127.0.0.1 only** and every request needs the
   token in the page it serves. Anyone who can log in to this computer can read
   that page, and with it control the console as root over adb; keep that in

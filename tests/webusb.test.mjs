@@ -297,6 +297,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   await mkdir(p('theme'), { recursive: true });
   await mkdir(p('tmp'));
   await mkdir(p('bin'));
+  await mkdir(p('fonts'));
+  await mkdir(p('stock', 'glyph', 'bar'), { recursive: true });
   for (const t of themes) {
     await mkdir(p('theme', t));
     await writeFile(p('theme', t, 'version.txt'), '2606.0\n');
@@ -304,7 +306,7 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   await writeFile(p('active'), active);
   await writeFile(p('font'), font);
   await writeFile(p('service.sh'), [
-    `GET_VAR() { case "$2" in theme/active) cat '${p('active')}' ;; settings/advanced/font) cat '${p('font')}' ;; esac; }`,
+    `GET_VAR() { case "$2" in theme/active) cat '${p('active')}' ;; settings/advanced/font) cat '${p('font')}' ;; settings/font/name) cat '${p('fontname')}' 2>/dev/null ;; esac; }`,
     `SET_VAR() { case "$2" in theme/active) printf %s "$3" > '${p('active')}' ;; settings/advanced/font) printf %s "$3" > '${p('font')}' ;; esac; }`,
     `FRONTEND() { echo "$*" >> '${p('frontend.log')}'; }`,
   ].join('\n'));
@@ -319,6 +321,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   const paths = new Map([
     [RULES.themeDir, p('theme')],
     [RULES.activeFile, p('active')],
+    [RULES.fontDir, p('fonts')],
+    [RULES.glyphTheme, p('stock')],
     ['/opt/muos/script/var/service.sh', p('service.sh')],
     ['/opt/muos/frontend/mufbset', p('mufbset')],
     ['/tmp/musth-', p('tmp', 'musth-')],
@@ -642,7 +646,7 @@ for (const shellV2 of [true, false]) test(`a script's exit code becomes its mess
 test('status parsing matches musth/console.py parse_status, Glyph Sizes included', () => {
   const R = makeRules(RULES);
   // Measured on the console on 2026-12-24 (PTY line ends).
-  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 } });
+  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 }, settings: {} });
   assert.deepEqual(R.parseStatus('Stock\n1\n-2\n-2\n-2\n-2\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\nx;y\n').glyphOverrides, {});
@@ -651,7 +655,7 @@ test('status parsing matches musth/console.py parse_status, Glyph Sizes included
 test('status parsing gives the shared vectors exactly (same rules as musth/console.py)', async () => {
   const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'status.json'), 'utf8'));
   const R = makeRules(RULES);
-  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides }, c.name);
+  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides, settings: c.settings }, c.name);
 });
 
 test('scripts fail closed: unknown values, values for fixed keys and unknown placeholders are refused', () => {
@@ -1106,4 +1110,73 @@ test('capture: read as capped hex text and decoded as the local server decodes i
     assert.ok(removed >= 1, 'the copy is removed even so');
     t.close();
   }
+});
+test('the status script reads the listed settings, in the order of statusLines', () => {
+  const vars = [...RULES.scripts.status.matchAll(/GET_VAR config ([a-z_/]+)\)/g)].map((m) => m[1]);
+  const fixedVars = ['theme/active', 'settings/advanced/font', 'settings/theme/glyph_size_list', 'settings/theme/glyph_size_header', 'settings/theme/glyph_size_footer', 'settings/theme/glyph_size_grid'];
+  const further = Object.entries(RULES.settingLines).filter(([k]) => k !== 'comment');
+  assert.deepEqual(vars, [...fixedVars, ...further.map(([, r]) => r.var)]);
+  assert.deepEqual(RULES.statusLines.slice(fixedVars.length), further.map(([k]) => k));
+  for (const [k, r] of further) assert.ok(r.pattern ? RULES.patterns[r.pattern] : Number.isInteger(r.min) && Number.isInteger(r.max) && r.min <= r.max, k);
+});
+
+test('assets: only the listed names, only /tmp/musth- files, the same limits as musth/console.py', () => {
+  const R = makeRules(RULES);
+  assert.deepEqual(R.assets, RULES.assets.names);
+  assert.ok(R.assets.length <= RULES.assets.maxPerRead);
+  for (const name of R.assets) {
+    assert.match(R.assetFile(name), new RegExp(RULES.patterns.tmp, 'u'));
+    assert.ok(R.script('asset', { asset: name, path: R.assetFile(name) }).includes(`A='${name}'`));
+  }
+  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, path: '/tmp/musth-a.bin' }), /bad value for asset/);
+  assert.throws(() => R.script('asset', { asset: 'font-default', path: '/etc/musth-a.bin' }), /bad value for path/);
+  assert.deepEqual([R.assetKinds('font-system'), R.assetKinds('bar-volume-1')], [['ttf', 'otf'], ['svg', 'png']]);
+  assert.equal(R.assetLimit('font-default'), 2 * 1024 * 1024);
+  assert.equal(R.assetLimit('bar-bright-0'), 256 * 1024);
+});
+
+for (const shellV2 of [true, false]) test(`assets: the console's own font and icon come into memory and nothing is left behind (${shellV2 ? 'shell protocol' : 'old adbd, plain shell'})`, async () => {
+  const con = await scratchConsole({ shellV2 });
+  try {
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const ttf = new Uint8Array([0, 1, 0, 0, ...new Array(60).fill(7)]);
+    await writeFile(con.p('fonts', 'Noto Sans.ttf'), ttf);
+    await writeFile(con.p('fonts', 'Inter.ttf'), new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 1, 2, 3]));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
+    await writeFile(con.p('stock', 'glyph', 'bar', 'volume_2.svg'), svg);
+    assert.deepEqual(await t.asset('font-default'), { kind: 'ttf', bytes: ttf });
+    assert.deepEqual(await t.asset('font-system'), { kind: 'ttf', bytes: ttf }, 'no name set: Noto Sans');
+    await writeFile(con.p('fontname'), 'Inter');
+    assert.equal((await t.asset('font-system')).bytes[0], 0x4f);
+    const icon = await t.asset('bar-volume-2');
+    assert.deepEqual([icon.kind, new TextDecoder().decode(icon.bytes)], ['svg', svg]);
+    await assert.rejects(t.asset('bar-volume-1'), new RegExp(RULES.exitCodes['13']));
+    await assert.rejects(t.asset('font-x'), /not an asset musth reads/);
+    await writeFile(con.p('stock', 'glyph', 'bar', 'bright_0.svg'), '<svg>' + ' '.repeat(Number(RULES.maxGlyphBytes)) + '</svg>');
+    await assert.rejects(t.asset('bar-bright-0'), new RegExp(RULES.exitCodes['14']));
+    assert.deepEqual(await con.ls('tmp'), [], 'the copies are removed');
+    assert.deepEqual(con.fake.violations, []);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('nothing read from a console goes into an export: exported pictures are composed without it', async () => {
+  const ui = await readFile(join(root, 'web', 'ui.js'), 'utf8');
+  const body = (name) => {
+    const at = ui.indexOf(name);
+    assert.ok(at >= 0, name);
+    return ui.slice(at, ui.indexOf('\n}\n', at));
+  };
+  // The archive's pictures come from compose.js, the classic drawing, which
+  // knows nothing of the console; the frame engine is not used for them.
+  const build = body('export async function buildArchive');
+  assert.doesNotMatch(build, /await draw\(|consoleView|consoleAssets|applyConsole/);
+  assert.doesNotMatch(body('export async function drawPicture'), /consoleView|consoleAssets|applyConsole/);
+  // web/pictures.js composes them from the theme and its own media alone.
+  const pictures = await readFile(join(root, 'web', 'pictures.js'), 'utf8');
+  assert.doesNotMatch(pictures, /console(View|Assets)|applyConsole|from '\.\/(ui|render|console)\.js'/);
+  // The files read stay in one in-memory object that saving never touches.
+  for (const fn of ['function save()', 'function saveSoon()', 'export function saveJson()']) assert.doesNotMatch(body(fn), /consoleAssets/, fn);
 });

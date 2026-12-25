@@ -85,6 +85,13 @@ class FakeConsole:
     def screenshot(self):
         return b"\x89PNG fake"
 
+    def asset(self, name):
+        from musth.console import ASSETS
+        if name not in ASSETS:
+            raise ConsoleError("refused: not an asset musth reads")
+        self.calls.append(("asset", name))
+        return ("svg", b"<svg/>")
+
 
 class ServerTest(unittest.TestCase):
     def setUp(self):
@@ -143,6 +150,16 @@ class ServerTest(unittest.TestCase):
         status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
         self.assertEqual(status, 200)
         self.assertGreaterEqual(len(json.loads(body)), 3)
+
+    def test_console_assets_need_the_token_and_come_with_their_kind(self):
+        tok = {"X-Musth-Token": "t0k"}
+        self.assertEqual(self.req("POST", "/api/console/asset?name=bar-volume-2")[0], 403)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("POST", "/api/console/asset?name=bar-volume-2", body=b"", headers={"Host": f"127.0.0.1:{self.port}", **tok})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.getheader("X-Musth-Asset-Kind"), r.getheader("Cache-Control"), r.read()), (200, "svg", "no-store", b"<svg/>"))
+        self.assertEqual(self.req("POST", "/api/console/asset?name=font-x", b"", tok)[0], 502)
+        self.assertEqual(self.console.calls, [("asset", "bar-volume-2")])
 
     def test_send_then_restore(self):
         tok = {"X-Musth-Token": "t0k"}
@@ -864,7 +881,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         with open(os.path.join(ROOT, "tests", "vectors", "status.json")) as f:
             cases = json.load(f)["cases"]
         for c in cases:
-            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"]}, c["name"])
+            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"], "settings": c["settings"]}, c["name"])
 
     def test_scripts_fail_closed(self):
         with self.assertRaisesRegex(ConsoleError, "not a value a script takes"):
@@ -897,12 +914,110 @@ class ConsoleScriptsInShell(unittest.TestCase):
             self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
             self.assertNotIn("trap -", self.cmod.RULES["scripts"][name], name)
 
+    def run_asset(self, asset, font_name="", **fixed):
+        """The asset script against scratch font and theme folders, with a
+        GET_VAR that answers settings/font/name."""
+        service = os.path.join(self.tmp, "service.sh")
+        with open(service, "w") as f:
+            f.write("GET_VAR() { printf '%s' " + self.cmod.quote(font_name) + "; }\n")
+        out = f"/tmp/musth-t{os.getpid()}.bin"
+        self.addCleanup(lambda: os.path.exists(out) and os.unlink(out))
+        base = {"fontDir": os.path.join(self.tmp, "fonts"), "glyphTheme": os.path.join(self.tmp, "stock"), **fixed}
+        cmd = self.cmod.script("asset", fixed=base, asset=asset, path=out).replace("/opt/muos/script/var/service.sh", service)
+        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
+        data = None
+        if os.path.exists(out):
+            with open(out, "rb") as f:
+                data = f.read()
+        return p.returncode, p.stdout, data
+
+    def test_asset_script_reads_only_fixed_files_that_look_right(self):
+        fonts = os.path.join(self.tmp, "fonts")
+        bar = os.path.join(self.tmp, "stock", "glyph", "bar")
+        dim_bar = os.path.join(self.tmp, "stock", "640x480", "glyph", "bar")
+        for d in (fonts, bar, dim_bar):
+            os.makedirs(d)
+        ttf = b"\x00\x01\x00\x00" + b"x" * 60
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), ttf)
+        self.write(os.path.join(fonts, "Inter.ttf"), b"OTTO" + b"y" * 60)
+        self.write(os.path.join(fonts, "Odd.TTF"), ttf)
+        self.write(os.path.join(fonts, "Fake.ttf"), b"<html>" + b"z" * 60)
+        self.write(os.path.join(fonts, "Big.ttf"), ttf + b"0" * 200)
+        os.symlink("/etc/hosts", os.path.join(fonts, "Link.ttf"))
+        # The default font, and the system font as the frontend finds it.
+        self.assertEqual(self.run_asset("font-default"), (0, "ttf\n", ttf))
+        self.assertEqual(self.run_asset("font-system")[0:2], (0, "ttf\n"))
+        self.assertEqual(self.run_asset("font-system", "Inter")[2][:4], b"OTTO")
+        self.assertEqual(self.run_asset("font-system", "../../etc/Inter")[2][:4], b"OTTO", "only the last part of the name counts")
+        self.assertEqual(self.run_asset("font-system", "odd")[0:3:2], (0, ttf), "names match without regard to case")
+        self.assertEqual(self.run_asset("font-system", "Missing")[0], 13)
+        self.assertEqual(self.run_asset("font-system", "Link")[0:3:2], (13, None), "links are not followed")
+        self.assertEqual(self.run_asset("font-system", "Fake")[0:3:2], (15, None), "not a font")
+        self.assertEqual(self.run_asset("font-system", "Big", maxFontBytes="100")[0:3:2], (14, None), "too large")
+        # Icons: the dimension's folder first, SVG before PNG.
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>'
+        self.write(os.path.join(bar, "volume_2.svg"), b'<svg viewBox="0 0 1 1"/>')
+        self.write(os.path.join(dim_bar, "volume_2.svg"), svg)
+        self.write(os.path.join(bar, "bright_1.png"), b"\x89PNG\r\n\x1a\n" + b"p" * 30)
+        self.write(os.path.join(bar, "bright_3.svg"), b"plain text, no picture")
+        self.assertEqual(self.run_asset("bar-volume-2"), (0, "svg\n", svg))
+        self.assertEqual(self.run_asset("bar-bright-1")[0:2], (0, "png\n"))
+        self.assertEqual(self.run_asset("bar-bright-3")[0], 15)
+        self.assertEqual(self.run_asset("bar-volume-0")[0], 13)
+        # Only the listed assets, only /tmp/musth- files.
+        for bad in ("font-x", "bar-volume-4", "../font-system", "font-system;id"):
+            with self.assertRaisesRegex(ConsoleError, "bad value for asset"):
+                self.cmod.script("asset", asset=bad, path="/tmp/musth-a.bin")
+        with self.assertRaisesRegex(ConsoleError, "bad value for path"):
+            self.cmod.script("asset", asset="font-default", path="/etc/musth-a.bin")
+        self.assertEqual(sorted(self.cmod.ASSETS), sorted(self.cmod.RULES["assets"]["names"]))
+        for name in self.cmod.ASSETS:
+            self.cmod.script("asset", asset=name, path=f"/tmp/musth-asset-{name}.bin")
+
+    def test_assets_come_into_memory_through_the_server_transport(self):
+        """Console.asset: the script copies, adb pulls, the copy is removed;
+        the same answers as the WebUSB transport (tests/webusb.test.mjs)."""
+        fonts = os.path.join(self.tmp, "fonts")
+        stock = os.path.join(self.tmp, "stock")
+        tmp = os.path.join(self.tmp, "t")
+        for d in (fonts, os.path.join(stock, "glyph", "bar"), tmp):
+            os.makedirs(d)
+        service = os.path.join(self.tmp, "service.sh")
+        with open(service, "w") as f:
+            f.write("GET_VAR() { :; }\n")
+        ttf = b"\x00\x01\x00\x00" + b"q" * 40
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), ttf)
+        self.write(os.path.join(stock, "glyph", "bar", "bright_1.svg"), b"<svg/>")
+
+        def mapped(text):
+            return (text.replace(self.cmod.RULES["fontDir"], fonts).replace(self.cmod.RULES["glyphTheme"], stock)
+                    .replace("/opt/muos/script/var/service.sh", service).replace("/tmp/musth-", tmp + "/musth-"))
+
+        def like_muos(cmd, **kw):
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+            if "pull" in cmd:
+                shutil.copyfile(mapped(cmd[-2]), cmd[-1])
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
+            return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos)
+        c.status()
+        self.assertEqual(c.asset("font-default"), ("ttf", ttf))
+        self.assertEqual(c.asset("bar-bright-1"), ("svg", b"<svg/>"))
+        with self.assertRaises(ConsoleError) as e:
+            c.asset("bar-bright-2")
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["13"])
+        with self.assertRaisesRegex(ConsoleError, "not an asset"):
+            c.asset("font-x")
+        self.assertEqual(os.listdir(tmp), [])
+
     def test_status_reports_the_console_glyph_size_setting(self):
         """Measured on the console: Glyph Sizes set to list 12 px, header
         Auto, footer Native, grid Auto. Default (-2) is not reported."""
         from musth.console import parse_status
         s = parse_status("Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n")
-        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}})
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}, "settings": {}})
         self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})

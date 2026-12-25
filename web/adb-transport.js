@@ -430,6 +430,27 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       }
     }),
 
+    // One of the console's own fonts or icons (assets in the rules), read
+    // into memory for the preview: copied by the asset script from its fixed
+    // folder to a /tmp/musth- file, pulled within the size limit and removed.
+    // { kind, bytes }; nothing is stored.
+    asset: (name) => action(async (c) => {
+      if (!R.assets.includes(name)) throw new Error('refused: not an asset musth reads');
+      const path = R.assetFile(name);
+      try {
+        const kind = (await run(c, 'asset', { asset: name, path })).trim().toLowerCase();
+        if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
+        const sync = await c.sync();
+        try {
+          return { kind, bytes: await sync.pull(path, { maxBytes: R.assetLimit(name) }) };
+        } finally {
+          await sync.close();
+        }
+      } finally {
+        await run(c, 'rmTmp', { path }).catch(() => {});
+      }
+    }),
+
     putBack: () => action(async (c) => {
       const now = await readStatus(c);
       if (!now.serial) throw new Error('this console reports no USB serial, so nothing was remembered to put back');
