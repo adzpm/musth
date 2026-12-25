@@ -472,7 +472,10 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
           alpha: on ? fp.fillAlpha : p.fillAlpha, border: on ? fp.border : p.border, borderColour: col(on ? 'pic.tileFocus.border' : 'pic.tile.border'),
         });
         const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
-        const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
+        // In a list the other rows keep the mark's room (as spaces), so the
+        // names stay in one column, as a terminal menu's gutter does.
+        const gutter = !fp.marker ? '' : on ? fp.marker : p.rule === 'column' ? ' '.repeat(fp.marker.length) : '';
+        const name = gutter + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
         // A carousel card cut by the screen edge is a plain card: a piece
         // of an icon or of a word reads as a mistake.
         const cut = p.rule === 'carousel' && (x < 0 || x + w > W);

@@ -1613,6 +1613,8 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       assert.ok(pos.every((p, i) => i === 0 || p.y > pos[i - 1].y), 'a list, top to bottom');
       const ops = sceneOps(t, 4, (sl) => col(t, sl));
       assert.ok(ops.some((o) => o.op === 'text' && o.text.startsWith('> ') && o.part === 'picTileFocus'), 'the focused row is marked');
+      // The other rows keep the mark's room, so the names stay in one column.
+      for (const o of ops.filter((x) => x.op === 'text' && x.part === 'picTiles')) assert.ok(o.text.startsWith('  ') && o.text[2] !== ' ', o.text);
     }
   }
   // A pattern that does not fit these drawings is named.
