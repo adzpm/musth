@@ -689,6 +689,36 @@ test('an action waits behind a running status check instead of failing busy', as
   }
 });
 
+// The limits themselves, as shipped: the tests above take them from the
+// constants, so a changed value would still pass there; here it fails.
+test('the shipped time limits are the agreed values', async () => {
+  assert.deepEqual(TIMEOUTS, { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 });
+  assert.equal(IDLE_FORGET_MS, 600000, 'ten minutes without console actions');
+  // The other-tab probe waits 300 ms for an answer: seen on the manual
+  // clock while a tab whose interface is held asks the page's channel.
+  const fake = new FakeAdbd({ busy: true });
+  const clock = new ManualClock();
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, clock });
+  const st = t.status();
+  await waitFor(() => clock.pending().length > 0, 'the other-tab probe starting');
+  assert.deepEqual(clock.pending().map((x) => x.ms), [300]);
+  clock.advance(299);
+  assert.equal(await isSettled(st), false, 'still asking 1 ms before 300 ms');
+  clock.advance(1);
+  assert.equal((await st).state, 'claimed', 'no other tab answered: the interface is held elsewhere');
+  t.close();
+});
+
+test('a pull the console never answers ends at the read limit', async () => {
+  const fake = new FakeAdbd({ stall: 'recv' });
+  const clock = new ManualClock();
+  const c = await client(fake, { clock });
+  const s = await c.sync();
+  await assert.rejects(atLimit(fake, clock, s.pull('/tmp/x'), TIMEOUTS.read), (e) => e.kind === 'timeout' && /reading data/.test(e.message) && e.message.includes(`within ${TIMEOUTS.read / 1000} s`));
+  assert.ok(c.error);
+  assert.equal(fake.device.opened, false, 'the device is closed');
+});
+
 test('a console that stops reading writes ends the connection at the write limit, never a hung page', async () => {
   const fake = new FakeAdbd({ stallOut: true });
   const clock = new ManualClock();

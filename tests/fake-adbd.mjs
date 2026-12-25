@@ -291,6 +291,7 @@ export class FakeAdbd {
       await tick();
       st.unacked = false;
       if (!st.closed) this._packet(A.OKAY, st.remote, st.local);
+      if (st.holdRecv) this.stalled = true;
     }
   }
 
@@ -412,6 +413,11 @@ export class FakeAdbd {
   }
 
   async _recv(st, path) {
+    // stall: 'recv' acknowledges the pull request and never sends its data.
+    if (this.stall === 'recv') {
+      st.holdRecv = true;
+      return;
+    }
     const data = await this.readFile(path);
     if (!data) {
       const msg = enc.encode('No such file or directory');
