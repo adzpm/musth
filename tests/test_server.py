@@ -60,10 +60,13 @@ THEME_ZIP = theme_zip()
 
 
 
-class Pulled:
-    """A finished adb pull, for Console(popen=...)."""
-    returncode = 0
-    stderr = None
+class Streamed:
+    """A finished adb command whose output is read as a stream, for
+    Console(popen=...)."""
+
+    def __init__(self, data):
+        self.stdout = io.BytesIO(data)
+        self.returncode = 0
 
     def poll(self):
         return 0
@@ -73,6 +76,7 @@ class Pulled:
 
     def kill(self):
         pass
+
 
 class FakeConsole:
     def __init__(self):
@@ -990,7 +994,8 @@ class ConsoleScriptsInShell(unittest.TestCase):
             self.cmod.script("asset", asset=name, path=f"/tmp/musth-asset-{name}.bin")
 
     def test_assets_come_into_memory_through_the_server_transport(self):
-        """Console.asset: the script copies, adb pulls, the copy is removed;
+        """Console.asset: the script copies, readTmp prints it as hex under a
+        PTY and is decoded, the copy is removed;
         the same answers as the WebUSB transport (tests/webusb.test.mjs)."""
         fonts = os.path.join(self.tmp, "fonts")
         stock = os.path.join(self.tmp, "stock")
@@ -1016,10 +1021,11 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
             return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
-        def pull(cmd, **kw):
-            shutil.copyfile(mapped(cmd[-2]), cmd[-1])
-            return Pulled()
-        c = self.cmod.Console(adb="/bin/true", runner=like_muos, popen=pull)
+        def stream(cmd, **kw):
+            # readTmp under a PTY: what the script prints, with CR LF.
+            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True)
+            return Streamed(p.stdout.replace(b"\n", b"\r\n"))
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos, popen=stream)
         c.status()
         self.assertEqual(c.asset("font-default"), ("ttf", ttf))
         self.assertEqual(c.asset("bar-bright-1"), ("svg", b"<svg/>"))
@@ -1030,59 +1036,69 @@ class ConsoleScriptsInShell(unittest.TestCase):
             c.asset("font-x")
         self.assertEqual(os.listdir(tmp), [])
 
-    def test_a_pull_is_held_to_the_limit_while_it_runs(self):
-        """A console that serves far more than the script allowed: the pull
-        is stopped once the local file passes the limit, not after."""
-        written = []
+    def test_a_read_is_a_capped_stream_and_writes_nothing_here(self):
+        """A console that answers with far more than the script allowed (or
+        with a directory, or names of its own): the read is a stream of hex
+        text, cut off past the cap, and nothing is written on this computer."""
+        read = []
 
         class Endless:
             def __init__(self, cmd, **kw):
-                self.path = cmd[-1]
+                self.cmd = cmd
                 self.returncode = None
-                self.stderr = None
                 self.killed = False
+                outer = self
+
+                class Out:
+                    def read(self, n):
+                        if outer.killed:
+                            return b""
+                        read.append(n)
+                        return b" 41" * (n // 3)
+
+                    def close(self):
+                        pass
+                self.stdout = Out()
 
             def poll(self):
-                if self.killed:
-                    return self.returncode
-                with open(self.path, "ab") as f:
-                    f.write(b"x" * 65536)
-                written.append(65536)
-                return None
+                return -9 if self.killed else None
 
             def kill(self):
                 self.killed = True
-                self.returncode = -9
 
             def wait(self):
-                return self.returncode
+                return -9
 
         c = self.cmod.Console(adb="/bin/true", popen=Endless)
         c.serial = "abc"
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
+        before = set(os.listdir(tempfile.gettempdir()))
+        cap = self.cmod.hex_cap(self.cmod.asset_limit("font-default"))
         with self.assertRaises(ConsoleError) as e:
-            c._pull_limited("/tmp/musth-asset-font-default.bin", os.path.join(tmp, "asset"), tmp, 1000000, every=0)
+            c.shell_capped(self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin"), cap)
         self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
-        self.assertLessEqual(sum(written), 1000000 + 2 * 65536, "stopped within a read or two of the limit")
-        # Within the limit, it is read.
-        src = os.path.join(self.tmp, "src")
-        with open(src, "wb") as f:
-            f.write(b"y" * 5000)
-        fresh = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, fresh)
-
-        def small(cmd, **kw):
-            shutil.copyfile(src, cmd[-1])
-            return Pulled()
-        c.popen = small
-        c._pull_limited("/tmp/musth-asset-font-default.bin", os.path.join(fresh, "ok"), fresh, 10000, every=0)
-        self.assertEqual(os.path.getsize(os.path.join(fresh, "ok")), 5000)
+        self.assertLessEqual(sum(read), cap + 2 * 65536, "cut off within a read of the cap")
+        self.assertEqual(set(os.listdir(tempfile.gettempdir())), before, "nothing written here")
+        # The cap holds the largest file the limit allows, as od prints it.
+        limit = self.cmod.asset_limit("font-default")
+        lines = -(-limit // 16)
+        self.assertGreaterEqual(cap, len(f"{limit}\r\n") + lines * (16 * 3 + 2))
+        # The real script, under a PTY, gives the bytes back intact.
+        data = bytes(range(256)) * 9 + b"\x00" * 40
+        src = os.path.join(self.tmp, "musth-asset-font-default.bin")
+        self.write(src, data)
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin").replace("/tmp/", self.tmp + "/")
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
+        self.assertEqual(self.cmod.decode_hex(out.decode(), limit), data)
+        # A directory or a link is not read.
+        os.makedirs(os.path.join(self.tmp, "musth-asset-bar-volume-1.bin"))
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", self.tmp + "/")
+        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
 
     def test_a_new_link_for_every_plugging_in(self):
-        """status() numbers each plugging-in of a console, so the page can
-        drop what it read from one that has gone or been replaced."""
-        answers = {"devices": "List of devices attached\nabc\tdevice\n"}
+        """status() numbers each plugging-in of a console (its serial and
+        adb's transport id, new on every reconnect), so the page can drop
+        what it read from one that has gone or been replaced."""
+        answers = {"devices": "List of devices attached\nabc                    device usb:1-1 product:x model:y device:z transport_id:3\n"}
 
         def runner(cmd, **kw):
             out = answers["devices"] if cmd[1] == "devices" or "devices" in cmd else "Stock\r\n1\r\n__MUSTH_RC=0\r\n"
@@ -1092,11 +1108,18 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(c.status()["link"], first, "the same console, still there")
         answers["devices"] = "List of devices attached\n"
         self.assertFalse(c.status()["connected"])
-        answers["devices"] = "List of devices attached\nabc\tdevice\n"
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 product:x model:y device:z transport_id:4\n"
         again = c.status()["link"]
         self.assertNotEqual(again, first, "plugged in again")
         answers["devices"] = "List of devices attached\nxyz\tdevice\n"
-        self.assertNotEqual(c.status()["link"], again, "another console")
+        other = c.status()["link"]
+        self.assertNotEqual(other, again, "another console")
+        # Swapped between two checks for a console with the same serial:
+        # adb gives the new connection a new transport id.
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 transport_id:7\n"
+        one = c.status()["link"]
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 transport_id:8\n"
+        self.assertNotEqual(c.status()["link"], one, "same serial, replugged between checks")
 
     def test_an_interrupted_read_leaves_nothing_behind_for_long(self):
         """A pulled cable can leave the copy in /tmp: the asset script ignores

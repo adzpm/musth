@@ -21,7 +21,6 @@ import subprocess
 import tempfile
 import io
 import threading
-import time
 import zipfile
 
 # The rules (patterns, scripts, exit codes) are shared with the browser's
@@ -126,6 +125,8 @@ def asset_file(name):
 
 def asset_limit(name):
     return int(RULES[RULES["assets"]["limits"]["font" if name.startswith("font-") else "icon"]])
+
+
 RESERVED = set(RULES["reservedFolders"])
 ASCII_INT = re.compile(r"-?[0-9]{1,4}")
 
@@ -307,6 +308,7 @@ class Console:
         # has since gone.
         self.link = 0
         self._linked = None
+        self.transports = {}
 
     @property
     def adb(self):
@@ -330,13 +332,21 @@ class Console:
         return proc
 
     def devices(self):
-        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ..."""
-        out = self._adb("devices", timeout=15).stdout
+        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ...
+        adb's transport id of each (`devices -l`), new on every reconnect, is
+        kept in self.transports."""
+        out = self._adb("devices", "-l", timeout=15).stdout
         pairs = []
+        self.transports = {}
         for ln in out.splitlines():
-            parts = ln.split("\t")
-            if len(parts) == 2 and not ln.startswith(("*", "List of")):
-                pairs.append((parts[0].strip(), parts[1].strip()))
+            if ln.startswith(("*", "List of")):
+                continue
+            m = re.match(r"^(\S+)\s+(\S+)(.*)$", ln.strip())
+            if not m:
+                continue
+            pairs.append((m.group(1), m.group(2)))
+            t = re.search(r"(?:^|\s)transport_id:([0-9]{1,9})(?:\s|$)", m.group(3))
+            self.transports[m.group(1)] = t.group(1) if t else None
         return pairs
 
     def shell(self, command, timeout=60):
@@ -362,10 +372,14 @@ class Console:
             return {**base, "state": "error", "message": str(e)}
         ready = [d for d in devs if d[1] == "device"]
         self.serial = ready[0][0] if len(ready) == 1 else None
-        if self.serial is None:
+        # A connection is the serial and adb's transport id, which adb gives
+        # anew on every reconnect, so a replug between two checks (even of
+        # another console with the same serial) is a new link.
+        ident = (self.serial, self.transports.get(self.serial)) if self.serial else None
+        if ident is None:
             self._linked = None
-        elif self._linked != self.serial:
-            self._linked = self.serial
+        elif self._linked != ident:
+            self._linked = ident
             self.link += 1
         if not devs:
             return {**base, "state": "no-device"}
@@ -427,8 +441,10 @@ class Console:
     def asset(self, name):
         """(kind, bytes) of one of the console's own files the rules list
         (assets in the rules), read into memory: copied by the asset script
-        from its fixed folder to a /tmp/musth- file, pulled and removed. The
-        size and kind are checked again here; nothing is kept on disk."""
+        from its fixed folder to a /tmp/musth- file, read back as hex text by
+        readTmp with a cap on what is read, decoded, and removed. Nothing
+        is written on this computer: no name or tree from the console
+        reaches its filesystem."""
         if name not in ASSETS:
             raise ConsoleError("refused: not an asset musth reads")
         path = asset_file(name)
@@ -437,58 +453,13 @@ class Console:
             allowed = ASSET_KINDS["font" if name.startswith("font-") else "icon"]
             if kind not in allowed:
                 raise ConsoleError("the console answered with an unexpected file")
-            with tempfile.TemporaryDirectory() as tmp:
-                local = os.path.join(tmp, "asset")
-                self._pull_limited(path, local, tmp, asset_limit(name), timeout=60)
-                with open(local, "rb") as f:
-                    return kind, f.read()
+            text = self.shell_capped(script("readTmp", path=path), hex_cap(asset_limit(name)), timeout=60)
+            return kind, decode_hex(text, asset_limit(name))
         finally:
             try:
                 self.shell(script("rmTmp", path=path))
             except ConsoleError:
                 pass
-
-    def _pull_limited(self, remote, local, folder, limit, timeout=60, every=0.02):
-        """adb pull, held to `limit` bytes while it runs: whatever adb writes
-        into `folder` is measured every `every` s, and past the limit the pull
-        is stopped, so a console that serves more than it said fills no more
-        than about one interval's worth of the disk."""
-        if not self.adb:
-            raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
-        pin = ["-s", self.serial] if self.serial else []
-
-        def size():
-            total = 0
-            for entry in os.scandir(folder):
-                try:
-                    total += entry.stat(follow_symlinks=False).st_size
-                except OSError:
-                    pass
-            return total
-        try:
-            proc = self.popen([self.adb, *pin, "pull", remote, local], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        except OSError as e:
-            raise ConsoleError(f"could not run adb: {e}")
-        end = time.monotonic() + timeout
-        try:
-            while True:
-                done = proc.poll() is not None
-                if size() > limit:
-                    raise ConsoleError(RULES["exitCodes"]["14"])
-                if done:
-                    break
-                if time.monotonic() > end:
-                    raise ConsoleTimeout(f"adb pull did not finish within {timeout} s")
-                time.sleep(every)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-        if proc.returncode != 0:
-            err = proc.stderr.read() if proc.stderr else b""
-            raise ConsoleError((err.decode("utf-8", "replace") if isinstance(err, bytes) else str(err or "")).strip() or "adb pull failed")
-        if not os.path.isfile(local) or os.path.getsize(local) > limit:
-            raise ConsoleError(RULES["exitCodes"]["14"])
 
     def screenshot(self):
         """PNG of what the console shows now (the frontend's own capture tool),
