@@ -1,0 +1,219 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Rail",
+  "colors": [
+    {
+      "id": "mist",
+      "name": "Mist",
+      "value": "#e9ecef"
+    },
+    {
+      "id": "slate",
+      "name": "Slate",
+      "value": "#1f2933"
+    },
+    {
+      "id": "steel",
+      "name": "Steel",
+      "value": "#7b8794"
+    },
+    {
+      "id": "rail-green",
+      "name": "Rail green",
+      "value": "#2f6f5e"
+    },
+    {
+      "id": "white",
+      "name": "White",
+      "value": "#ffffff"
+    },
+    {
+      "id": "slate-grey",
+      "name": "Slate grey",
+      "value": "#52606d"
+    },
+    {
+      "id": "mist-deep",
+      "name": "Mist, deep",
+      "value": "#d5d9dc"
+    },
+    {
+      "id": "line-grey",
+      "name": "Line grey",
+      "value": "#b0b5ba"
+    },
+    {
+      "id": "edge",
+      "name": "Edge",
+      "value": "#d5dade"
+    }
+  ],
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "varela-round",
+    "list": 22,
+    "header": 18,
+    "footer": 18,
+    "panel": 34
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 16,
+    "radius": 10,
+    "focusFill": 255,
+    "mark": "none",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 12
+  },
+  "launcher": {
+    "layout": "rail",
+    "labels": "current",
+    "cellRadius": 18,
+    "iconSize": 52,
+    "cellAlpha": 0
+  },
+  "header": {
+    "height": 42,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 42,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.75
+  },
+  "boxart": {
+    "listWidth": 384
+  },
+  "links": {
+    "screen.background": "mist",
+    "header.bar": "mist",
+    "header.title": "slate",
+    "clock.text": "slate",
+    "battery.normal": "slate",
+    "battery.charging": "rail-green",
+    "status.active": "slate",
+    "status.normal": "steel",
+    "footer.bar": "mist",
+    "hint.glyph": "rail-green",
+    "hint.text": "slate",
+    "item.text": "slate",
+    "item.fill": "white",
+    "item.disabled": "steel",
+    "item.mark": "rail-green",
+    "focusItem.fill": "rail-green",
+    "focusItem.text": "white",
+    "focusItem.mark": "rail-green",
+    "listIcon.normal": "slate-grey",
+    "listIcon.focus": "white",
+    "counter.text": "slate",
+    "counter.fill": "mist-deep",
+    "counter.border": "rail-green",
+    "boxart.tint": "slate",
+    "cell.fill": "white",
+    "cell.fillEnd": "white",
+    "cell.text": "slate",
+    "cell.mark": "rail-green",
+    "cellFocus.fill": "rail-green",
+    "cellFocus.fillEnd": "rail-green",
+    "cellFocus.mark": "rail-green",
+    "cellFocus.text": "white",
+    "menuIcon.normal": "slate-grey",
+    "menuIcon.focus": "white",
+    "label.text": "rail-green",
+    "label.fill": "white",
+    "label.fillEnd": "white",
+    "label.border": "rail-green",
+    "msg.fill": "white",
+    "msg.border": "rail-green",
+    "msg.text": "slate",
+    "help.fill": "white",
+    "help.border": "edge",
+    "help.title": "rail-green",
+    "help.text": "slate",
+    "dlg.fill": "white",
+    "dlg.border": "edge",
+    "dlg.title": "rail-green",
+    "dlg.text": "slate",
+    "dlg.option": "white",
+    "dlg.selection": "rail-green",
+    "bar.fill": "white",
+    "bar.border": "line-grey",
+    "bar.icon": "slate-grey",
+    "bar.track": "edge",
+    "bar.value": "rail-green",
+    "osk.fill": "mist",
+    "osk.border": "line-grey",
+    "osk.text": "slate",
+    "osk.textFocus": "white",
+    "osk.key": "white",
+    "osk.keyFocus": "rail-green",
+    "osk.keyBorder": "line-grey",
+    "osk.keyBorderFocus": "rail-green",
+    "load.fill": "mist",
+    "load.text": "slate",
+    "charge.fill": "mist",
+    "charge.text": "slate",
+    "footer.text": "white",
+    "roll.text": "steel",
+    "roll.fill": "mist-deep",
+    "roll.selectText": "white",
+    "roll.selectFill": "rail-green",
+    "roll.border": "line-grey",
+    "terminal.text": "slate",
+    "terminal.background": "mist",
+    "hint.lr.glyph": "rail-green",
+    "hint.lr.text": "slate",
+    "hint.ud.glyph": "rail-green",
+    "hint.ud.text": "slate",
+    "hint.a.glyph": "rail-green",
+    "hint.a.text": "slate",
+    "hint.b.glyph": "rail-green",
+    "hint.b.text": "slate",
+    "hint.c.glyph": "rail-green",
+    "hint.c.text": "slate",
+    "hint.x.glyph": "rail-green",
+    "hint.x.text": "slate",
+    "hint.y.glyph": "rail-green",
+    "hint.y.text": "slate",
+    "hint.z.glyph": "rail-green",
+    "hint.z.text": "slate",
+    "hint.menu.glyph": "rail-green",
+    "hint.menu.text": "slate"
+  },
+  "overrides": {
+    "screen.gradient": "#000000",
+    "motion.colour": "#a8c0bc",
+    "motion.light": "#c9cdd1",
+    "battery.low": "#a84339",
+    "msg.success": "#4d9e4d",
+    "msg.warning": "#d9a33a",
+    "msg.error": "#c24b4b",
+    "dlg.dim": 120
+  },
+  "geo": {
+    "msgRadius": 18,
+    "msgPadTop": 10,
+    "msgPadBottom": 10,
+    "helpRadius": 18,
+    "dlgRadius": 18,
+    "dlgSelRadius": 12,
+    "barRadius": 21,
+    "barWidth": 360,
+    "barY": 30,
+    "barProgressWidth": 260,
+    "barProgressHeight": 8,
+    "barProgressRadius": 4,
+    "oskRadius": 18,
+    "oskKeyRadius": 10
+  }
+}

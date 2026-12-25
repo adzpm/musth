@@ -1456,10 +1456,12 @@ test('the command line writes own PNG icons only when the user accepts them; SVG
 });
 
 test('the four original variants export exactly the files they did before per-screen wallpapers', async () => {
+  // Frozen copies of the variants as they were then (the bundled ones have
+  // been redesigned since), so the export itself stays pinned.
   const { createHash } = await import('node:crypto');
   const fixture = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-exports.json'), 'utf8')).variants;
   for (const [file, want] of Object.entries(fixture)) {
-    const theme = JSON.parse(await readFile(join(root, 'web', 'variants', file), 'utf8'));
+    const theme = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'frozen-variants', file), 'utf8'));
     const files = unzip(await exportTheme(theme));
     const got = Object.fromEntries([...files].map(([n, d]) => [n, createHash('sha256').update(d).digest('hex')]));
     assert.deepEqual(got, want, file);

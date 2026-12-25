@@ -1,0 +1,236 @@
+// The rules the bundled variants are held to, as plain functions over a
+// normalized theme, shared by the tests (tests/export.test.mjs) and the
+// polish report (tools/polish-report.mjs):
+//
+//   - textPairs(t): every text, icon and indicator colour the preview draws
+//     with the colour really behind it (opacities resolved against what is
+//     under them, gradients at the place the text sits), and the contrast
+//     floor of its kind;
+//   - stray(t): colours used anywhere that are not one of the theme's named
+//     colours;
+//   - listFill(t): whether rows times count fill the list area;
+//   - nearDuplicates(t): named colours too close to tell apart.
+
+import { col, layout, effectiveWall, motionOn, SLOTS, slotState } from '../web/scheme.js';
+import { contrast, over, parse, format, toOklab } from './colour.mjs';
+
+// Contrast floors (WCAG 2): body text 4.5, quiet text and text of 24 px or
+// more 3, icons and indicators (non-text) 3.
+export const FLOOR = { body: 4.5, quiet: 3, large: 3, graphic: 3 };
+export const AIM = { body: 7 };
+
+const H = 480;
+
+// The colour of a vertical sRGB gradient at y (the canvas interpolates the
+// stops per channel).
+function gradientAt(a, b, y) {
+  const p = parse(a);
+  const q = parse(b);
+  const k = Math.max(0, Math.min(1, y / H));
+  return format(p.map((c, i) => c + (q[i] - c) * k));
+}
+
+// What a screen's wallpaper shows at the heights `ys`: its fill, or the
+// gradient there, with the decoration panel over it where it covers y.
+export function wallAt(t, slot, ys) {
+  const w = effectiveWall(t, slot);
+  const bg = col(t, w.bg);
+  const end = col(t, w.bgEnd);
+  const vertical = w.direction !== 'horizontal';
+  const out = [];
+  for (const y of ys) {
+    let base = [];
+    if (w.kind === 'gradient') base = vertical ? [gradientAt(bg, end, y)] : [bg, end];
+    else base = [bg];
+    if (w.decor && w.layers.panel.on) {
+      const p = w.layers.panel;
+      const top = t.header.height + p.gap;
+      const bottom = H - t.footer.height - p.gap;
+      if (y >= top && y <= bottom) base = base.map((c) => over(col(t, 'deco.panel'), p.fillAlpha, c));
+    }
+    out.push(...base);
+  }
+  return [...new Set(out)];
+}
+
+const SCREEN_SLOTS = { main: 'main', content: 'content', apps: 'apps', settings: 'settings', info: 'info' };
+
+// Every place text or an indicator is drawn, as
+// { id, what, fg, bg: [colours], kind }. `what` says where, for reports.
+export function textPairs(t) {
+  const L = layout(t);
+  const pairs = [];
+  const add = (id, what, fgSlot, bgs, kind = 'body', fgValue) => {
+    const fg = fgValue ?? col(t, fgSlot);
+    for (const bg of [...new Set(bgs)]) pairs.push({ id, what, fg, fgSlot, bg, kind, ratio: contrast(fg, bg) });
+  };
+  const hh = t.header.height;
+  const fh = t.footer.height;
+  const pictures = t.launcher.layout === 'pictures';
+  const screens = ['main', 'content', 'apps', 'settings', 'info'];
+  const listY = [L.content.y + 4, L.content.y + L.content.height / 2, L.content.y + L.content.height - 4];
+  for (const s of screens) {
+    const slot = SCREEN_SLOTS[s];
+    const picMain = s === 'main' && pictures;
+    const moving = motionOn(t) && (t.wallpaper.motion.scope === 'all' || s === 'main');
+    if (moving) continue;
+    // Header and footer sit on the bar over the wallpaper (or the picture).
+    const headBg = (picMain ? [gradientAt(col(t, 'pic.backdrop'), col(t, 'pic.backdropEnd'), hh / 2)] : wallAt(t, slot, [hh / 2])).map((c) => over(col(t, 'header.bar'), t.header.barAlpha, c));
+    const footBg = (picMain ? [gradientAt(col(t, 'pic.backdrop'), col(t, 'pic.backdropEnd'), H - fh / 2)] : wallAt(t, slot, [H - fh / 2])).map((c) => over(col(t, 'footer.bar'), t.footer.barAlpha, c));
+    if (t.header.clock !== 'hidden') add('clock.text', `${s}: clock`, 'clock.text', headBg);
+    if (!picMain || t.menu.title) add('header.title', `${s}: screen title`, 'header.title', headBg);
+    if (t.header.battery) {
+      add('battery.normal', `${s}: battery`, 'battery.normal', headBg);
+      add('battery.charging', `${s}: battery charging`, 'battery.charging', headBg, 'graphic');
+      add('battery.low', `${s}: battery low`, 'battery.low', headBg, 'graphic');
+    }
+    if (t.footer.hints !== 'hidden' && !(picMain && !t.menu.hints)) {
+      add('hint.text', `${s}: hint text`, 'hint.a.text', footBg);
+      add('hint.glyph', `${s}: hint icon`, 'hint.a.glyph', footBg, 'graphic');
+    }
+    if (picMain) continue;
+    if (s === 'main' && L.grid) {
+      const g = L.grid;
+      const rowBg = wallAt(t, slot, [g.y + g.cell / 2, g.y + (g.rows - 0.5) * g.rowH]);
+      const cellBg = rowBg.map((c) => over(col(t, 'cell.fill'), t.launcher.cellAlpha, c));
+      const focusBg = cellBg.map((c) => over(col(t, 'cellFocus.fill'), col(t, 'cellFocus.fillAlpha'), c));
+      add('menuIcon.normal', 'main: menu icon', 'menuIcon.normal', cellBg, 'graphic');
+      add('menuIcon.focus', 'main: focused menu icon', 'menuIcon.focus', focusBg, 'graphic');
+      if (g.labelsBelow) {
+        add('cell.text', 'main: cell label', 'cell.text', cellBg);
+        add('cellFocus.text', 'main: focused cell label', 'cellFocus.text', focusBg);
+      }
+      if (g.border > 0) add('cellFocus.mark', 'main: focused cell frame', 'cellFocus.mark', cellBg, 'graphic');
+      if (g.label) {
+        const lab = g.label;
+        const ly = lab.align === 7 ? (H - lab.h) / 2 + lab.offsetY + lab.h / 2 : H + lab.offsetY - lab.h / 2;
+        const labBg = wallAt(t, slot, [ly]).map((c) => over(col(t, 'label.fill'), col(t, 'label.fillAlpha'), c));
+        add('label.text', 'main: name label', 'label.text', labBg, t.font.panel >= 24 ? 'large' : 'body');
+      }
+      continue;
+    }
+    const rows = wallAt(t, slot, listY).map((c) => over(col(t, 'item.fill'), t.list.panelAlpha, c));
+    const focus = rows.map((c) => over(col(t, 'focusItem.fill'), t.list.focusFill, c));
+    add('item.text', `${s}: list text`, 'item.text', rows);
+    add('focusItem.text', `${s}: focused list text`, 'focusItem.text', focus);
+    if (t.list.glyphs && s !== 'apps' && s !== 'info') {
+      add('listIcon.normal', `${s}: list icon`, 'listIcon.normal', rows, 'graphic');
+      add('listIcon.focus', `${s}: focused list icon`, 'listIcon.focus', focus, 'graphic');
+    }
+    if (t.list.mark !== 'none' && t.list.markWidth > 0) add('focusItem.mark', `${s}: focus mark`, 'focusItem.mark', focus.concat(rows), 'graphic');
+    if (s === 'content') {
+      const cBg = wallAt(t, slot, [L.counter.top + 12]).map((c) => over(col(t, 'counter.fill'), col(t, 'counter.fillAlpha'), c));
+      add('counter.text', 'content: counter', 'counter.text', cBg);
+    }
+  }
+  // Unavailable rows (option lists) are quiet text on the rows.
+  add('item.disabled', 'settings: unavailable text', 'item.disabled', wallAt(t, 'settings', listY).map((c) => over(col(t, 'item.fill'), t.list.panelAlpha, c)), 'quiet');
+  // Decoration text.
+  for (const s of screens) {
+    const w = effectiveWall(t, SCREEN_SLOTS[s]);
+    if (w.decor && w.layers.text.on && w.layers.text.text && !(s === 'main' && pictures)) add('deco.text', `${s}: corner text`, 'deco.text', wallAt(t, SCREEN_SLOTS[s], [w.layers.text.corner[0] === 't' ? hh + w.layers.text.margin : H - fh - w.layers.text.margin]), 'quiet');
+  }
+  // The picture menu: its texts on the backdrop or panel, tile labels and icons.
+  if (pictures) {
+    const back = (y) => gradientAt(col(t, 'pic.backdrop'), col(t, 'pic.backdropEnd'), y);
+    const tpl = t.menu.template;
+    const layers = t.menu.layers[tpl] || {};
+    const panel = layers.panel;
+    const onPanel = (y) => (panel && y >= panel.y && y <= panel.y + panel.h ? over(col(t, 'pic.panel.fill'), panel.fillAlpha, back(y)) : back(y));
+    for (const [role, slot] of [['caption', 'pic.caption'], ['title', 'pic.title'], ['desc', 'pic.desc']]) {
+      const l = layers[role];
+      if (!l) continue;
+      add(slot, `pictures: ${role}`, slot, [onPanel(l.y + l.size * 0.7)], l.size >= 24 ? 'large' : 'body');
+    }
+    const tiles = layers.tiles;
+    if (tiles) {
+      const ty = tiles.y + tiles.size / 2;
+      const tileBg = over(col(t, 'pic.tile.fill'), tiles.fillAlpha, onPanel(ty));
+      const fp = layers.tileFocus || { fillAlpha: 255 };
+      const focusBg = over(col(t, 'pic.tileFocus.fill'), fp.fillAlpha, onPanel(ty));
+      add('pic.tile.icon', 'pictures: tile icon', 'pic.tile.icon', [tileBg], 'graphic');
+      add('pic.tileFocus.icon', 'pictures: focused tile icon', 'pic.tileFocus.icon', [focusBg], 'graphic');
+      if (tiles.labels) {
+        add('pic.tile.label', 'pictures: tile label', 'pic.tile.label', [tileBg]);
+        add('pic.tileFocus.label', 'pictures: focused tile label', 'pic.tileFocus.label', [focusBg]);
+      }
+    }
+    if (layers.dots) add('pic.dotFocus', 'pictures: focused dot', 'pic.dotFocus', [back(layers.dots.y)], 'graphic');
+  }
+  // Windows over the screen. The help window and the progress window sit
+  // on a dark veil, but their own fill is what is behind their text.
+  const msgFill = col(t, 'msg.fill');
+  add('msg.text', 'message: text', 'msg.text', [msgFill]);
+  add('help.title', 'help: title', 'help.title', [col(t, 'help.fill')]);
+  add('help.text', 'help: text', 'help.text', [col(t, 'help.fill')]);
+  add('item.text', 'progress: line', 'item.text', [col(t, 'help.fill')]);
+  add('dlg.title', 'confirm: title', 'dlg.title', [col(t, 'dlg.fill')]);
+  add('dlg.text', 'confirm: option', 'dlg.text', [col(t, 'dlg.fill')]);
+  add('dlg.option', 'confirm: chosen option', 'dlg.option', [over(col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'), col(t, 'dlg.fill'))]);
+  if (t.footer.hints !== 'hidden') {
+    add('hint.text', 'help and confirm: hint text', 'hint.b.text', [col(t, 'help.fill'), col(t, 'dlg.fill')]);
+    add('hint.glyph', 'help and confirm: hint icon', 'hint.b.glyph', [col(t, 'help.fill'), col(t, 'dlg.fill')], 'graphic');
+  }
+  add('bar.icon', 'volume: icon', 'bar.icon', [over(col(t, 'bar.fill'), col(t, 'bar.fillAlpha'), col(t, 'screen.background'))], 'graphic');
+  add('bar.value', 'volume: level on its track', 'bar.value', [over(col(t, 'bar.track'), col(t, 'bar.trackAlpha'), col(t, 'bar.fill'))], 'graphic');
+  add('bar.value', 'progress: level on its track', 'bar.value', [over(col(t, 'bar.track'), col(t, 'bar.trackAlpha'), col(t, 'help.fill'))], 'graphic');
+  const key = over(col(t, 'osk.key'), col(t, 'osk.keyAlpha'), col(t, 'osk.fill'));
+  const keyFocus = over(col(t, 'osk.keyFocus'), col(t, 'osk.keyFocusAlpha'), col(t, 'osk.fill'));
+  add('osk.text', 'keyboard: key', 'osk.text', [key]);
+  add('osk.textFocus', 'keyboard: focused key', 'osk.textFocus', [keyFocus]);
+  add('osk.text', 'keyboard: typed text', 'osk.text', [col(t, 'osk.fill')]);
+  add('osk.keyBorderFocus', 'keyboard: focused key border', 'osk.keyBorderFocus', [key, col(t, 'osk.fill')], 'graphic');
+  // The keyboard's hints sit on the screen under a black veil at 128.
+  const veiled = wallAt(t, 'content', [H - fh - 30]).map((c) => over('#000000', 128, c));
+  add('osk.text', 'keyboard: hint text on the veiled screen', 'osk.text', veiled);
+  add('load.text', 'loading: text', 'load.text', [over(col(t, 'load.fill'), col(t, 'load.fillAlpha'), col(t, 'screen.background'))]);
+  add('charge.text', 'charging: text', 'charge.text', [over(col(t, 'charge.fill'), col(t, 'charge.fillAlpha'), col(t, 'screen.background'))]);
+  // The passcode screen: the chosen digit (every column) on both row fills.
+  const passBg = wallAt(t, null, [240]);
+  add('roll.text', 'passcode: digits', 'roll.text', passBg, 'large');
+  add('roll.selectText', 'passcode: chosen digit', 'roll.selectText', passBg.map((c) => over(col(t, 'roll.fill'), col(t, 'roll.fillAlpha'), c)), 'large');
+  add('roll.selectText', 'passcode: chosen digit, focused column', 'roll.selectText', passBg.map((c) => over(col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'), c)), 'large');
+  add('roll.border', 'passcode: focused column outline', 'roll.border', passBg, 'graphic');
+  add('terminal.text', 'terminal: text', 'terminal.text', [col(t, 'terminal.background')]);
+  return pairs;
+}
+
+// Pairs under their floor.
+export function contrastFaults(t) {
+  return textPairs(t).filter((p) => p.ratio < FLOOR[p.kind]).map((p) => `${p.what}: ${p.fg} on ${p.bg} is ${p.ratio.toFixed(2)}:1, under ${FLOOR[p.kind]}:1`);
+}
+
+// Colour slots the preview draws that are not linked to a named colour.
+// Opacities are not colours; slots of features the theme does not show
+// (a layout it does not use) still count, since switching the layout in the
+// builder shows them.
+export function stray(t) {
+  return Object.keys(SLOTS).filter((id) => !SLOTS[id].alpha && slotState(t, id).link === undefined).map((id) => `${id} = ${col(t, id)}`);
+}
+
+// Named colours closer than `min` in OKLab (a just-noticeable difference is
+// about 0.02; two colours meant to differ should be well apart).
+export function nearDuplicates(t, min = 0.03) {
+  const out = [];
+  for (let i = 0; i < t.colors.length; i++) {
+    for (let j = i + 1; j < t.colors.length; j++) {
+      const a = toOklab(t.colors[i].value);
+      const b = toOklab(t.colors[j].value);
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      if (d < min) out.push(`${t.colors[i].name} and ${t.colors[j].name} are ${d.toFixed(3)} apart`);
+    }
+  }
+  return out;
+}
+
+// Named colours no slot uses.
+export function unusedColours(t) {
+  const used = new Set(Object.keys(SLOTS).filter((id) => !SLOTS[id].alpha).map((id) => slotState(t, id).link));
+  return t.colors.filter((c) => !used.has(c.id)).map((c) => c.name);
+}
+
+// The list area left over below the last row (0 when rows fill it).
+export function listLeftover(t) {
+  const L = layout(t);
+  return L.content.height - L.content.panel * L.content.count;
+}

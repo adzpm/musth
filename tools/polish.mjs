@@ -1,0 +1,245 @@
+#!/usr/bin/env node
+// Renders every screen and window of the bundled variants headlessly, with
+// the page's own renderer, at exactly 640x480, and writes the PNGs plus
+// contact sheets (1x, and 3x nearest-neighbour so single pixels can be
+// judged) and the layout numbers and resolved colours of each variant.
+//
+//   node tools/polish.mjs --out DIR [--web DIR] [--only 1,5] [--port 8741]
+//                         [--theme name=path.json ...] [--no-sheets]
+//
+// Nothing is installed: a static server for web/ in this process, and a
+// Chromium-based browser driven over the DevTools protocol with Node's own
+// WebSocket. The browser is the first of $MUSTH_CHROME, the headless shell
+// Playwright keeps in its cache, Chromium or Google Chrome; it runs with a
+// fresh temporary profile and is closed at the end. --web renders another
+// checkout's web/ (for a before/after pair); --theme adds a theme file of
+// your own to the run, named by `name`.
+
+import { createServer } from 'node:http';
+import { readFile, writeFile, mkdir, mkdtemp, rm, readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, dirname, extname, resolve, normalize as normPath, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { tmpdir, homedir } from 'node:os';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, '..');
+
+function args(argv) {
+  const o = { out: '', web: join(repo, 'web'), only: null, port: 8741, themes: [], sheets: true };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--out') o.out = resolve(argv[++i]);
+    else if (a === '--web') o.web = resolve(argv[++i]);
+    else if (a === '--only') o.only = argv[++i].split(',');
+    else if (a === '--port') o.port = Number(argv[++i]);
+    else if (a === '--theme') {
+      const [name, path] = argv[++i].split('=');
+      o.themes.push({ name, path: resolve(path) });
+    } else if (a === '--no-sheets') o.sheets = false;
+    else throw new Error(`unknown argument ${a}`);
+  }
+  if (!o.out) throw new Error('--out DIR is required');
+  if (o.port <= 8700) throw new Error('use a port above 8700');
+  return o;
+}
+
+// ---------------------------------------------------------------- what to draw
+
+// Every screen and window the builder draws, per variant. The main menu in
+// all eight focused states; lists at the top, in the middle (with the long
+// name focused, so truncation shows) and at the end; every window over the
+// screen the console shows it on.
+export function shotList() {
+  const s = [];
+  for (let f = 0; f < 8; f++) s.push({ key: `main-${f}`, screen: 'main', focus: f });
+  s.push({ key: 'content-1', screen: 'content', focus: 1 });
+  s.push({ key: 'content-4', screen: 'content', focus: 4 });
+  s.push({ key: 'content-17', screen: 'content', focus: 17 });
+  s.push({ key: 'apps-0', screen: 'apps', focus: 0 });
+  s.push({ key: 'settings-0', screen: 'settings', focus: 0 });
+  s.push({ key: 'settings-5', screen: 'settings', focus: 5 });
+  s.push({ key: 'info-2', screen: 'info', focus: 2 });
+  s.push({ key: 'passcode-0', screen: 'passcode', focus: 0 });
+  s.push({ key: 'passcode-3', screen: 'passcode', focus: 3 });
+  const over = { message: 'content', help: 'content', dialog: 'main', volume: 'content', brightness: 'settings', progress: 'settings', keyboard: 'content', loading: 'content', charging: 'main', terminal: 'apps', video: 'main', bootlogo: 'main', reboot: 'main', shutdown: 'main', bootcharge: 'main' };
+  for (const [overlay, screen] of Object.entries(over)) s.push({ key: `ov-${overlay}`, screen, overlay, focus: screen === 'content' ? 1 : 0 });
+  for (let f = 0; f < 8; f++) s.push({ key: `picture-${f}`, picture: f, sheet: false });
+  return s;
+}
+
+// ---------------------------------------------------------------- static server
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.ttf': 'font/ttf', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
+const PAGE = `<!doctype html><meta charset="utf-8"><meta name="musth-token" content="off"><title>polish</title>
+<body><script type="module">import '/__polish/page.js';</script>`;
+
+function serve(web, port) {
+  const srv = createServer(async (req, res) => {
+    try {
+      const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      let file;
+      if (path === '/__polish.html') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(PAGE);
+        return;
+      }
+      if (path === '/__polish/page.js') file = join(here, 'polish-page.js');
+      else {
+        file = normPath(join(web, path));
+        if (!file.startsWith(web + sep)) throw new Error('outside');
+      }
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  return new Promise((ok, fail) => {
+    srv.once('error', fail);
+    srv.listen(port, '127.0.0.1', () => ok(srv));
+  });
+}
+
+// ---------------------------------------------------------------- browser
+
+async function findChrome() {
+  if (process.env.MUSTH_CHROME) return process.env.MUSTH_CHROME;
+  const cache = join(homedir(), 'Library', 'Caches', 'ms-playwright');
+  const linuxCache = join(homedir(), '.cache', 'ms-playwright');
+  for (const dir of [cache, linuxCache]) {
+    if (!existsSync(dir)) continue;
+    const names = (await readdir(dir)).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse();
+    for (const n of names) {
+      for (const sub of ['chrome-headless-shell-mac-arm64', 'chrome-headless-shell-mac-x64', 'chrome-headless-shell-linux64']) {
+        const p = join(dir, n, sub, 'chrome-headless-shell');
+        if (existsSync(p)) return p;
+      }
+    }
+  }
+  for (const p of ['/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome']) if (existsSync(p)) return p;
+  throw new Error('no Chromium-based browser found; set MUSTH_CHROME');
+}
+
+async function launch() {
+  const bin = await findChrome();
+  const profile = await mkdtemp(join(tmpdir(), 'musth-polish-'));
+  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
+  const portFile = join(profile, 'DevToolsActivePort');
+  for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const [port] = (await readFile(portFile, 'utf8')).split('\n');
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  const page = list.find((x) => x.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, fail) => {
+    ws.onopen = ok;
+    ws.onerror = fail;
+  });
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      const { ok, fail } = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) fail(new Error(m.error.message));
+      else ok(m.result);
+    }
+  };
+  const send = (method, params = {}) => new Promise((ok, fail) => {
+    const n = ++id;
+    pending.set(n, { ok, fail });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+  const close = async () => {
+    ws.close();
+    proc.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    await rm(profile, { recursive: true, force: true });
+  };
+  return { send, close, bin };
+}
+
+async function evaluate(b, expr) {
+  const r = await b.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text} ${r.exceptionDetails.exception ? r.exceptionDetails.exception.description : ''}`);
+  return r.result.value;
+}
+
+const png = (dataUrl) => Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
+
+// ---------------------------------------------------------------- run
+
+export async function run(o) {
+  const variantDir = join(o.web, 'variants');
+  const names = JSON.parse(await readFile(join(variantDir, 'index.json'), 'utf8'));
+  let themes = await Promise.all(names.map(async (f) => ({ name: f.replace(/\.json$/, ''), theme: JSON.parse(await readFile(join(variantDir, f), 'utf8')) })));
+  if (o.only) themes = themes.filter((v) => o.only.some((k) => v.name === k || v.name.startsWith(`${k}-`)));
+  for (const x of o.themes) themes.push({ name: x.name, theme: JSON.parse(await readFile(x.path, 'utf8')) });
+  const srv = await serve(o.web, o.port);
+  const b = await launch();
+  try {
+    await b.send('Page.enable');
+    await b.send('Runtime.enable');
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${o.port}/__polish.html` });
+    for (let i = 0; i < 200; i++) {
+      if (await evaluate(b, 'window.polishReady === true').catch(() => false)) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!(await evaluate(b, 'window.polishReady === true'))) throw new Error('the harness page did not load');
+    const shots = shotList();
+    for (const v of themes) {
+      const dir = join(o.out, v.name);
+      await mkdir(dir, { recursive: true });
+      const json = JSON.stringify(v.theme);
+      for (const s of shots) {
+        const url = await evaluate(b, `polish.shoot(${json}, ${JSON.stringify(s)})`);
+        await writeFile(join(dir, `${s.key}.png`), png(url));
+      }
+      const facts = await evaluate(b, `polish.facts(${json})`);
+      // Where the eight picture-menu states differ from the first.
+      const diffs = {};
+      for (let f = 1; f < 8; f++) diffs[`main-${f}`] = await evaluate(b, `polish.diffBox('main-0', 'main-${f}')`);
+      const optics = await evaluate(b, `polish.optics(${json})`);
+      await writeFile(join(dir, 'facts.json'), JSON.stringify({ ...facts, diffs, optics }, null, 1));
+      if (o.sheets) {
+        const keys = shots.filter((s) => s.sheet !== false).map((s) => s.key);
+        await writeFile(join(o.out, `${v.name}-sheet-1x.png`), png(await evaluate(b, `polish.sheet(${JSON.stringify(keys)}, { cols: 4, scale: 1, title: ${JSON.stringify(v.name + ' at 1x')} })`)));
+        for (let i = 0; i < keys.length; i += 4) {
+          const page = keys.slice(i, i + 4);
+          await writeFile(join(o.out, `${v.name}-sheet-3x-${String(i / 4 + 1).padStart(2, '0')}.png`), png(await evaluate(b, `polish.sheet(${JSON.stringify(page)}, { cols: 2, scale: 3, title: ${JSON.stringify(`${v.name} at 3x: ${page.join(', ')}`)} })`)));
+        }
+      }
+      console.log(`${v.name}: ${shots.length} shots`);
+    }
+  } finally {
+    await b.close();
+    srv.close();
+  }
+}
+
+// node tools/polish.mjs zoom in.png x y w h scale out.png
+async function zoomFile([file, x, y, w, h, scale, out]) {
+  const srv = await serve(join(repo, 'web'), 8742);
+  const b = await launch();
+  try {
+    await b.send('Page.navigate', { url: 'http://127.0.0.1:8742/__polish.html' });
+    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+    const url = `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
+    await writeFile(out, png(await evaluate(b, `polish.zoom(${JSON.stringify(url)}, ${x}, ${y}, ${w}, ${h}, ${scale})`)));
+  } finally {
+    await b.close();
+    srv.close();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  (argv[0] === 'zoom' ? zoomFile(argv.slice(1)) : run(args(argv))).catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
+}
