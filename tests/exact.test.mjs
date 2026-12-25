@@ -306,3 +306,45 @@ test('a glyph larger than the console glyph cache is not drawn (tiny_ttf refuses
   assert.ok(fine.bitmap(0x57) instanceof Uint8Array);
   assert.equal(fine.skipped, false);
 });
+
+// A legal font whose letters are a 19,998-point zigzag spanning the em
+// (tools/exact/zigzag-font.mjs): far too slow to draw, on the console and
+// here. The font check refuses it from an estimate, quickly; if it got
+// through, each letter stops at the rasteriser's work limit, and a redraw
+// stops at its time whatever it is drawing.
+test('a font too slow to draw is refused at load, and the rasteriser stops on work and on time', async () => {
+  const { zigzagFont } = await import('../tools/exact/zigzag-font.mjs');
+  const { fontInfo } = await import('../web/ttf.js');
+  const S = await import('../web/exact/stbtt.js');
+  const { redraw } = await import('../web/exact/deadline.js');
+  const lato = new Uint8Array(await readFile(join(root, 'web', 'fonts', 'lato', 'Lato-Regular.ttf')));
+  const slow = zigzagFont(lato);
+  let t0 = performance.now();
+  assert.throws(() => fontInfo(slow), /take far more work to draw/);
+  assert.ok(performance.now() - t0 < 1000, 'the check is quick');
+  for (const f of ['lato/Lato-Regular.ttf', 'crimson/CrimsonText-SemiBold.ttf', 'archivo-black/ArchivoBlack-Regular.ttf']) {
+    const w = S.fontDrawWork(new Uint8Array(await readFile(join(root, 'web', 'fonts', f))));
+    assert.ok(w.glyph * 20 < S.GLYPH_WORK && w.total * 3 < S.FONT_WORK, `${f}: far inside the limits`);
+  }
+  // Past the check: one letter stops at GLYPH_WORK and is left out.
+  const font = S.tinyTtf(slow, 20);
+  t0 = performance.now();
+  assert.equal(font.bitmap(0x41), null);
+  assert.equal(font.heavy, true);
+  assert.ok(performance.now() - t0 < 500, 'one letter stops at its work limit');
+  // Letters each under the work limit but slow: the redraw stops at its time.
+  const lighter = S.tinyTtf(zigzagFont(lato, { points: 2000, width: 2000, height: 15000 }), 20);
+  t0 = performance.now();
+  let drawn = 0;
+  redraw(() => {
+    for (let cp = 0x41; cp < 0x41 + 60; cp++) if (lighter.bitmap(cp)) drawn++;
+  }, 150);
+  const took = performance.now() - t0;
+  assert.equal(lighter.heavy, false);
+  assert.equal(lighter.outOfTime, true);
+  assert.ok(drawn > 0 && drawn < 60, `some letters drawn before the time ran out (${drawn})`);
+  assert.ok(took < 400, `the redraw stopped at its time (${took.toFixed(0)} ms)`);
+  // The letters left out were not kept as blank: the next redraw draws them.
+  lighter.outOfTime = false;
+  redraw(() => assert.ok(lighter.bitmap(0x41 + 59) instanceof Uint8Array), 5000);
+});

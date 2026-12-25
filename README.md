@@ -936,6 +936,12 @@ guarantee, do not use on untrusted font files". So:
   the character map stb_truetype picks (every glyph it can return exists),
   kern and GPOS offsets and counts, `numberOfHMetrics` within the glyph
   count, and a sane line height for the em size;
+- every own font must also be quick enough to draw: the work of drawing
+  each character the page may draw, at the largest size it draws text, is
+  estimated from the outlines (`web/exact/stbtt.js` `fontDrawWork`), and a
+  font past the limit for one letter or for all of them is refused (the
+  console would take seconds per letter). The bundled fonts come in at
+  about a tenth of it;
 - a font picked in the page with the file chooser is taken after the check;
 - a font inside an opened theme file, or in the draft the browser kept, is
   not taken silently: the page asks, naming the font, and leaving it out is
@@ -946,6 +952,13 @@ guarantee, do not use on untrusted font files". So:
 - `tools/export.mjs` refuses an own font unless given `--accept-own-font`
   (and, the same way, your own PNG icons unless given `--accept-own-icons`:
   the page draws those again, the command line cannot).
+
+Drawing the console's way is bounded as it goes: the glyph rasteriser
+counts its work inside its loops and leaves out a letter past its limit,
+and one redraw of the preview stops after 1.5 seconds of drawing (the
+letters it had no time for come in the next frame). A font that keeps a
+redraw over its time is shown in a stand-in font from then on, with a
+note; the browser is not given it either, as it can be as slow there.
 
 A theme that fails to draw does not lock the page: if the kept draft throws,
 takes more than 5 seconds to draw, or froze the page the last time, the page

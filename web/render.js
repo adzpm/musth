@@ -12,6 +12,7 @@ import { tinyTtf } from './exact/stbtt.js';
 import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt.js';
 import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
+import { redraw } from './exact/deadline.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -309,20 +310,30 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
 // theme font, or for list text (panel: true) the em-scaled copy the export
 // writes, at the size the frontend gives the panel section.
 const fontCache = new WeakMap();
-// A font that has spent this long rasterising is drawn by the browser from
-// then on, with a note, so a hostile font cannot hold the page.
+// A font that has spent this long rasterising at one size, or that ran a
+// redraw out of its time (exact/deadline.js) after SLOW_MS of its own, is
+// drawn by the browser from then on in a stand-in font, at every size, with
+// a note, so a hostile font cannot hold the page.
 const FONT_TIME_MS = 2000;
+const SLOW_MS = 500;
 const FONT_SIZES_KEPT = 24;
+const slowFonts = new WeakSet();
 function consoleFont(env, size, panel = false) {
   const bytes = env.fontBytes;
+  if (slowFonts.has(bytes)) {
+    env.fontSlow = true;
+    return null;
+  }
   let per = fontCache.get(bytes);
   if (!per) fontCache.set(bytes, (per = new Map()));
   const key = `${panel ? 'p' : 'd'}${size}`;
   let f = per.get(key);
-  if (f && f.spentMs > FONT_TIME_MS) {
+  if (f && (f.spentMs > FONT_TIME_MS || (f.outOfTime && f.spentMs > SLOW_MS))) {
+    slowFonts.add(bytes);
     env.fontSlow = true;
     return null;
   }
+  if (f) f.outOfTime = false;
   if (f === undefined) {
     if (per.size >= FONT_SIZES_KEPT) per.delete(per.keys().next().value);
     try {
@@ -349,11 +360,14 @@ function note(ctx, text) {
 }
 
 // A label the port cannot draw: the browser's text, said so on the page.
+// A font too slow to draw is not handed to the browser either (it can be
+// as slow there): its text is shown in the browser's sans-serif.
+const browserFont = (env, size) => (env.fontSlow ? `${size}px sans-serif` : `${size}px "${env.family}"`);
 function browserLabel(ctx, env, text, size, x, top, h, color, align, maxW) {
-  note(ctx, env.fontSlow ? 'This font takes too long to draw the console’s way, so the browser draws its text.' : 'Text in this font is drawn by the browser, not yet the console’s way.');
+  note(ctx, env.fontSlow ? 'This font takes too long to draw, so its text is shown in a stand-in font.' : 'Text in this font is drawn by the browser, not yet the console’s way.');
   const box = lineBox(env.metrics, size);
   ctx.approx({ x: Number.isFinite(maxW) && align !== 'left' ? x - maxW : x - (align === 'left' ? 0 : SCREEN.w), y: top - 8, w: Number.isFinite(maxW) ? maxW * 2 : SCREEN.w * 2, h: h + 16 }, (c) => {
-    c.font = `${size}px "${env.family}"`;
+    c.font = browserFont(env, size);
     c.fillStyle = color;
     c.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
     c.textBaseline = 'alphabetic';
@@ -370,6 +384,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   const font = consoleFont(env, size, panel);
   if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
   if (font.skipped) note(ctx, 'Some letters of this font are too large for the console’s glyph cache: the console leaves them out, and so does the preview.');
+  heavyNote(ctx, font);
   if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.');
   const tw = widthOf(font, cps(text));
   // A list row's label is aligned to the middle of the row (mid()); the
@@ -389,6 +404,18 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   if (Number.isFinite(maxW)) ctx.clipRect(x1, top, W, h);
   if (line) ctx.text(font, line.text, line.x, line.y, color);
   ctx.restore();
+  timeNote(ctx, env, font);
+}
+
+// Letters past the rasteriser's work limit (stbtt.js GLYPH_WORK) are left
+// out; letters a redraw had no time left for are drawn by the next one.
+function heavyNote(ctx, font) {
+  if (font.heavy) note(ctx, 'Some letters of this font take far too much work to draw: the preview leaves them out.');
+}
+function timeNote(ctx, env, font) {
+  if (!font.outOfTime) return;
+  note(ctx, 'This frame ran out of time, so some letters are missing until the next one.');
+  env.animating = true;
 }
 
 // LV_LABEL_LONG_WRAP: the text breaks onto further lines (LVGL's rules),
@@ -402,6 +429,8 @@ function wrapLabel(ctx, env, text, size, x, top, h, color, maxW, panel = false) 
   ctx.clipRect(x, top, maxW + 8, h);
   for (const l of ls) ctx.text(font, l.text, l.x, y0 + l.y, color);
   ctx.restore();
+  heavyNote(ctx, font);
+  timeNote(ctx, env, font);
 }
 
 // lv_txt_get_width: the width LVGL lays the text out with.
@@ -409,7 +438,7 @@ function textWidth(ctx, env, text, size, panel = false) {
   const font = consoleFont(env, size, panel);
   if (font) return widthOf(font, cps(text));
   const c = measureCanvas();
-  c.font = `${size}px "${env.family}"`;
+  c.font = browserFont(env, size);
   return c.measureText(text).width;
 }
 
@@ -1530,7 +1559,11 @@ function drawPicturesMain(ctx, t, env, focus) {
 }
 
 // env: { family, metrics, wallpaper (image or null), showTitle, status, focus, overlay }
+// One redraw: its drawing is held to exact/deadline.js REDRAW_MS.
 export function drawScreen(ctx, theme, screen, env) {
+  return redraw(() => drawScreenIn(ctx, theme, screen, env));
+}
+function drawScreenIn(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);
   const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));

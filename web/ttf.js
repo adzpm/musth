@@ -3,6 +3,8 @@
 // a modified font keep a Reserved Font Name, so the scaled "panel" copy is
 // renamed (name IDs 1, 3, 4, 6 and, where present, 16, 17, 18, 21, 22).
 
+import { fontDrawWork, GLYPH_WORK, FONT_WORK } from './exact/stbtt.js';
+
 const RENAMED = new Set([1, 3, 4, 6, 16, 17, 18, 21, 22]);
 
 function tables(bytes) {
@@ -554,6 +556,22 @@ function checkGpos(b, v, t) {
   }
 }
 
+// What drawing its letters would cost, estimated from their outlines
+// (stbtt.js fontDrawWork): every character the page may draw, at the
+// largest size it draws text. A font past the limits is refused: on the
+// console it would take seconds per letter, and the page would stall
+// drawing it too. Ordinary fonts come in at about a tenth of FONT_WORK and
+// a sixtieth of GLYPH_WORK.
+function checkDrawWork(b) {
+  let work;
+  try {
+    work = fontDrawWork(b);
+  } catch {
+    return; // what the port cannot read, the checks above have judged
+  }
+  if (work.glyph > GLYPH_WORK || work.total > FONT_WORK) throw new Error('its letters take far more work to draw than a font needs (the console would take seconds per letter)');
+}
+
 export function fontInfo(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length > MAX_FONT_BYTES) throw new Error(`it is ${(b.length / 1048576).toFixed(1)} MB; fonts are limited to ${MAX_FONT_BYTES / 1048576} MB`);
@@ -619,6 +637,7 @@ export function fontInfo(bytes) {
   checkCmap(b, v, t.cmap, glyphs);
   if (t.kern) checkKern(b, v, t.kern);
   if (t.GPOS) checkGpos(b, v, t.GPOS);
+  if (truetype) checkDrawWork(b);
   let family = '';
   try {
     const names = readNames(b);

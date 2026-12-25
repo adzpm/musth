@@ -5,7 +5,28 @@
 // performs it, so the 8-bit coverage matches the C build bit for bit.
 // Glyph outlines from glyf only (CFF/OTF outlines are not ported yet).
 
+import { checkTime, OutOfTime, now } from './deadline.js';
+
 const f = Math.fround;
+
+// ---------------------------------------------------------------- work
+
+// What one glyph bitmap may cost here, in units the rasteriser counts as it
+// goes: a point of the flattened outline, an edge, a pixel of a scanline, an
+// edge on a scanline and a pixel an edge crosses. An ordinary letter at
+// 120 px costs well under 100,000; past GLYPH_WORK the glyph is left out
+// (and the font check refuses a font whose letters would cost that, see
+// fontDrawWork). The clock of the redraw is checked on every scanline.
+export const GLYPH_WORK = 1000000;
+export class TooMuchWork extends Error {
+  constructor() {
+    super('the glyph takes too much work to draw');
+  }
+}
+let workLeft = Infinity;
+function spend(n) {
+  if ((workLeft -= n) < 0) throw new TooMuchWork();
+}
 
 // ---------------------------------------------------------------- font tables
 
@@ -349,7 +370,10 @@ function tesselateCurve(pts, x0, y0, x1, y1, x2, y2, flat2, n) {
   if (f(f(dx * dx) + f(dy * dy)) > flat2) {
     tesselateCurve(pts, x0, y0, f(f(x0 + x1) / 2), f(f(y0 + y1) / 2), mx, my, flat2, n + 1);
     tesselateCurve(pts, mx, my, f(f(x1 + x2) / 2), f(f(y1 + y2) / 2), x2, y2, flat2, n + 1);
-  } else pts.push(x2, y2);
+  } else {
+    spend(1);
+    pts.push(x2, y2);
+  }
 }
 
 function flattenCurves(verts, flatness) {
@@ -428,9 +452,11 @@ const trap = (h, tw, bw) => f(f(f(tw + bw) / 2) * h);
 const tri = (h, w) => f(f(h * w) / 2);
 
 // scanline: Float32Array(len); fill: Float32Array(len + 1), used as stb's scanline2
+// `active` holds stb's active list newest last: it is walked from the end.
 function fillActiveEdges(sl, fill, len, active, yTop) {
   const yBottom = f(yTop + 1);
-  for (const e of active) {
+  for (let ai = active.length - 1; ai >= 0; ai--) {
+    const e = active[ai];
     if (e.fdx === 0) {
       const x0 = e.fx;
       if (x0 < len) {
@@ -471,6 +497,7 @@ function fillActiveEdges(sl, fill, len, active, yTop) {
           dy = f(f(yFinal - yCrossing) / (x2 - (x1 + 1)));
         }
         const step = f(f(sign * dy) * 1);
+        spend(x2 - x1);
         for (let x = x1 + 1; x < x2; ++x) {
           sl[x] = f(sl[x] + f(area + f(step / 2)));
           area = f(area + step);
@@ -479,6 +506,7 @@ function fillActiveEdges(sl, fill, len, active, yTop) {
         fill[x2 + 1] = f(fill[x2 + 1] + f(sign * f(sy1 - sy0)));
       }
     } else {
+      spend(len);
       for (let x = 0; x < len; ++x) {
         const y0 = yTop, x1 = x, x2 = x + 1, x3 = xb, y3 = yBottom;
         const y1 = f(f(f(x - x0) / dx) + yTop);
@@ -503,6 +531,8 @@ function rasterizeSortedEdges(out, w, h, stride, edges, n, offX, offY) {
   edges[n] = { y0: f(f(offY + h) + 1), y1: 0, x0: 0, x1: 0, invert: 0 };
   while (j < h) {
     const yTop = f(y + 0), yBot = f(y + 1);
+    checkTime();
+    spend(w + active.length);
     sl.fill(0); fill.fill(0);
     active = active.filter((z) => !(z.ey <= yTop));
     while (edges[ei].y0 <= yBot) {
@@ -518,7 +548,7 @@ function rasterizeSortedEdges(out, w, h, stride, edges, n, offX, offY) {
           ey: e.y1,
         };
         if (j === 0 && offY !== 0 && z.ey < yTop) z.ey = yTop;
-        active.unshift(z);
+        active.push(z);
       }
       ++ei;
     }
@@ -543,6 +573,7 @@ function rasterize(out, w, h, stride, contours, scale, offX, offY) {
   for (const p of contours) {
     const cnt = p.length / 2;
     for (let k = 0, j = cnt - 1; k < cnt; j = k++) {
+      spend(1);
       if (p[2 * j + 1] === p[2 * k + 1]) continue;
       let a = k, b = j, invert = 0;
       if (p[2 * j + 1] > p[2 * k + 1]) { invert = 1; a = j; b = k; }
@@ -570,14 +601,76 @@ export function glyphBitmapBox(info, g, scale) {
 }
 
 // stbtt_MakeGlyphBitmap into a w x h buffer (stride w).
-export function makeGlyphBitmap(info, g, scale, w, h) {
+// Throws TooMuchWork past `work` units, and OutOfTime when the redraw is
+// over its time (deadline.js).
+export function makeGlyphBitmap(info, g, scale, w, h, work = GLYPH_WORK) {
   const out = new Uint8Array(w * h);
   const box = glyphBitmapBox(info, g, scale);
   const verts = glyphShape(info, g);
   if (!w || !h || !verts.length) return out;
-  const contours = flattenCurves(verts, f(f(0.35) / scale));
-  rasterize(out, w, h, w, contours, scale, box.x0, box.y0);
+  workLeft = work;
+  try {
+    spend(verts.length);
+    const contours = flattenCurves(verts, f(f(0.35) / scale));
+    rasterize(out, w, h, w, contours, scale, box.x0, box.y0);
+  } finally {
+    workLeft = Infinity;
+  }
   return out;
+}
+
+// The characters the page draws in a font of the user's own, at most
+// (musth's texts and a theme's, which may be any of these), and the largest
+// size it draws them at (a picture's title, scene.js).
+const PAGE_CHARS = [[0x20, 0x7e], [0xa0, 0x17f], [0x2010, 0x2026]];
+export const MAX_TEXT_PX = 120;
+
+// What makeGlyphBitmap would spend on glyph `g` at `scale`, estimated from
+// its outline without drawing it: every edge of the outline, the scanlines
+// it crosses and the pixels it runs across, curves split as the flattener
+// splits them, and the pixels of the bitmap.
+export function glyphWork(info, g, scale) {
+  const verts = glyphShape(info, g);
+  if (!verts.length) return 0;
+  const b = glyphBitmapBox(info, g, scale);
+  const flat = 0.35 / scale;
+  let work = verts.length + (b.x1 - b.x0 + 2) * (b.y1 - b.y0 + 1);
+  let x = 0, y = 0;
+  for (const v of verts) {
+    if (v.type === VCURVE) {
+      const mx = (x + 2 * v.cx + v.x) / 4, my = (y + 2 * v.cy + v.y) / 4;
+      const dev = Math.hypot((x + v.x) / 2 - mx, (y + v.y) / 2 - my);
+      const segs = Math.max(1, Math.min(1 << 17, 2 * Math.ceil(Math.sqrt(dev / flat))));
+      work += 2 * segs + (Math.abs(v.cy - y) + Math.abs(v.y - v.cy) + Math.abs(v.cx - x) + Math.abs(v.x - v.cx)) * scale;
+    } else if (v.type === VLINE) work += 2 + (Math.abs(v.y - y) + Math.abs(v.x - x)) * scale;
+    x = v.x; y = v.y;
+  }
+  return Math.ceil(work);
+}
+
+// The estimated work of drawing the page's characters in this font at
+// MAX_TEXT_PX: { glyph: the most one glyph costs, total: all of them, once
+// each }, stopping once past a limit. The font check (ttf.js) refuses a
+// font past GLYPH_WORK for one glyph or FONT_WORK in all; the bundled fonts
+// cost 1.2 to 2.4 million in all.
+export const FONT_WORK = 10000000;
+export function fontDrawWork(bytes) {
+  const info = initFont(bytes);
+  const scale = scaleForMappingEmToPixels(info, MAX_TEXT_PX);
+  const seen = new Set();
+  let glyph = 0, total = 0;
+  for (const [a, z] of PAGE_CHARS) {
+    for (let cp = a; cp <= z; cp++) {
+      const g = findGlyphIndex(info, cp);
+      if (!g || seen.has(g)) continue;
+      seen.add(g);
+      const w = glyphWork(info, g, scale);
+      glyph = Math.max(glyph, w);
+      total += w;
+      if (glyph > GLYPH_WORK || total > FONT_WORK) return { glyph, total };
+    }
+  }
+  return { glyph, total };
 }
 
 // ---------------------------------------------------------------- tiny_ttf
@@ -587,7 +680,6 @@ export function makeGlyphBitmap(info, g, scale, w, h) {
 // 512 KB above.
 export const glyphCacheBytes = (size) => (size > 48 ? 512 : size > 28 ? 256 : 128) * 1024;
 const KEPT_BYTES = 4 << 20;
-const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 // LVGL tiny_ttf as patched in the 2606.0 frontend, for a font stb_truetype
 // reads (shaping only applies to fonts whose default features substitute
@@ -609,6 +701,10 @@ export function tinyTtf(bytes, size) {
     // spent rasterising, for the page's notes and its time limit.
     skipped: false,
     spentMs: 0,
+    // Set when a glyph took more than GLYPH_WORK (left out), and when the
+    // redraw ran out of time while drawing one of this font's glyphs.
+    heavy: false,
+    outOfTime: false,
     glyph(cp, next = 0) {
       if (cp < 0x20 || cp === 0xf8ff || cp === 0x200c) return { adv: 0, w: 0, h: 0, ox: 0, oy: 0 };
       const g1 = findGlyphIndex(info, cp);
@@ -637,8 +733,21 @@ export function tinyTtf(bytes, size) {
         bm = null;
       } else {
         const t0 = now();
-        bm = makeGlyphBitmap(info, g1, scale, w, h);
-        font.spentMs += now() - t0;
+        try {
+          bm = makeGlyphBitmap(info, g1, scale, w, h);
+        } catch (e) {
+          if (e instanceof TooMuchWork) {
+            font.heavy = true;
+            bm = null;
+          } else if (e instanceof OutOfTime) {
+            // Left out of this frame only; the page decides what next.
+            font.spentMs += now() - t0;
+            font.outOfTime = true;
+            return null;
+          } else throw e;
+        } finally {
+          if (bm !== undefined) font.spentMs += now() - t0;
+        }
       }
       bitmaps.set(cp, bm);
       kept += bm ? bm.length : 0;
