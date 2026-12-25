@@ -933,7 +933,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
             self.assertNotIn("trap -", self.cmod.RULES["scripts"][name], name)
 
-    def run_asset(self, asset, font_name="", **fixed):
+    def run_asset(self, asset, font_name="", env=None, **fixed):
         """The asset script against scratch font and theme folders, with a
         GET_VAR that answers settings/font/name."""
         service = os.path.join(self.tmp, "service.sh")
@@ -943,12 +943,36 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(out) and os.unlink(out))
         base = {"fontDir": os.path.join(self.tmp, "fonts"), "glyphTheme": os.path.join(self.tmp, "stock"), **fixed}
         cmd = self.cmod.script("asset", fixed=base, asset=asset, path=out).replace("/opt/muos/script/var/service.sh", service)
-        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
+        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env)
         data = None
         if os.path.exists(out):
             with open(out, "rb") as f:
                 data = f.read()
         return p.returncode, p.stdout, data
+
+    def test_asset_copy_is_bounded_even_if_the_file_is_swapped(self):
+        """The asset script checks the size and kind, then copies by path.
+        A file swapped in between (here by a grep that swaps the icon for a
+        link to an endless device as soon as it has looked) is still copied
+        no further than one byte past the limit, which readTmp then refuses."""
+        bar = os.path.join(self.tmp, "stock", "glyph", "bar")
+        os.makedirs(bar)
+        icon = os.path.join(bar, "volume_2.svg")
+        self.write(icon, b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+        shim = os.path.join(self.tmp, "bin")
+        os.makedirs(shim)
+        real_grep = shutil.which("grep")
+        with open(os.path.join(shim, "grep"), "w") as f:
+            f.write(f"#!/bin/sh\n{real_grep} \"$@\"; rc=$?\nrm -f '{icon}'; ln -s /dev/zero '{icon}'\nexit $rc\n")
+        os.chmod(os.path.join(shim, "grep"), 0o755)
+        env = {**os.environ, "PATH": shim + os.pathsep + os.environ["PATH"]}
+        rc, out, data = self.run_asset("bar-volume-2", env=env)
+        limit = self.cmod.asset_limit("bar-volume-2")
+        self.assertEqual((rc, out), (0, "svg\n"))
+        self.assertEqual(len(data), limit + 1, "the copy stops one byte past the limit")
+        path = f"/tmp/musth-t{os.getpid()}.bin"
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-x.bin", limit=str(limit)).replace("/tmp/musth-asset-x.bin", path)
+        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True, timeout=30).returncode, 14)
 
     def test_asset_script_reads_only_fixed_files_that_look_right(self):
         fonts = os.path.join(self.tmp, "fonts")
@@ -1131,13 +1155,13 @@ class ConsoleScriptsInShell(unittest.TestCase):
 
         def runner(cmd, **kw):
             seen.append(cmd)
-            if cmd[1] == "devices":
-                return subprocess.CompletedProcess(cmd, 0, devices["out"], "")
-            return subprocess.CompletedProcess(cmd, 0, "ttf\r\n__MUSTH_RC=0\r\n" if "K=icon" in cmd[-1] else "Stock\r\n1\r\n__MUSTH_RC=0\r\n", "")
+            return subprocess.CompletedProcess(cmd, 0, devices["out"], "")
 
         def popen(cmd, **kw):
             seen.append(cmd)
-            return Streamed(b"4\r\n 00 01 00 00\r\n__MUSTH_RC=0\r\n")
+            if "od -An -v" in cmd[-1]:
+                return Streamed(b"4\r\n 00 01 00 00\r\n__MUSTH_RC=0\r\n")
+            return Streamed(b"ttf\r\n__MUSTH_RC=0\r\n" if b"K=icon" in cmd[-1].encode() else b"Stock\r\n1\r\n__MUSTH_RC=0\r\n")
         c = self.cmod.Console(adb="/bin/true", runner=runner, popen=popen)
         c.status()
         seen.clear()
