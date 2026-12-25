@@ -1,5 +1,7 @@
-# Tests (node and python, no dependencies to install), the workflows linted
-# (actionlint, zizmor) and a secret scan of the repository's files.
+# Tests (node and python, no dependencies to install; the Go server's vet,
+# tests and govulncheck), the image built and checked as a running container
+# without being pushed, the workflows linted (actionlint, zizmor) and a secret
+# scan of the repository's files. The jobs run in parallel.
 name: CI
 
 on:
@@ -33,6 +35,62 @@ jobs:
         run: node --test tests/
       - name: Python tests
         run: python3 -m unittest -v tests.test_server
+
+  go:
+    name: Go server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docker/server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: docker/server/go.mod
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  image:
+    name: Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (not pushed)
+        run: docker build -f docker/Dockerfile -t musth:ci .
+      - name: Run
+        run: docker run -d --rm --name musth-ci --read-only -p 127.0.0.1:8080:8080 musth:ci
+      - name: Wait until healthy
+        run: |
+          for _ in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' musth-ci)" = healthy ]; then exit 0; fi
+            sleep 1
+          done
+          docker logs musth-ci
+          exit 1
+      - name: Status, headers, MIME types, 404 and 405
+        run: scripts/check-image.sh http://127.0.0.1:8080
+      - name: Stop
+        if: always()
+        run: docker stop musth-ci || true
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Scan the image (fixable HIGH/CRITICAL)
+        run: >-
+          trivy image --scanners vuln
+          --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 musth:ci
 
   workflows:
     name: Workflow lint

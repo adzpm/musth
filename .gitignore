@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .DS_Store
 *.muxthm
+# Go build outputs of the image server
+docker/server/server
+docker/server/musth-web
