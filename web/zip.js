@@ -32,6 +32,8 @@ async function deflateRaw(data) {
 const DOS_TIME = 0;
 const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 
+export const MAX_RATIO = 100;
+
 export async function makeZip(entries) {
   const enc = new TextEncoder();
   const chunks = [];
@@ -44,9 +46,13 @@ export async function makeZip(entries) {
     const crc = crc32(raw);
     let method = 0;
     let body = raw;
-    if (raw.length > 64) {
+    // WAVs are stored as they are; so is anything that would pack more than
+    // MAX_RATIO to one. muOS refuses an archive with an entry packed over
+    // 1000:1 (internal script/var/zip.sh), musth's own checks one over 200:1
+    // (zipcheck.js, console.py), so neither can refuse an archive musth made.
+    if (raw.length > 64 && !/\.wav$/i.test(path)) {
       const packed = await deflateRaw(raw);
-      if (packed && packed.length < raw.length) {
+      if (packed && packed.length < raw.length && raw.length / packed.length <= MAX_RATIO) {
         method = 8;
         body = packed;
       }

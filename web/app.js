@@ -439,11 +439,16 @@ async function drawMain() {
     return;
   }
   drawing = true;
+  const started = performance.now();
+  let ok = true;
   try {
     regions = await K.draw(viewC, { live: true });
   } catch (e) {
+    ok = false;
     K.fail(e);
   }
+  // The first draw of a restored draft decides whether it is kept (ui.js).
+  K.firstDraw(ok, performance.now() - started);
   drawing = false;
   drawMarks();
   syncLeft();
@@ -586,8 +591,11 @@ K.wireKeys({
 
 (async () => {
   K.restore();
-  // Pictures of the kept draft that cannot be decoded are dropped, with a note.
+  // Pictures of the kept draft that cannot be decoded are dropped, with a
+  // note; its own font is asked about; a draft that froze the page last time
+  // is offered as a file instead.
   K.checkRestoredPictures().catch((e) => K.fail(e));
+  K.offerDraft().catch((e) => K.fail(e));
   buildTop();
   buildStage();
   buildLeft();

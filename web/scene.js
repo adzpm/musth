@@ -588,3 +588,92 @@ export function decorOps(values, col, { hh, fh, W = 640, H = 480 }) {
   }
   return ops;
 }
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown pictures
+
+// The pictures the console shows outside the frontend (internal
+// script/var/theme.sh): the boot logo and the bootloader's charge picture
+// (converted to BMP on the boot partition), and the reboot and shutdown
+// splashes (drawn by musplash). Drawn by musth as a scene without items:
+// the background, the theme's name (or a text of your own), a line and a
+// caption, in the theme font and colours.
+export const SPLASH_ROLES = {
+  bootlogo: { label: 'Boot logo', caption: '' },
+  charge: { label: 'Charge at boot', caption: 'Charging' },
+  reboot: { label: 'Reboot', caption: 'Restarting' },
+  shutdown: { label: 'Shutdown', caption: 'Switching off' },
+};
+
+export const SPLASH_PROPS = {
+  text: { label: 'Text', text: 40 },
+  size: N('Text size', 10, 120), y: N('Top', 0, 470),
+  align: { label: 'Alignment', choices: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] },
+  on: { label: 'Shown', bool: true }, w: N('Length', 2, 600), thick: N('Thickness', 1, 40),
+};
+
+export const SPLASH = [
+  { role: 'backdrop', kind: 'backdrop', part: 'bootBackdrop', props: {} },
+  { role: 'title', kind: 'text', part: 'bootTitle', props: { text: '', size: 52, y: 186, align: 'center' } },
+  { role: 'line', kind: 'line', part: 'bootLine', props: { on: true, w: 72, thick: 4, y: 262 } },
+  { role: 'caption', kind: 'text', part: 'bootCaption', props: { text: '', size: 20, y: 280, align: 'center' } },
+];
+
+export const SPLASH_PARTS = {
+  bootBackdrop: ['Background', 'The picture\'s background, top to bottom. With a picture of your own it shows through its transparent parts (the console paints it from <role>.json).'],
+  bootTitle: ['Name', 'The theme\'s name unless you type another text.'],
+  bootLine: ['Line', ''],
+  bootCaption: ['Caption', 'A short line under the name.'],
+  bootPicture: ['Your picture', 'Your own picture, 640×480.'],
+  bootConsole: ['The console\'s own', 'musth writes nothing for this picture, so the console shows its own.'],
+};
+
+export function defaultSplash(role) {
+  const out = Object.fromEntries(SPLASH.filter((l) => l.kind !== 'backdrop').map((l) => [l.role, { ...l.props }]));
+  out.caption.text = SPLASH_ROLES[role].caption;
+  return out;
+}
+
+export function cleanSplash(v, role) {
+  const out = defaultSplash(role);
+  if (!v || typeof v !== 'object') return out;
+  for (const l of SPLASH) {
+    const g = v[l.role];
+    if (l.kind === 'backdrop' || !g || typeof g !== 'object') continue;
+    for (const prop of Object.keys(out[l.role])) {
+      const meta = SPLASH_PROPS[prop];
+      const x = g[prop];
+      if (x === undefined) continue;
+      if (meta.choices) {
+        if (meta.choices.some(([c]) => c === x)) out[l.role][prop] = x;
+      } else if (meta.bool) out[l.role][prop] = Boolean(x);
+      else if (meta.text) {
+        if (typeof x === 'string') out[l.role][prop] = x.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, meta.text);
+      } else {
+        const n = Number(x);
+        if (Number.isFinite(n) && x !== null && x !== '') out[l.role][prop] = Math.min(meta.max, Math.max(meta.min, Math.round(n)));
+      }
+    }
+  }
+  return out;
+}
+
+// The picture as drawing operations. `name`: the theme's name, shown when
+// the name layer has no text of its own. `backdrop: false` leaves the
+// background out (it is drawn behind a picture of your own).
+export function splashOps(values, col, name, { W = 640, H = 480, backdrop = true } = {}) {
+  const ops = [];
+  const pad = 40;
+  for (const l of SPLASH) {
+    const p = { ...l.props, ...(values && values[l.role]) };
+    const part = l.part;
+    if (l.kind === 'backdrop') {
+      if (backdrop) ops.push({ op: 'rect', part, x: 0, y: 0, w: W, h: H, r: 0, fill: col('boot.background'), fillEnd: col('boot.gradient'), alpha: 255, border: 0 });
+    } else if (l.kind === 'text') {
+      const text = l.role === 'title' ? p.text || name : p.text;
+      if (text) ops.push({ op: 'text', part, text, size: p.size, x: pad, y: p.y, w: W - 2 * pad, h: Math.round(p.size * 1.35), align: p.align, colour: col(l.role === 'title' ? 'boot.title' : 'boot.caption') });
+    } else if (l.kind === 'line' && p.on) {
+      ops.push({ op: 'line', part, x: Math.round((W - p.w) / 2), y: p.y, w: p.w, h: p.thick, colour: col('boot.line') });
+    }
+  }
+  return ops;
+}

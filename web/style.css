@@ -327,3 +327,6 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .wall-slot.changed > .ctl > .ctl-label { font-weight: 600; }
 .inline-check { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-s); }
 .ctl-block { margin: 6px 0; }
+.ctl-note { margin: 4px 0; color: var(--muted); font-size: var(--fs-s); }
+.sound-row.changed > .ctl-label { font-weight: 600; }
+.sound-info { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: var(--fs-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

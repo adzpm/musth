@@ -71,6 +71,10 @@ export function createHistory(initial, { limit = 200, coalesceMs = 800, now = ()
       lastKey = '';
       return present;
     },
+    // Every entry the history holds (undo steps, the present, redo steps).
+    held() {
+      return [...past, present, ...future];
+    },
     // Start over from a theme without any steps (a page reload).
     get steps() {
       return past.length;

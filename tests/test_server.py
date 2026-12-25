@@ -383,6 +383,64 @@ class ArchiveCrossCheck(unittest.TestCase):
                         cp.read_file(io.StringIO(z.read(ini).decode()))
                         self.assertTrue(cp.sections(), ini)
 
+    def test_sounds_and_own_font_open_with_stdlib(self):
+        # A WAV written by Python's own wave module goes through the exporter
+        # unchanged and reads back with the same format; a file that is not a
+        # WAV is left out; the own font is the theme font byte for byte; a
+        # drawn boot logo needs the page.
+        import base64
+        import wave
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(44100)
+            w.writeframes(b"\x00\x01" * 2 * 4410)
+        good = "data:audio/wav;base64," + base64.b64encode(buf.getvalue()).decode()
+        bad = "data:audio/wav;base64," + base64.b64encode(b"RIFX" + buf.getvalue()[4:]).decode()
+        # The same sound with junk after its data: rebuilt, the junk is gone.
+        junk = "data:audio/wav;base64," + base64.b64encode(buf.getvalue() + b"#!/bin/sh\n" * 100).decode()
+        with open(os.path.join(ROOT, "web", "fonts", "lato", "Lato-Regular.ttf"), "rb") as f:
+            lato = f.read()
+        theme = {"name": "Sound check", "sounds": {"confirm": good, "back": bad, "error": junk},
+                 "font": {"id": "own", "own": "data:font/ttf;base64," + base64.b64encode(lato).decode(), "charge": "space-mono"}}
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "t.json")
+            out = os.path.join(tmp, "t.muxthm")
+            with open(src, "w") as f:
+                json.dump(theme, f)
+            # An own font is exported only when the user accepts it.
+            proc = subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), src, out], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("--accept-own-font", proc.stderr)
+            subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), "--accept-own-font", src, out], check=True, capture_output=True)
+            with open(out, "rb") as f:
+                import musth.console as musth_console
+                musth_console.check_archive(f.read())
+            with zipfile.ZipFile(out) as z:
+                self.assertIsNone(z.testzip())
+                names = z.namelist()
+                for info in z.infolist():
+                    if info.compress_size:
+                        self.assertLessEqual(info.file_size / info.compress_size, 100, info.filename)
+                    if info.filename.endswith(".wav"):
+                        self.assertEqual(info.compress_type, zipfile.ZIP_STORED, info.filename)
+                self.assertEqual(z.read("sound/error.wav"), z.read("sound/confirm.wav"))
+                self.assertIn("sound/confirm.wav", names)
+                self.assertNotIn("sound/back.wav", names)
+                with wave.open(io.BytesIO(z.read("sound/confirm.wav"))) as w:
+                    self.assertEqual((w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()), (2, 2, 44100, 4410))
+                self.assertEqual(z.read("font/default.ttf"), lato)
+                self.assertNotIn("font/OFL.txt", names)
+                self.assertIn("font/muxcharge.ttf", names)
+                self.assertIn("the theme author's own font", z.read("credits.txt").decode())
+            theme["boot"] = {"bootlogo": {"kind": "drawn"}}
+            with open(src, "w") as f:
+                json.dump(theme, f)
+            proc = subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), "--accept-own-font", src, out], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertRegex(proc.stderr, "made by the page")
+
     def test_own_png_icons_need_the_flag(self):
         png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         with tempfile.TemporaryDirectory() as tmp:

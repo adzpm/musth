@@ -4,7 +4,7 @@
 // each page draws its own controls from these specs.
 
 import { FONTS } from './fonts.js';
-import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS } from './scene.js';
+import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
 const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
@@ -38,11 +38,23 @@ export const GROUPS = [
       'Each screen can use the wallpaper above or have its own: a fill, a gradient or a picture, with or without decoration. Written as image/wall/<module>.png; the console falls back to image/wall/default.png for the others.'],
   ]],
   ['Font', [
-    ['font.id', 'select', 'Typeface', FONTS.map((f) => [f.id, f.name])],
+    ['font.id', 'select', 'Typeface', [...FONTS.map((f) => [f.id, f.name]), ['own', 'Your font']]],
+    ['font.own', 'fontOwn', 'Your font', null, null,
+      'A TTF or OTF of your own (2 MB and 12000 glyphs at most), used in the preview and written as font/default.ttf, with the list copy (font/panel/default.ttf) made from it as for the built-in fonts. Its licence is your own business: musth does not bundle it, and credits.txt says it is yours.'],
+    ['font.charge', 'select', 'Charging screen font', [['', 'Same as the theme font'], ...FONTS.map((f) => [f.id, f.name]), ['own', 'Your font']], null,
+      'Written as font/muxcharge.ttf: the charging screen asks for it before font/default.ttf (common/ui/font.c find_theme_font tries the module name first).'],
     ['font.list', 'range', 'List size', [12, 40, 1]],
     ['font.header', 'range', 'Header size', [12, 36, 1]],
     ['font.footer', 'range', 'Footer size', [12, 32, 1]],
     ['font.panel', 'range', 'Menu label size', [12, 36, 1]],
+  ]],
+  ['Sounds', [
+    ['sounds', 'sounds', 'Sounds', null, null,
+      'WAV files the console plays for these actions (sound/<name>.wav). They play only when the console\'s Navigation Sound (Configuration › Customisation) is set to Theme. Plain PCM, mono or stereo, 5 seconds and 1 MB at most; musth bundles no sounds.'],
+  ]],
+  ['Boot and shutdown', [
+    ['boot', 'bootSlots', 'Pictures outside the menus', null, null,
+      'The boot logo, the picture the bootloader shows while charging, and the restart and shutdown pictures. Each is the console\'s own, drawn by musth from the theme, or your own picture; see each one under "Over the screen".'],
   ]],
   ['Lists', [
     ['list.items', 'range', 'Items per screen', [4, 12, 1]],
@@ -215,6 +227,7 @@ export function specsFor(path) {
   for (const spec of GEO_SPECS) if (spec[0] === path) out.push(spec);
   for (const spec of LAYER_SPECS) if (spec[0] === path) out.push(spec);
   for (const spec of DECOR_SPECS) if (spec[0] === path) out.push(spec);
+  for (const spec of SPLASH_SPECS) if (spec[0] === path) out.push(spec);
   return out;
 }
 
@@ -383,3 +396,28 @@ for (const slot of WALL_SLOT_IDS) {
 for (const [part, [title, note]] of Object.entries(DECOR_PARTS)) {
   EDITORS[part] = [title, [], `${note} Drawn into the wallpaper of this screen (or of every screen, when this screen has none of its own).`];
 }
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown pictures
+
+// The layer values of each picture (scene.js SPLASH) as control specs; a
+// picture's part shows the ones of the picture on screen (ui.js partSections).
+export const SPLASH_SPECS = [];
+export const splashPath = (role, layer, prop) => `boot.${role}.layers.${layer}.${prop}`;
+for (const role of Object.keys(SPLASH_ROLES)) {
+  for (const l of SPLASH) {
+    if (l.kind === 'backdrop') continue;
+    for (const prop of Object.keys(l.props)) {
+      const meta = SPLASH_PROPS[prop];
+      const path = splashPath(role, l.role, prop);
+      const when = (t) => t.boot[role].kind === 'drawn';
+      const section = l.kind === 'text' ? 'text' : 'shape';
+      let spec;
+      if (meta.choices) spec = [path, 'seg', meta.label, meta.choices, when, null, section];
+      else if (meta.bool) spec = [path, 'check', meta.label, null, when, null, section];
+      else if (meta.text) spec = [path, 'text', l.role === 'title' ? 'Text (empty: the theme name)' : meta.label, [meta.text], when, null, section];
+      else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], when, null, section];
+      SPLASH_SPECS.push(spec);
+    }
+  }
+}
+for (const [part, [title, note]] of Object.entries(SPLASH_PARTS)) EDITORS[part] = [title, [], note];

@@ -26,6 +26,9 @@ export function pictureSlots(t) {
   for (const [slot, sl] of Object.entries((t.wallpaper && t.wallpaper.screens) || {})) {
     if (sl && sl.image) out.push({ label: `the ${slot} wallpaper picture`, path: ['wallpaper', 'screens', slot, 'image'], url: sl.image });
   }
+  for (const [role, bt] of Object.entries(t.boot || {})) {
+    if (bt && bt.image) out.push({ label: `the ${role} picture`, path: ['boot', role, 'image'], url: bt.image });
+  }
   for (const [key, url] of Object.entries((t.icons && t.icons.custom) || {})) out.push({ label: `the icon ${key}`, path: ['icons', 'custom', key], url, entry: true });
   return out;
 }
@@ -59,4 +62,31 @@ export async function checkPictures(t, decode) {
   }
   if (!bad.length) return { theme: t, dropped: [] };
   return { theme: dropPictures(t, bad), dropped: bad.map((s) => s.label) };
+}
+
+// The answer to "keep this font?" for a font in the kept draft, remembered
+// for the tab session (sessionStorage) by a hash of the font bytes: a reload
+// in the same tab does not ask again, a new tab or a draft whose font was
+// changed by anything else does. The structural check runs on every load
+// whatever the answer.
+const FONT_ANSWER = 'musth.font-answer.v1:';
+export async function fontHash(bytes) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(d, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+// 'keep', 'drop', or 'ask' when this tab has no answer for these bytes.
+export function draftFontDecision(storage, hash) {
+  try {
+    const v = storage.getItem(FONT_ANSWER + hash);
+    return v === 'keep' || v === 'drop' ? v : 'ask';
+  } catch {
+    return 'ask';
+  }
+}
+export function rememberFontAnswer(storage, hash, keep) {
+  try {
+    storage.setItem(FONT_ANSWER + hash, keep ? 'keep' : 'drop');
+  } catch {
+    /* storage unavailable: the next reload asks again */
+  }
 }
