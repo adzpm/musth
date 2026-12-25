@@ -1226,10 +1226,13 @@ function drawMessage(ctx, t, L, env) {
 }
 
 // The help window: a fixed dark veil, then a window at 90% of the screen.
-// The help texts, the frontend's own (common/display/language.c).
+// The help texts: musth's own sample text, of the same length and in as
+// many paragraphs as the frontend's for that screen, so the window lays it
+// out as it would (lines, and whether the Scroll hint stays). The console
+// shows its own words, and the preview says so.
 const HELP = {
-  main: { title: 'Explore Content', text: 'Your content, browsed by where it actually sits on your cards and USB storage.\n\nThis is where everything starts if you have not made any collections yet.' },
-  content: { title: TITLES.content, text: 'Everything you can play or view, gathered into one place. Content folders from every card and drive are brought together, so you do not have to look through each one separately.\n\nSmall markers beside each item tell you whether you have played it before, whether it belongs to a collection and whether it is ready to launch.\n\nL1 and R1 jump a page at a time, and R2 picks something at random. Hold MENU on content to open its Preview or Description directly.' },
+  main: { title: 'Explore Content', text: 'Sample text: on the console, this window holds the help for the focused items.\n\nHere musth shows a sample of the same length, so the lines fall the same.' },
+  content: { title: TITLES.content, text: 'Sample text. On the console, this window explains the screen behind it, in words the frontend has for it; musth shows a text of the same length, so the lines wrap as they would.\n\nWords wrap where LVGL would wrap them, in this font and size, and when the text grows too long for the window, the Scroll hint shows up as well.\n\nWhat the console says is its own wording: bring up this window on the device to read it, with the menu and theme set up as you like.' },
 };
 
 function drawHelp(ctx, t, L, env, screen) {
@@ -1252,6 +1255,7 @@ function drawHelp(ctx, t, L, env, screen) {
   // title (module/muxplore.c, muxplore.title); elsewhere the main menu's
   // help for its Explore item, titled with the item (muxlaunch).
   const own = HELP[screen === 'content' ? 'content' : 'main'];
+  note(ctx, 'The help text is a sample of the same length; the console shows its own words.');
   // The title label has 8 px padding above and below and a 1 px bottom
   // border, which LVGL counts on every side of the content area.
   const titleH = box.height + 16 + 2;
