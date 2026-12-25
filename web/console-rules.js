@@ -16,10 +16,32 @@ export function makeRules(json) {
     if (!(typeof value === 'string' && checks[key].test(value))) throw new Error(`refused: bad value for ${key}`);
     if (key === 'folder' && reserved.has(value)) throw new Error(`refused: ${value} is not a theme`);
   };
+  // readTmp's output as bytes, or an Error thrown: the size line, then
+  // exactly that many two-digit hex tokens, no more than `limit`. Anything
+  // else (a PTY's stray bytes, od eliding a repeat with *, a short read) is
+  // refused rather than guessed at. The twin of decode_hex in
+  // musth/console.py; tests/vectors/hex-decode.json holds both to it.
+  const decodeHex = (text, limit) => {
+    const body = String(text).replace(/\r/g, '');
+    const nl = body.indexOf('\n');
+    const first = (nl < 0 ? body : body.slice(0, nl)).replace(/^[ \t]+|[ \t]+$/g, '');
+    if (!/^[0-9]{1,9}$/.test(first)) throw new Error('the console answered with something that is not the file');
+    const size = Number(first);
+    if (size > limit) throw new Error(json.exitCodes['14']);
+    const tokens = nl < 0 ? [] : body.slice(nl + 1).split(/[ \n]+/).filter(Boolean);
+    if (tokens.length !== size || !tokens.every((t) => /^[0-9a-f]{2}$/.test(t))) throw new Error('the file did not arrive intact');
+    return Uint8Array.from(tokens, (t) => parseInt(t, 16));
+  };
   return {
     json,
     prefix: json.prefix,
     shotFile: json.shotFile,
+    shotLimit: Number(json.maxShotBytes),
+    // How much of readTmp's output may be read for a file of `limit`
+    // bytes: its size line, then 16 bytes a line as " xx" each, with CR LF
+    // line ends (the twin of hex_cap in musth/console.py).
+    hexCap: (limit) => Math.ceil(limit / 16) * 50 + 256,
+    decodeHex,
     quote,
     // A rules script with each {placeholder} replaced by a quoted value.
     // Fails closed, like script() in musth/console.py: every value must be

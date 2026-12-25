@@ -19,6 +19,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
 import zipfile
 
 # The rules (patterns, scripts, exit codes) are shared with the browser's
@@ -35,6 +36,37 @@ FOLDER_RE = re.compile(RULES["patterns"]["folder"])
 FONT_RE = re.compile(RULES["patterns"]["font"])
 TMP_RE = re.compile(RULES["patterns"]["tmp"])
 SHOT = RULES["shotFile"]
+SHOT_LIMIT = int(RULES["maxShotBytes"])
+
+
+def hex_cap(limit):
+    """How much of readTmp's output may be read for a file of `limit`
+    bytes: its size line, then 16 bytes a line as " xx" each, with CR LF
+    line ends (the twin of hexCap in web/console-rules.js)."""
+    return -(-limit // 16) * 50 + 256
+
+
+_HEX2 = re.compile(r"[0-9a-f]{2}")
+
+
+def decode_hex(text, limit):
+    """readTmp's output as bytes, or ConsoleError: the size line, then
+    exactly that many two-digit hex tokens, no more than `limit`. Anything
+    else (a PTY's stray bytes, od eliding a repeat with *, a short read) is
+    refused rather than guessed at. The twin of decodeHex in
+    web/console-rules.js; tests/vectors/hex-decode.json holds both to it."""
+    body = str(text).replace("\r", "")
+    nl = body.find("\n")
+    first = (body if nl < 0 else body[:nl]).strip(" \t")
+    if not re.fullmatch(r"[0-9]{1,9}", first):
+        raise ConsoleError("the console answered with something that is not the file")
+    size = int(first)
+    if size > limit:
+        raise ConsoleError(RULES["exitCodes"]["14"])
+    tokens = [t for t in re.split(r"[ \n]+", "" if nl < 0 else body[nl + 1:]) if t]
+    if len(tokens) != size or not all(_HEX2.fullmatch(t) for t in tokens):
+        raise ConsoleError("the file did not arrive intact")
+    return bytes(int(t, 16) for t in tokens)
 
 
 def quote(value):
@@ -199,9 +231,10 @@ class ConsoleTimeout(ConsoleError):
 
 
 class Console:
-    def __init__(self, adb=None, runner=subprocess.run):
+    def __init__(self, adb=None, runner=subprocess.run, popen=subprocess.Popen):
         self._adb_path = adb
         self.run = runner
+        self.popen = popen
         # The one device status() found; every later command goes to it.
         self.serial = None
 
@@ -327,11 +360,60 @@ class Console:
         self.shell(script("remove", folder=folder))
 
     def screenshot(self):
-        """PNG of what the console shows now (the frontend's own capture tool)."""
-        self.shell(script("shot", shot=SHOT), timeout=30)
-        with tempfile.TemporaryDirectory() as tmp:
-            local = os.path.join(tmp, "shot.png")
-            self._adb("pull", SHOT, local, timeout=30)
-            self.shell(script("rmTmp", path=SHOT))
-            with open(local, "rb") as f:
-                return f.read()
+        """PNG of what the console shows now (the frontend's own capture tool),
+        written to /tmp on the console, read back by readTmp as hex text with
+        a cap on what is read, decoded in memory, and removed. Nothing is
+        written on this computer."""
+        try:
+            self.shell(script("shot", shot=SHOT), timeout=30)
+            text = self.shell_capped(script("readTmp", path=SHOT), hex_cap(SHOT_LIMIT), timeout=30)
+            return decode_hex(text, SHOT_LIMIT)
+        finally:
+            try:
+                self.shell(script("rmTmp", path=SHOT))
+            except ConsoleError:
+                pass
+
+    def shell_capped(self, command, cap, timeout=60):
+        """shell(), with the output read as a stream and stopped past `cap`
+        bytes (the console is cut off, not waited for). Returns the text
+        before the exit marker; a non-zero exit code is an error."""
+        if not self.adb:
+            raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
+        marker = RULES["exitMarker"]
+        pin = ["-s", self.serial] if self.serial else []
+        try:
+            proc = self.popen([self.adb, *pin, "shell", f'({command}); echo "{marker}$?"'],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            raise ConsoleError(f"could not run adb: {e}")
+        timer = threading.Timer(timeout, proc.kill)
+        timer.daemon = True
+        timer.start()
+        chunks, total = [], 0
+        try:
+            while True:
+                chunk = proc.stdout.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cap + len(marker) + 8:
+                    raise ConsoleError(RULES["exitCodes"]["14"])
+                chunks.append(chunk)
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            if proc.stdout:
+                proc.stdout.close()
+        out = b"".join(chunks).decode("utf-8", "replace").replace("\r", "")
+        at = out.rfind(marker)
+        if at < 0:
+            raise ConsoleError("the console did not finish the command (was the cable pulled?)")
+        m = re.match(r"[0-9]+", out[at + len(marker):])
+        rc = int(m.group()) if m else 255
+        if rc != 0:
+            known = RULES["exitCodes"].get(str(rc))
+            raise ConsoleError(known or f"command failed (exit {rc})")
+        return out[:at]

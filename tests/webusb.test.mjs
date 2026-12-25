@@ -447,7 +447,7 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-keep', 'musth-one', 'musth-two']);
     s = await t.status();
     assert.deepEqual(s.previous, { active: 'Stock', font: '2' });
-    // Capture: the frontend's capture tool, then pulled.
+    // Capture: the frontend's capture tool, then read back as hex text.
     const shot = await t.capture();
     assert.equal(shot.type, 'image/png');
     assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
@@ -1025,4 +1025,43 @@ test('a preview page (server.py --no-console) offers no console at all, not even
   assert.equal(t.kind, 'off');
   assert.match(t.unavailableText, /switched off/);
   assert.equal(pickTransport(doc('__MUSTH_' + 'TOKEN__'), fakeUsb([])).kind, 'usb');
+});
+
+// A file the scripts leave in /tmp (the screenshot) is read back as hex text
+// with a cap, on both transports (readTmp in the rules), decoded the same
+// way as the local server decodes it, and cut off past the cap when a
+// console prints more; nothing is pulled as a path.
+test('capture: read as capped hex text and decoded as the local server decodes it', async () => {
+  const R = makeRules(RULES);
+  const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'hex-decode.json'), 'utf8'));
+  for (const c of V.cases) {
+    if ('hex' in c) assert.equal(Buffer.from(R.decodeHex(c.text, c.limit)).toString('hex'), c.hex, c.name);
+    else assert.throws(() => R.decodeHex(c.text, c.limit), new RegExp(c.error), c.name);
+  }
+  // The cap holds the largest screenshot as od prints it, and not much more.
+  const lines = Math.ceil(R.shotLimit / 16);
+  assert.ok(R.hexCap(R.shotLimit) >= `${R.shotLimit}\r\n`.length + lines * (16 * 3 + 2));
+  assert.ok(R.hexCap(R.shotLimit) < 3.2 * R.shotLimit);
+  for (const shellV2 of [true, false]) {
+    let asked = 0;
+    let removed = 0;
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => {
+        const done = shellV2 ? '' : `${RULES.exitMarker}0\n`;
+        if (cmd.includes('od -An -v')) {
+          asked++;
+          // A console that prints far more than a screenshot can be.
+          return { out: `${R.shotLimit}\n` + ' 89'.repeat(1 << 22) + done, code: 0 };
+        }
+        if (cmd.includes('rm -f') && !cmd.includes('mufbset')) removed++;
+        return { out: done, code: 0 };
+      },
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    await assert.rejects(t.capture(), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
+    assert.equal(asked, 1);
+    assert.ok(removed >= 1, 'the copy is removed even so');
+    t.close();
+  }
 });

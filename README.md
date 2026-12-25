@@ -244,6 +244,11 @@ that on the console). Undo history starts afresh on reload.
 - **Send to console**: builds the archive, installs it as `musth-<name>` in the
   console's theme folder, makes it active the way Theme Picker does, and
   shows a capture of the console screen in the corner of the preview. The
+  capture is never pulled as a file: the console's own capture tool writes
+  it to `/tmp`, the fixed `readTmp` script prints it back as hex text (which
+  a terminal's line ends cannot corrupt), and both transports read that
+  stream with a cap (1.5 MB, more than a 640x480 PNG can be) and decode it
+  in memory; nothing from the console is written on this computer. The
   console menu has `Capture console screen`, `Put back` (the theme that was
   active right before this page's first send; a reload starts afresh), one
   `Remove musth-… from the console` item per theme sent from this machine

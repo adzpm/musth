@@ -554,6 +554,107 @@ class ConsoleScriptsInShell(unittest.TestCase):
                              capture_output=True, text=True).stdout
         self.assertEqual(out.split(), ["still-here", "done"])
 
+    def test_the_screenshot_is_a_capped_stream_and_writes_nothing_here(self):
+        """Console.screenshot: the capture tool writes /tmp/musth-shot.png on
+        the console, readTmp prints it as hex under a PTY, it is decoded in
+        memory and removed; a console that prints far more is cut off at the
+        cap, and nothing is written on this computer."""
+        console_tmp = os.path.join(self.tmp, "t")
+        os.makedirs(console_tmp)
+        png = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 4
+
+        def mapped(text):
+            return text.replace("/tmp/musth-", console_tmp + "/musth-").replace("/opt/muos/frontend/mufbset -g", "cp " + os.path.join(self.tmp, "src.png"))
+        self.write(os.path.join(self.tmp, "src.png"), png)
+        seen = []
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
+            return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
+
+        class Stream:
+            def __init__(self, data):
+                self.stdout = io.BytesIO(data)
+
+            def poll(self):
+                return 0
+
+            def wait(self):
+                return 0
+
+            def kill(self):
+                pass
+
+        def stream(cmd, **kw):
+            seen.append(cmd)
+            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True)
+            return Stream(p.stdout.replace(b"\n", b"\r\n"))
+        before = set(os.listdir(tempfile.gettempdir()))
+        c = self.cmod.Console(adb="/bin/true", runner=runner, popen=stream)
+        c.status()
+        self.assertEqual(c.screenshot(), png)
+        self.assertEqual(os.listdir(console_tmp), [], "the copy is removed")
+        self.assertFalse(any("pull" in x for x in seen), "nothing is pulled")
+        self.assertEqual(set(os.listdir(tempfile.gettempdir())), before, "nothing written here")
+        # A console that prints far more than a screenshot can be is cut off.
+        read = []
+
+        class Endless:
+            def __init__(self, cmd, **kw):
+                outer = self
+                self.killed = False
+
+                class Out:
+                    def read(self, n):
+                        if outer.killed:
+                            return b""
+                        read.append(n)
+                        return b" 89" * (n // 3)
+
+                    def close(self):
+                        pass
+                self.stdout = Out()
+
+            def poll(self):
+                return -9 if self.killed else None
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self):
+                return -9
+        c.popen = Endless
+        with self.assertRaises(ConsoleError) as e:
+            c.screenshot()
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
+        cap = self.cmod.hex_cap(self.cmod.SHOT_LIMIT)
+        self.assertLessEqual(sum(read), cap + 2 * 65536, "cut off within a read of the cap")
+        self.assertEqual(os.listdir(console_tmp), [], "removed even so")
+
+    def test_hex_reads_are_decoded_as_both_transports_decode_them(self):
+        with open(os.path.join(ROOT, "tests", "vectors", "hex-decode.json")) as f:
+            cases = json.load(f)["cases"]
+        for case in cases:
+            if "hex" in case:
+                self.assertEqual(self.cmod.decode_hex(case["text"], case["limit"]).hex(), case["hex"], case["name"])
+            else:
+                with self.assertRaises(ConsoleError, msg=case["name"]) as e:
+                    self.cmod.decode_hex(case["text"], case["limit"])
+                self.assertIn(case["error"], str(e.exception), case["name"])
+        # The real readTmp under a PTY gives every byte back; a directory or
+        # a link is not read.
+        data = bytes(range(256)) * 9 + b"\x00" * 40
+        self.write(os.path.join(self.tmp, "musth-shot.png"), data)
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-shot.png").replace("/tmp/", self.tmp + "/")
+        out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
+        self.assertEqual(self.cmod.decode_hex(out.decode(), self.cmod.SHOT_LIMIT), data)
+        os.remove(os.path.join(self.tmp, "musth-shot.png"))
+        os.makedirs(os.path.join(self.tmp, "musth-shot.png"))
+        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
+
     def test_old_uploads_are_cleared_with_a_fixed_glob(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
@@ -831,7 +932,8 @@ class ServerHardening(unittest.TestCase):
         status = json.loads(self.req("GET", "/api/console")[1])
         self.assertEqual(status["installed"], ["musth-lost"])
         # Nothing left pending; and a pending folder that is not there is dropped.
-        state = json.load(open(os.path.join(self.tmp, "s.json")))
+        with open(os.path.join(self.tmp, "s.json")) as f:
+            state = json.load(f)
         self.assertNotIn("pending", next(iter(state["devices"].values())))
 
     def test_remove_only_what_was_sent_from_here(self):
