@@ -366,7 +366,7 @@ class Console:
         written on this computer."""
         try:
             self.shell(script("shot", shot=SHOT), timeout=30)
-            text = self.shell_capped(script("readTmp", path=SHOT), hex_cap(SHOT_LIMIT), timeout=30)
+            text = self.shell_capped(script("readTmp", path=SHOT, limit=str(SHOT_LIMIT)), hex_cap(SHOT_LIMIT), timeout=30)
             return decode_hex(text, SHOT_LIMIT)
         finally:
             try:

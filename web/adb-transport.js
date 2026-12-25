@@ -418,7 +418,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         await run(c, 'shot', { shot: R.shotFile }, T.shot);
         let text;
         try {
-          text = await run(c, 'readTmp', { path: R.shotFile }, T.shot, R.hexCap(R.shotLimit));
+          text = await run(c, 'readTmp', { path: R.shotFile, limit: String(R.shotLimit) }, T.shot, R.hexCap(R.shotLimit));
         } catch (e) {
           // Cut off at the cap: more than a screenshot can be.
           if (e instanceof AdbError && /printed too much/.test(e.message)) throw new Error(R.json.exitCodes['14']);

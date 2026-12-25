@@ -1051,6 +1051,9 @@ test('capture: read as capped hex text and decoded as the local server decodes i
         const done = shellV2 ? '' : `${RULES.exitMarker}0\n`;
         if (cmd.includes('od -An -v')) {
           asked++;
+          // The size is checked against the shot limit on the console,
+          // before od starts (see musth/console.py's tests for the script).
+          assert.ok(cmd.includes(R.script('readTmp', { path: R.shotFile, limit: String(R.shotLimit) })), cmd);
           // A console that prints far more than a screenshot can be.
           return { out: `${R.shotLimit}\n` + ' 89'.repeat(1 << 22) + done, code: 0 };
         }

@@ -648,12 +648,46 @@ class ConsoleScriptsInShell(unittest.TestCase):
         # a link is not read.
         data = bytes(range(256)) * 9 + b"\x00" * 40
         self.write(os.path.join(self.tmp, "musth-shot.png"), data)
-        cmd = self.cmod.script("readTmp", path="/tmp/musth-shot.png").replace("/tmp/", self.tmp + "/")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-shot.png", limit=str(self.cmod.SHOT_LIMIT)).replace("/tmp/", self.tmp + "/")
         out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
         self.assertEqual(self.cmod.decode_hex(out.decode(), self.cmod.SHOT_LIMIT), data)
         os.remove(os.path.join(self.tmp, "musth-shot.png"))
         os.makedirs(os.path.join(self.tmp, "musth-shot.png"))
         self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
+
+    def test_a_read_ends_by_itself_when_its_reader_stops(self):
+        """A command on the console is not certain to end when its reader
+        goes away (a capped read, a closed page, a pulled cable): one that
+        ignores SIGPIPE, as here, keeps going after its output is gone.
+        readTmp still ends by itself: it reads only a regular file, and only
+        one no larger than the limit of the read, checked before od starts."""
+        limit = 1 << 20
+        path = os.path.join(self.tmp, "musth-shot.png")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-shot.png", limit=str(limit)).replace("/tmp/", self.tmp + "/")
+        like_the_console = "trap '' HUP PIPE; " + cmd  # SIGHUP and SIGPIPE ignored, inherited by od
+        # At the limit: the reader takes 4 KB and stops; the rest of the file
+        # is read to its end and the command ends without anyone reading.
+        self.write(path, os.urandom(limit))
+        p = subprocess.Popen(["sh", "-c", like_the_console], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.assertEqual(len(p.stdout.read(4096)), 4096)
+        p.stdout.close()
+        p.wait(timeout=30)
+        # One byte over: refused before od starts, nothing printed at all.
+        self.write(path, b"\0" * (limit + 1))
+        r = subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=30)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (14, b"", b""))
+        # Nothing endless is read: a FIFO or a link to a device is refused
+        # without being opened.
+        os.remove(path)
+        os.mkfifo(path)
+        self.assertEqual(subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=10).returncode, 13)
+        os.remove(path)
+        os.symlink("/dev/zero", path)
+        self.assertEqual(subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=10).returncode, 13)
+        # The limit is a value like any other: digits only.
+        for bad in ("", "1e9", "1; reboot", "-1", "1234567890"):
+            with self.assertRaises(ConsoleError, msg=bad):
+                self.cmod.script("readTmp", path="/tmp/musth-shot.png", limit=bad)
 
     def test_old_uploads_are_cleared_with_a_fixed_glob(self):
         tmp = tempfile.mkdtemp()

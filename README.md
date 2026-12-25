@@ -249,6 +249,10 @@ that on the console). Undo history starts afresh on reload.
   a terminal's line ends cannot corrupt), and both transports read that
   stream with a cap (1.5 MB, more than a 640x480 PNG can be) and decode it
   in memory; nothing from the console is written on this computer. The
+  script checks the file's size against the cap on the console before it
+  prints anything, so what it prints ends by itself even if nobody reads it
+  any more (a command on the console is not certain to end when its reader
+  goes away). The
   console menu has `Capture console screen`, `Put back` (the theme that was
   active right before this page's first send; a reload starts afresh), one
   `Remove musth-… from the console` item per theme sent from this machine
