@@ -326,9 +326,15 @@ export function templateLayers(t) {
 // ---------------------------------------------------------------- scene -> drawing operations
 
 // Where the eight tiles sit for a rule: [{ item, index, x, y }] of their
-// top-left corners (the focused tile may also grow around its centre).
-export function tilePositions(p, focus, W = 640) {
+// top-left corners (the focused tile may also grow around its centre by
+// `grow`). In the rules that centre the focused tile (strip, carousel) the
+// others move out by half the growth, so every gap stays the same; in the
+// fixed layouts nothing moves, so the eight pictures differ only where the
+// focus is.
+export function tilePositions(p, focus, W = 640, grow = 0) {
   const n = MENU_ITEMS.length;
+  // The focused tile grows by round(grow / 2) to the left and the rest to the right.
+  const push = (k) => (k < 0 ? -Math.round(grow / 2) : k > 0 ? grow - Math.round(grow / 2) : 0);
   const out = [];
   const at = (i, x, y, w = p.size, h = p.size) => out.push({ item: MENU_ITEMS[i], index: i, x, y, w, h });
   const wrap = (i) => (((i % n) + n) % n);
@@ -340,7 +346,7 @@ export function tilePositions(p, focus, W = 640) {
     // Five tiles, the focused one in the middle: the strip turns as the
     // focus moves.
     const cx = Math.round(W / 2 - p.size / 2) + p.x;
-    for (let k = -2; k <= 2; k++) at(wrap(focus + k), cx + k * (p.size + p.gap), p.y);
+    for (let k = -2; k <= 2; k++) at(wrap(focus + k), cx + k * (p.size + p.gap) + push(k), p.y);
   } else if (p.rule === 'carousel') {
     // Cards a little taller than wide, the focused one centred; the ones
     // beside it run off the screen edges.
@@ -348,7 +354,7 @@ export function tilePositions(p, focus, W = 640) {
     const h = p.size;
     const cx = Math.round(W / 2 - w / 2) + p.x;
     for (let k = -3; k <= 3; k++) {
-      const x = cx + k * (w + p.gap);
+      const x = cx + k * (w + p.gap) + push(k);
       if (x + w < 0 || x > W) continue;
       at(wrap(focus + k), x, p.y, w, h);
     }
@@ -451,7 +457,7 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
       if (text) ops.push({ op: 'text', part, text, size: p.size, x: p.x, y: p.y, w: p.w, h: Math.round(p.size * 1.35), align: p.align, colour: col(slot) });
     } else if (l.kind === 'tiles') {
       const fp = (templateLayers(t).find((x) => x.kind === 'tileFocus') || { props: { grow: 0, border: 0, fillAlpha: 255 } }).props;
-      for (const pos of tilePositions(p, focus, W)) {
+      for (const pos of tilePositions(p, focus, W, fp.grow)) {
         const on = pos.index === focus;
         const grow = on ? fp.grow : 0;
         const x = pos.x - Math.round(grow / 2);

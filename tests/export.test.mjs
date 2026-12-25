@@ -1590,6 +1590,13 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       const f = pos.find((p) => p.index === 2);
       assert.equal(f.x + f.w / 2, 320, 'the focused card is centred');
       assert.ok(pos.some((p) => p.x < 0) && pos.some((p) => p.x + p.w > 640), 'neighbours cut by the screen edges');
+      // A growing focused card pushes its neighbours out: every gap stays the gap.
+      for (const grow of [0, 15, 20, 36, 60]) {
+        const rects = sceneOps({ ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tileFocus: { grow } } } } }, 2, (sl) => col(t, sl))
+          .filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part)).sort((a, b) => a.x - b.x);
+        const gaps = rects.slice(1).map((r, i) => r.x - (rects[i].x + rects[i].w));
+        assert.deepEqual([...new Set(gaps)], [tiles.gap], `grow ${grow}: gaps ${gaps}`);
+      }
     } else if (template === 'split') {
       const rows = [...new Set(pos.map((p) => p.y))];
       assert.equal(rows.length, 2);
