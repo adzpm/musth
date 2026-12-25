@@ -96,7 +96,9 @@ const HINTS = {
   passcode: [['a', 'Check'], ['b', 'Back']],
 };
 
-const TITLES = { main: 'Main Menu', content: 'Explore Content', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
+// Header titles: the frontend's module titles (common/display/language.c);
+// Explore's is "Explore" (muxplore.title), not the main menu item's text.
+export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
 
 export function itemCount(screen) {
   if (screen === 'passcode') return 6;

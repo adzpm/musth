@@ -2521,7 +2521,7 @@ test('variant windows: keys, the chosen option and passcode rows stand apart fro
   }
 });
 
-import { lvCentre, lvShift, cellIconAt, INFO_ITEMS } from '../web/render.js';
+import { lvCentre, lvShift, cellIconAt, INFO_ITEMS, TITLES } from '../web/render.js';
 
 // LVGL centres with C integer division (lv_obj_pos.c: parent / 2 - child / 2),
 // which puts an odd child in an even parent 1 px further right or down than
@@ -2562,4 +2562,9 @@ test('the counter separator reads as " / " on the console', () => {
   const lines = schemeFiles(normalize({}))['640x480/scheme/default.ini'].split('\n');
   const line = lines.find((l) => l.startsWith('COUNTER_TEXT_SEPARATOR'));
   assert.equal(line.slice(line.indexOf('=') + 1), ' / ');
+});
+
+test('header titles are the frontend\'s module titles', () => {
+  // common/display/language.c: muxplore.title is "Explore"; "Explore Content" is the main menu item.
+  assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
 });
