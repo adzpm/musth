@@ -44,11 +44,12 @@ export function makeRules(json) {
     decodeHex,
     assets: json.assets.names,
     // The /tmp file an asset is copied to before it is pulled.
-    assetFile: (name) => `/tmp/musth-asset-${name}.bin`,
-    // What an asset may be, by the file name the script found it under,
-    // and how large (the twin of asset_limit in musth/console.py).
-    assetKinds: (name) => (name.startsWith('font-') ? ['ttf', 'otf'] : ['svg', 'png']),
-    assetLimit: (name) => Number(name.startsWith('font-') ? json.maxFontBytes : json.maxGlyphBytes),
+    // Where an asset is copied before it is pulled, what it may be (by the
+    // file name the script found it under) and how large: all from
+    // assets in the rules, as musth/console.py reads them.
+    assetFile: (name) => json.assets.file.replace('{name}', name),
+    assetKinds: (name) => [...json.assets.kinds[name.startsWith('font-') ? 'font' : 'icon']],
+    assetLimit: (name) => Number(json[json.assets.limits[name.startsWith('font-') ? 'font' : 'icon']]),
     quote,
     // A rules script with each {placeholder} replaced by a quoted value.
     // Fails closed, like script() in musth/console.py: every value must be

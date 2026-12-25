@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import io
 import threading
+import time
 import zipfile
 
 # The rules (patterns, scripts, exit codes) are shared with the browser's
@@ -113,16 +114,18 @@ PATTERN_RE = {k: re.compile(v) for k, v in RULES["patterns"].items()}
 SETTING_INT = re.compile(r"[0-9]{1,4}")
 ASSETS = RULES["assets"]["names"]
 # What an asset may be, by the file name the script found it under.
-ASSET_KINDS = {"font": ("ttf", "otf"), "icon": ("svg", "png")}
+# Where an asset is copied before it is pulled, what it may be and how
+# large: all from assets in the rules, as web/console-rules.js reads them.
+ASSET_KINDS = {k: tuple(v) for k, v in RULES["assets"]["kinds"].items()}
 
 
 def asset_file(name):
     """The /tmp file an asset is copied to before it is pulled."""
-    return f"/tmp/musth-asset-{name}.bin"
+    return RULES["assets"]["file"].replace("{name}", name)
 
 
 def asset_limit(name):
-    return int(RULES["maxFontBytes"]) if name.startswith("font-") else int(RULES["maxGlyphBytes"])
+    return int(RULES[RULES["assets"]["limits"]["font" if name.startswith("font-") else "icon"]])
 RESERVED = set(RULES["reservedFolders"])
 ASCII_INT = re.compile(r"-?[0-9]{1,4}")
 
@@ -298,6 +301,12 @@ class Console:
         self.popen = popen or (subprocess.Popen if runner is subprocess.run else _runner_popen(runner))
         # The one device status() found; every later command goes to it.
         self.serial = None
+        # Which plugging-in of which console that is: a new number when the
+        # device changes or comes back after it was gone. Status answers and
+        # assets carry it, so the page drops what it read from a console that
+        # has since gone.
+        self.link = 0
+        self._linked = None
 
     @property
     def adb(self):
@@ -353,6 +362,11 @@ class Console:
             return {**base, "state": "error", "message": str(e)}
         ready = [d for d in devs if d[1] == "device"]
         self.serial = ready[0][0] if len(ready) == 1 else None
+        if self.serial is None:
+            self._linked = None
+        elif self._linked != self.serial:
+            self._linked = self.serial
+            self.link += 1
         if not devs:
             return {**base, "state": "no-device"}
         if len(ready) > 1:
@@ -366,7 +380,7 @@ class Console:
             return {**base, "state": "slow", "message": str(e)}
         except ConsoleError as e:
             return {**base, "state": "error", "message": str(e)}
-        return {**base, "state": "ok", "connected": True, "serial": self.serial, **parse_status(out)}
+        return {**base, "state": "ok", "connected": True, "serial": self.serial, "link": self.link, **parse_status(out)}
 
     def install(self, slug, archive_bytes):
         """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap
@@ -425,9 +439,7 @@ class Console:
                 raise ConsoleError("the console answered with an unexpected file")
             with tempfile.TemporaryDirectory() as tmp:
                 local = os.path.join(tmp, "asset")
-                self._adb("pull", path, local, timeout=60)
-                if os.path.getsize(local) > asset_limit(name):
-                    raise ConsoleError(RULES["exitCodes"]["14"])
+                self._pull_limited(path, local, tmp, asset_limit(name), timeout=60)
                 with open(local, "rb") as f:
                     return kind, f.read()
         finally:
@@ -435,6 +447,48 @@ class Console:
                 self.shell(script("rmTmp", path=path))
             except ConsoleError:
                 pass
+
+    def _pull_limited(self, remote, local, folder, limit, timeout=60, every=0.02):
+        """adb pull, held to `limit` bytes while it runs: whatever adb writes
+        into `folder` is measured every `every` s, and past the limit the pull
+        is stopped, so a console that serves more than it said fills no more
+        than about one interval's worth of the disk."""
+        if not self.adb:
+            raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
+        pin = ["-s", self.serial] if self.serial else []
+
+        def size():
+            total = 0
+            for entry in os.scandir(folder):
+                try:
+                    total += entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    pass
+            return total
+        try:
+            proc = self.popen([self.adb, *pin, "pull", remote, local], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        except OSError as e:
+            raise ConsoleError(f"could not run adb: {e}")
+        end = time.monotonic() + timeout
+        try:
+            while True:
+                done = proc.poll() is not None
+                if size() > limit:
+                    raise ConsoleError(RULES["exitCodes"]["14"])
+                if done:
+                    break
+                if time.monotonic() > end:
+                    raise ConsoleTimeout(f"adb pull did not finish within {timeout} s")
+                time.sleep(every)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if proc.returncode != 0:
+            err = proc.stderr.read() if proc.stderr else b""
+            raise ConsoleError((err.decode("utf-8", "replace") if isinstance(err, bytes) else str(err or "")).strip() or "adb pull failed")
+        if not os.path.isfile(local) or os.path.getsize(local) > limit:
+            raise ConsoleError(RULES["exitCodes"]["14"])
 
     def screenshot(self):
         """PNG of what the console shows now (the frontend's own capture tool),

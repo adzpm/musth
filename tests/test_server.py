@@ -59,6 +59,21 @@ def theme_zip(extra=None):
 THEME_ZIP = theme_zip()
 
 
+
+class Pulled:
+    """A finished adb pull, for Console(popen=...)."""
+    returncode = 0
+    stderr = None
+
+    def poll(self):
+        return 0
+
+    def wait(self):
+        return 0
+
+    def kill(self):
+        pass
+
 class FakeConsole:
     def __init__(self):
         self.active = "Stock"
@@ -1001,7 +1016,10 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
             return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
-        c = self.cmod.Console(adb="/bin/true", runner=like_muos)
+        def pull(cmd, **kw):
+            shutil.copyfile(mapped(cmd[-2]), cmd[-1])
+            return Pulled()
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos, popen=pull)
         c.status()
         self.assertEqual(c.asset("font-default"), ("ttf", ttf))
         self.assertEqual(c.asset("bar-bright-1"), ("svg", b"<svg/>"))
@@ -1011,6 +1029,86 @@ class ConsoleScriptsInShell(unittest.TestCase):
         with self.assertRaisesRegex(ConsoleError, "not an asset"):
             c.asset("font-x")
         self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_pull_is_held_to_the_limit_while_it_runs(self):
+        """A console that serves far more than the script allowed: the pull
+        is stopped once the local file passes the limit, not after."""
+        written = []
+
+        class Endless:
+            def __init__(self, cmd, **kw):
+                self.path = cmd[-1]
+                self.returncode = None
+                self.stderr = None
+                self.killed = False
+
+            def poll(self):
+                if self.killed:
+                    return self.returncode
+                with open(self.path, "ab") as f:
+                    f.write(b"x" * 65536)
+                written.append(65536)
+                return None
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+            def wait(self):
+                return self.returncode
+
+        c = self.cmod.Console(adb="/bin/true", popen=Endless)
+        c.serial = "abc"
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        with self.assertRaises(ConsoleError) as e:
+            c._pull_limited("/tmp/musth-asset-font-default.bin", os.path.join(tmp, "asset"), tmp, 1000000, every=0)
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
+        self.assertLessEqual(sum(written), 1000000 + 2 * 65536, "stopped within a read or two of the limit")
+        # Within the limit, it is read.
+        src = os.path.join(self.tmp, "src")
+        with open(src, "wb") as f:
+            f.write(b"y" * 5000)
+        fresh = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, fresh)
+
+        def small(cmd, **kw):
+            shutil.copyfile(src, cmd[-1])
+            return Pulled()
+        c.popen = small
+        c._pull_limited("/tmp/musth-asset-font-default.bin", os.path.join(fresh, "ok"), fresh, 10000, every=0)
+        self.assertEqual(os.path.getsize(os.path.join(fresh, "ok")), 5000)
+
+    def test_a_new_link_for_every_plugging_in(self):
+        """status() numbers each plugging-in of a console, so the page can
+        drop what it read from one that has gone or been replaced."""
+        answers = {"devices": "List of devices attached\nabc\tdevice\n"}
+
+        def runner(cmd, **kw):
+            out = answers["devices"] if cmd[1] == "devices" or "devices" in cmd else "Stock\r\n1\r\n__MUSTH_RC=0\r\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        c = self.cmod.Console(adb="/bin/true", runner=runner)
+        first = c.status()["link"]
+        self.assertEqual(c.status()["link"], first, "the same console, still there")
+        answers["devices"] = "List of devices attached\n"
+        self.assertFalse(c.status()["connected"])
+        answers["devices"] = "List of devices attached\nabc\tdevice\n"
+        again = c.status()["link"]
+        self.assertNotEqual(again, first, "plugged in again")
+        answers["devices"] = "List of devices attached\nxyz\tdevice\n"
+        self.assertNotEqual(c.status()["link"], again, "another console")
+
+    def test_an_interrupted_read_leaves_nothing_behind_for_long(self):
+        """A pulled cable can leave the copy in /tmp: the asset script ignores
+        the hang-up and removes any copy a read left before it starts."""
+        self.assertTrue(self.cmod.RULES["scripts"]["asset"].startswith("trap '' HUP PIPE; "))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        for n in ("musth-asset-font-system.bin", "musth-asset-bar-volume-2.bin", "musth-upload-a.muxthm", "keep.bin"):
+            self.write(os.path.join(tmp, n), b"x")
+        cmd = self.cmod.script("asset", asset="bar-volume-1", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", tmp + "/")
+        subprocess.run(["sh", "-c", cmd], capture_output=True)
+        self.assertEqual(sorted(os.listdir(tmp)), ["keep.bin", "musth-upload-a.muxthm"])
 
     def test_status_reports_the_console_glyph_size_setting(self):
         """Measured on the console: Glyph Sizes set to list 12 px, header

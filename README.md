@@ -360,8 +360,23 @@ The rules:
   and files that do not start like a font or an icon, and the page checks a
   font as it checks your own font and an SVG as it checks your own icon.
   Nothing read is put in the theme, the kept draft, an export or a saved
-  file, nothing is sent anywhere, and all of it is dropped when the console
-  goes away. A note above the preview says what was read.
+  file, and nothing is sent anywhere. What is read belongs to the connection
+  it was read on: when the console is unplugged, forgotten or replaced, all
+  of it is dropped at once, and a read that answers later is discarded, so
+  one console's files never stand in for another's. A PNG icon is judged by
+  its header first (no larger than the console's screen) and kept redrawn
+  at the size the preview uses; a pull stops at the size limit while it
+  runs, on both transports; and a copy a pulled cable leaves in the
+  console's `/tmp` is removed by the next read. A note above the preview
+  says what was read.
+- **What is not read, and stays a stand-in.** The icons of the console's
+  applications: the preview lists invented applications, and reading the
+  console's would need a command that lists what is installed on it, which
+  musth does not add (it would bring the owner's own content into the
+  page). The terminal's font: reading it would need another fixed path and
+  command, which this stage does not add; the terminal overlay says it
+  shows a stand-in. Also not read: the language font of font mode 0 and the
+  console's own content.
 - **The local server listens on 127.0.0.1 only** and every request needs the
   token in the page it serves. Anyone who can log in to this computer can read
   that page, and with it control the console as root over adb; keep that in

@@ -1849,6 +1849,7 @@ export function applyConsole(t, env, con) {
   if (set.length) read.push(`its settings (${set.join(', ')})`);
   const list = read.length > 1 ? `${read.slice(0, -1).join(', ')} and ${read[read.length - 1]}` : read[0];
   if (read.length) notes.unshift(`Read from the console for this preview, kept in memory only: ${list}.`);
+  if ((con.refused || []).some((n) => n.startsWith('bar-'))) notes.push('A volume or brightness icon of the console was refused (missing, too large, or not a picture the console could show); a stand-in is shown for it.');
   env.consoleNotes = notes;
   return out;
 }

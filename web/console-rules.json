@@ -85,7 +85,7 @@
     "shot": "rm -f {shot}; /opt/muos/frontend/mufbset -g {shot}",
     "readTmp": "P={path}; L={limit}; if [ ! -f \"$P\" ] || [ -L \"$P\" ]; then exit 13; fi; S=\"$(head -c $((L+1)) \"$P\" | wc -c)\"; [ \"$S\" -le \"$L\" ] || exit 14; echo $S; od -An -v -tx1 -N \"$L\" \"$P\"",
     "rmTmp": "rm -f {path}",
-    "asset": "A={asset}; O={path}; F={fontDir}; G={glyphTheme}; D={dim}; S=; M={maxGlyphBytes}; K=icon; rm -f \"$O\"; case \"$A\" in font-system) M={maxFontBytes}; K=font; . /opt/muos/script/var/service.sh; N=\"$(GET_VAR config settings/font/name)\"; N=\"${N##*/}\"; [ -n \"$N\" ] || N={defaultFont}; case \"$N\" in *.[tT][tT][fF]|*.[oO][tT][fF]|*.[tT][tT][cC]|*.[pP][cC][fF]|*.[bB][dD][fF]) ;; *) N=\"$N.ttf\" ;; esac; S=\"$F/$N\"; if [ ! -e \"$S\" ]; then C=\"$(ls -1 \"$F\" | grep -i -x -F -- \"$N\" | head -n 1)\"; [ -n \"$C\" ] && S=\"$F/$C\"; fi ;; font-default) M={maxFontBytes}; K=font; S=\"$F/\"{defaultFont}\".ttf\" ;; bar-volume-[0-3]|bar-bright-[0-3]) L=\"$(printf %s \"${A#bar-}\" | tr - _)\"; for P in \"$G/$D/glyph/bar/$L.svg\" \"$G/glyph/bar/$L.svg\" \"$G/$D/glyph/bar/$L.png\" \"$G/glyph/bar/$L.png\"; do if [ -f \"$P\" ]; then S=\"$P\"; break; fi; done ;; *) exit 9 ;; esac; if [ -z \"$S\" ] || [ ! -f \"$S\" ] || [ -L \"$S\" ]; then exit 13; fi; [ \"$(wc -c < \"$S\")\" -le \"$M\" ] || exit 14; H=\"$(head -c 4 \"$S\" | od -An -tx1 | tr -d ' \\n')\"; if [ \"$K\" = font ]; then case \"$H\" in 00010000|4f54544f|74727565) ;; *) exit 15 ;; esac; else case \"$H\" in 89504e47) ;; *) head -c 4096 \"$S\" | grep -q '<svg' || exit 15 ;; esac; fi; cp \"$S\" \"$O\" && printf '%s\\n' \"${S##*.}\""
+    "asset": "trap '' HUP PIPE; A={asset}; O={path}; F={fontDir}; G={glyphTheme}; D={dim}; S=; M={maxGlyphBytes}; K=icon; rm -f \"$O\" /tmp/musth-asset-*.bin; case \"$A\" in font-system) M={maxFontBytes}; K=font; . /opt/muos/script/var/service.sh; N=\"$(GET_VAR config settings/font/name)\"; N=\"${N##*/}\"; [ -n \"$N\" ] || N={defaultFont}; case \"$N\" in *.[tT][tT][fF]|*.[oO][tT][fF]|*.[tT][tT][cC]|*.[pP][cC][fF]|*.[bB][dD][fF]) ;; *) N=\"$N.ttf\" ;; esac; S=\"$F/$N\"; if [ ! -e \"$S\" ]; then C=\"$(ls -1 \"$F\" | grep -i -x -F -- \"$N\" | head -n 1)\"; [ -n \"$C\" ] && S=\"$F/$C\"; fi ;; font-default) M={maxFontBytes}; K=font; S=\"$F/\"{defaultFont}\".ttf\" ;; bar-volume-[0-3]|bar-bright-[0-3]) L=\"$(printf %s \"${A#bar-}\" | tr - _)\"; for P in \"$G/$D/glyph/bar/$L.svg\" \"$G/glyph/bar/$L.svg\" \"$G/$D/glyph/bar/$L.png\" \"$G/glyph/bar/$L.png\"; do if [ -f \"$P\" ]; then S=\"$P\"; break; fi; done ;; *) exit 9 ;; esac; if [ -z \"$S\" ] || [ ! -f \"$S\" ] || [ -L \"$S\" ]; then exit 13; fi; [ \"$(wc -c < \"$S\")\" -le \"$M\" ] || exit 14; H=\"$(head -c 4 \"$S\" | od -An -tx1 | tr -d ' \\n')\"; if [ \"$K\" = font ]; then case \"$H\" in 00010000|4f54544f|74727565) ;; *) exit 15 ;; esac; else case \"$H\" in 89504e47) ;; *) head -c 4096 \"$S\" | grep -q '<svg' || exit 15 ;; esac; fi; cp \"$S\" \"$O\" && printf '%s\\n' \"${S##*.}\""
   },
   "exitCodes": {
     "7": "the theme is active on the console, so it was not removed",
@@ -175,7 +175,7 @@
     }
   },
   "assets": {
-    "comment": "What the page may read from the console's own files, in memory only: never stored in the draft, an export or a saved file, and never sent anywhere. Each is copied by the asset script from a fixed directory (fontDir, glyphTheme) to a /tmp/musth- file, pulled and removed; the script refuses links, files over the size limit and files that do not start like a font or an icon, and the page checks a font as it checks an own font and an SVG as it checks an own icon. font-system is the font the frontend uses in System font mode (settings/font/name in fontDir, Noto Sans when unset); font-default is Noto Sans, which the passcode digits use otherwise; bar-volume-N and bar-bright-N are the volume and brightness icons the frontend takes from its own theme when a theme has none.",
+    "comment": "What the page may read from the console's own files, in memory only: never stored in the draft, an export or a saved file, and never sent anywhere. Each is copied by the asset script from a fixed directory (fontDir, glyphTheme) to a /tmp/musth- file, pulled and removed; the script refuses links, files over the size limit and files that do not start like a font or an icon, and the page checks a font as it checks an own font and an SVG as it checks an own icon. font-system is the font the frontend uses in System font mode (settings/font/name in fontDir, Noto Sans when unset); font-default is Noto Sans, which the passcode digits use otherwise; bar-volume-N and bar-bright-N are the volume and brightness icons the frontend takes from its own theme when a theme has none. The copy is /tmp/musth-asset-NAME.bin (file); the script ignores a hang-up and first removes any copy an interrupted read left, as the install path clears its old uploads. kinds and limits say what each may be and how large (the limits name fixed keys).",
     "names": [
       "font-system",
       "font-default",
@@ -188,6 +188,9 @@
       "bar-bright-2",
       "bar-bright-3"
     ],
-    "maxPerRead": 10
+    "maxPerRead": 10,
+    "file": "/tmp/musth-asset-{name}.bin",
+    "kinds": { "font": ["ttf", "otf"], "icon": ["svg", "png"] },
+    "limits": { "font": "maxFontBytes", "icon": "maxGlyphBytes" }
   }
 }

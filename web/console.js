@@ -12,7 +12,8 @@
 //                        'exists' unless replace is true (the user said yes)
 //   capture()            the console screen as a PNG Blob
 //   asset(name)          one of the console's own fonts or icons the rules
-//                        list, into memory: { kind, bytes }
+//                        list, into memory: { kind, bytes, link } (link: the
+//                        connection it was read on, as status() reports it)
 //   putBack()            back to the theme active before this page's first send;
 //                        resolves to { active }
 //   remove(folder)       delete one musth- theme folder sent from this machine
@@ -67,7 +68,8 @@ export function serverTransport(doc = document) {
         const body = (res.headers.get('Content-Type') || '').includes('json') ? await res.json() : { error: res.statusText };
         throw new Error(body.error || res.statusText);
       }
-      return { kind: res.headers.get('X-Musth-Asset-Kind') || '', bytes: new Uint8Array(await res.arrayBuffer()) };
+      const link = Number(res.headers.get('X-Musth-Link'));
+      return { kind: res.headers.get('X-Musth-Asset-Kind') || '', bytes: new Uint8Array(await res.arrayBuffer()), link: Number.isFinite(link) ? link : undefined };
     },
     putBack: () => call('api/console/restore', { method: 'POST' }),
     remove: (folder) => call('api/console/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder }) }),
