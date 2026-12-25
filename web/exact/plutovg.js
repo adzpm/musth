@@ -215,7 +215,25 @@ function parseNumber(s, st, allowUnit = false) {
   st.i = i;
   let n = f(sign * f(integer + fraction));
   if (exponent) n = f(n * f(Math.pow(10, expsign * exponent)));
-  return n;
+  // A number that overflows single precision is refused here: the C code
+  // would carry an infinity on and leave NaN coordinates to the rasteriser,
+  // and the port draws no such icon (the page falls back and says so).
+  return Number.isFinite(n) ? n : null;
+}
+
+// plutosvg's parse_length_value: a number and its unit, as px at 96 dpi in
+// single precision. A percentage (resolved against the viewport there) is
+// not ported: 'percent' is returned and the icon is refused.
+const DPI = f(96);
+function parseLength(text) {
+  const s = text.trim();
+  const st = { i: 0 };
+  const v = parseNumber(s, st, true);
+  if (v === null) return null;
+  const unit = s.slice(st.i);
+  const scaled = { '': v, px: v, pc: f(f(v * DPI) / f(6)), pt: f(f(v * DPI) / f(72)), in: f(v * DPI), cm: f(f(v * DPI) / f(2.54)), mm: f(f(v * DPI) / f(25.4)) };
+  if (unit === '%') return 'percent';
+  return Object.hasOwn(scaled, unit) && Number.isFinite(scaled[unit]) ? scaled[unit] : null;
 }
 const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
 function skipWs(s, st) {
@@ -509,6 +527,7 @@ class Border {
     this.movable = false;
   }
   lineTo(to, movable) {
+    spend();
     if (this.movable) this.pts[this.n - 1] = { x: to.x, y: to.y };
     else {
       if (this.n > this.start && isSmall(this.pts[this.n - 1].x - to.x) && isSmall(this.pts[this.n - 1].y - to.y)) return;
@@ -976,6 +995,8 @@ const FT_COORD = (x) => roundf(f(x * 64));
 function toOutline(path, m) {
   const o = { points: [], tags: [], contours: [], open: [] };
   const push = (x, y, tag) => {
+    spend();
+    if (!(Math.abs(x) <= MAX_COORD && Math.abs(y) <= MAX_COORD)) throw new Error('outline out of range');
     o.points.push({ x: FT_COORD(x), y: FT_COORD(y) });
     o.tags.push(tag);
   };
@@ -1037,6 +1058,13 @@ function divMod(a, b) {
 function rasterize(o, w, h, evenOdd) {
   const spans = [];
   if (!o.points.length || !o.contours.length) return spans;
+  // Points are 26.6 fixed (BigInt or number): bounded, so the cell walks
+  // below stay short whatever an icon asks for (a stroke may widen them).
+  const lim = BigInt(MAX_COORD) * 64n;
+  for (const q of o.points) {
+    const x = BigInt(q.x), y = BigInt(q.y);
+    if (x > lim || -x > lim || y > lim || -y > lim) throw new Error('outline out of range');
+  }
   const ras = { cells: new Map() };
   // cbox
   let minx = o.points[0].x, maxx = minx, miny = o.points[0].y, maxy = miny;
@@ -1088,6 +1116,7 @@ function rasterize(o, w, h, evenOdd) {
     }
   };
   const setCell = (ex, ey) => {
+    spend();
     ey -= ras.min_ey;
     if (ex > ras.max_ex) ex = ras.max_ex;
     ex -= ras.min_ex;
@@ -1527,13 +1556,18 @@ function parseTransform(v) {
 
 function shapePath(el) {
   const a = el.attrs;
+  let refused = false;
   const num = (k, d = 0) => {
     if (a[k] === undefined) return d;
-    const st = { i: 0 };
-    const n = parseNumber(a[k].trim(), st, true);
-    return n === null || st.i !== a[k].trim().length ? NaN : n;
+    const n = parseLength(a[k]);
+    if (n === 'percent') refused = true;
+    return typeof n === 'number' ? n : NaN;
   };
-  const p = new Path();
+  const p = shapeBody(el, a, num, new Path());
+  return refused ? null : p;
+}
+
+function shapeBody(el, a, num, p) {
   switch (el.name) {
     case 'path':
       return a.d === undefined ? p : parsePath(a.d);
@@ -1584,13 +1618,44 @@ function shapePath(el) {
 // frontend's decoder hands it to LVGL (common/display/svg.c), or null when
 // the document uses something the port does not draw.
 export function renderSvg(text, w, h) {
+  // Whatever an icon holds, the port either draws it or says no: anything
+  // that throws is a refusal, and the page falls back and says so.
+  budget = WORK;
+  try {
+    return renderSvgOrThrow(text, w, h);
+  } catch {
+    return null;
+  } finally {
+    budget = Infinity;
+  }
+}
+
+// The work one icon may take: rasteriser cells, outline and stroker points.
+// Past it the icon is refused (the page falls back and says so), so no
+// icon can hold the page, whatever it holds. Ordinary icons use a few
+// thousand at the largest size the page draws (140 px).
+const WORK = 100000;
+let budget = Infinity;
+function spend() {
+  if (--budget < 0) throw new Error('icon too costly to draw');
+}
+
+// Outline coordinates past this (in pixels) are refused, well before the
+// FreeType integer arithmetic could overflow.
+const MAX_COORD = 1 << 20;
+// Groups nested deeper than this are refused (plutosvg recurses on the C
+// stack; the page must not run out of its own).
+const MAX_DEPTH = 64;
+
+function renderSvgOrThrow(text, w, h) {
   const svg = parseXml(text);
   if (!svg) return null;
   const lenAttr = (k) => {
     const v = svg.attrs[k];
     if (v === undefined) return null;
-    const m = /^\s*([0-9.eE+-]+)\s*(px)?\s*$/.exec(v);
-    return m ? f(Number(m[1])) : null;
+    const n = parseLength(v);
+    if (n === 'percent' || n === null) throw new Error('length not drawn');
+    return n;
   };
   let vb = null;
   if (svg.attrs.viewBox !== undefined) {
@@ -1612,7 +1677,13 @@ export function renderSvg(text, w, h) {
     m = scale(m, sc, sc);
   }
   let ok = true;
-  const walk = (el, parentAttrs, matrix, opacity) => {
+  const finite = (v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new Error('not a number');
+    return n;
+  };
+  const walk = (el, parentAttrs, matrix, opacity, depth = 0) => {
+    if (depth > MAX_DEPTH) throw new Error('nested too deep');
     // plutosvg skips attributes it does not know (class, data-*, aria-*);
     // the ones it knows but this port does not draw are refused.
     for (const k of Object.keys(el.attrs)) if (UNPORTED.has(k)) ok = false;
@@ -1629,9 +1700,9 @@ export function renderSvg(text, w, h) {
       mx = mul(t, matrix);
     }
     let op = opacity;
-    if (el.attrs.opacity !== undefined) op = f(Math.min(1, Math.max(0, Number(el.attrs.opacity))) * opacity);
+    if (el.attrs.opacity !== undefined) op = f(Math.min(1, Math.max(0, finite(el.attrs.opacity))) * opacity);
     if (el.name === 'svg' || el.name === 'g') {
-      for (const c of el.children) walk(c, attrs, mx, op);
+      for (const c of el.children) walk(c, attrs, mx, op, depth + 1);
       return;
     }
     if (['title', 'desc', 'defs', 'metadata'].includes(el.name)) return;
@@ -1657,19 +1728,18 @@ export function renderSvg(text, w, h) {
       ok = false;
       return;
     }
-    const opa = (k) => (attrs[k] === undefined ? 1 : f(Math.min(1, Math.max(0, Number(attrs[k])))));
+    const opa = (k) => (attrs[k] === undefined ? 1 : f(Math.min(1, Math.max(0, finite(attrs[k])))));
     if (fill !== 'none' && path.cmds.length) {
       const o = toOutline(path, mx);
       blendSpans(px, w, rasterize(o, w, h, attrs['fill-rule'] === 'evenodd'), fill, f(opa('fill-opacity') * op));
     }
     if (stroke !== 'none' && path.cmds.length) {
-      const st = { i: 0 };
-      const sw = attrs['stroke-width'] === undefined ? 1 : parseNumber(attrs['stroke-width'].trim(), st, true);
-      if (sw === null) {
+      const sw = attrs['stroke-width'] === undefined ? 1 : parseLength(attrs['stroke-width']);
+      if (typeof sw !== 'number') {
         ok = false;
         return;
       }
-      const miter = attrs['stroke-miterlimit'] === undefined ? 4 : Number(attrs['stroke-miterlimit']);
+      const miter = attrs['stroke-miterlimit'] === undefined ? 4 : finite(attrs['stroke-miterlimit']);
       const o = strokeOutline(path, mx, { width: sw, cap: attrs['stroke-linecap'] || 'butt', join: attrs['stroke-linejoin'] || 'miter', miter });
       blendSpans(px, w, rasterize(o, w, h, false), stroke, f(opa('stroke-opacity') * op));
     }
@@ -1698,8 +1768,8 @@ export function svgSize(text) {
   const svg = parseXml(text);
   if (!svg) return null;
   const len = (k) => {
-    const m = svg.attrs[k] === undefined ? null : /^\s*([0-9.eE+-]+)\s*(px)?\s*$/.exec(svg.attrs[k]);
-    return m ? Number(m[1]) : null;
+    const n = svg.attrs[k] === undefined ? null : parseLength(svg.attrs[k]);
+    return typeof n === 'number' ? n : null;
   };
   const vb = svg.attrs.viewBox === undefined ? null : svg.attrs.viewBox.trim().split(/[\s,]+/).map(Number);
   const w = len('width') ?? (vb && vb.length === 4 ? vb[2] : null), h = len('height') ?? (vb && vb.length === 4 ? vb[3] : null);

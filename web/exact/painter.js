@@ -145,6 +145,11 @@ export class Painter {
     }
   }
 
+  // Canvas drawing for what is not yet drawn the console's way: fn(ctx)
+  // draws on a clear canvas in screen coordinates inside `box`, and the
+  // result is laid over the frame (plain source-over). With a `key`, what
+  // fn drew is kept and reused for the same key at the same sub-pixel
+  // position (icons and pictures repeat from frame to frame).
   approx(box, fn, key = null) {
     const x1 = Math.floor(box.x), y1 = Math.floor(box.y);
     const w = Math.ceil(box.x + box.w) - x1, h = Math.ceil(box.y + box.h) - y1;

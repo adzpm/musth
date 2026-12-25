@@ -118,4 +118,18 @@ svgs=$(node "$here/icon-svgs.mjs" "$tmp/svg")
   printf '\n  }\n}\n'
 } > "$out/exact-svg.json"
 PLUTOVG_TAG="$PLUTOVG_TAG" PLUTOSVG_TAG="$PLUTOSVG_TAG" node "$here/bootstrap-vectors.mjs" "$bi" "$cache" "$tmp/plutosvg-ref" "$out/exact-svg-bootstrap.json"
-echo "wrote $out/exact-stbtt.json, exact-lvgl.json, exact-svg.json and exact-svg-bootstrap.json"
+mkdir "$tmp/cases"
+csizes=$(node -e "import('$here/svg-cases.mjs').then((m) => console.log(m.SIZES.join(',')))")
+cases=$(node "$here/svg-cases.mjs" "$tmp/cases")
+{
+  printf '{\n  "plutovg": "%s",\n  "plutosvg": "%s",\n  "sizes": "%s",\n  "outputs": {\n' "$PLUTOVG_TAG" "$PLUTOSVG_TAG" "$csizes"
+  first=1
+  for f in $cases; do
+    name=$(basename "$f" .svg)
+    [ $first = 1 ] || printf ',\n'
+    first=0
+    printf '    "%s": "%s"' "$name" "$("$tmp/plutosvg-ref" "$csizes" "$f" | sum)"
+  done
+  printf '\n  }\n}\n'
+} > "$out/exact-svg-cases.json"
+echo "wrote $out/exact-stbtt.json, exact-lvgl.json, exact-svg.json, exact-svg-bootstrap.json and exact-svg-cases.json"

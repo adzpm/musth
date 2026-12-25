@@ -172,7 +172,7 @@ test('the checked-in vectors are what the C references make (skipped without a c
       return;
     }
     assert.equal(r.status, 0, r.stderr);
-    for (const f of ['exact-stbtt.json', 'exact-lvgl.json', 'exact-svg.json', 'exact-svg-bootstrap.json']) {
+    for (const f of ['exact-stbtt.json', 'exact-lvgl.json', 'exact-svg.json', 'exact-svg-bootstrap.json', 'exact-svg-cases.json']) {
       assert.equal(await readFile(join(dir, f), 'utf8'), await readFile(join(root, 'tests', 'vectors', f), 'utf8'), f);
     }
   } finally {
@@ -405,4 +405,39 @@ test('a recoloured picture blends like text: its alpha in the given colour', () 
   p.clear('#000000');
   p.pixels({ w: 2, h: 1, data: new Uint8Array([10, 20, 30, 255, 10, 20, 30, 0]) }, 0, 0, '#ff8000');
   assert.deepEqual([...p.data.slice(0, 8)], [255, 128, 0, 255, 0, 0, 0, 255]);
+});
+
+test('SVG cases beyond the icons (joins, caps, miter limits, Q/T/S, opacity, units, viewBox offsets) render as plutosvg renders them', async () => {
+  const { CASES, SIZES: CS } = await import('../tools/exact/svg-cases.mjs');
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-svg-cases.json'), 'utf8'));
+  assert.equal(vectors.sizes, CS.join(','));
+  assert.deepEqual(CASES.map((c) => c.name).sort(), Object.keys(vectors.outputs).sort());
+  for (const { name, svg } of CASES) {
+    const lines = CS.map((n) => {
+      const r = renderSvg(svg, n, n);
+      return r ? `svg ${n} ${n} ${Buffer.from(r.data).toString('hex')}` : `none ${n}`;
+    });
+    assert.ok(lines.every((l) => l.startsWith('svg')), `${name} is drawn the console's way`);
+    assert.equal(sha(lines.join('\n') + '\n'), vectors.outputs[name], name);
+  }
+});
+
+test('an icon can never hold the page: hostile SVGs are refused, quickly', () => {
+  const wrap = (body, attrs = 'width="24" height="24" viewBox="0 0 24 24"') => `<svg xmlns="http://www.w3.org/2000/svg" ${attrs}>${body}</svg>`;
+  const many = (n, f) => { let s = ''; for (let i = 0; s.length < n; i++) s += f(i); return s; };
+  const cases = [
+    wrap('<path d="M0 0 L0e99999 1e99999 L24 24 Z"/>'),
+    wrap('<path d="L1e99999 0"/>'),
+    wrap('<path d="M-1e30 -1e30 L1e30 -1e30 L1e30 1e30 Z"/>'),
+    wrap('<path fill="none" stroke="#fff" stroke-width="1e9" d="M2 2 L22 2 L2 22"/>'),
+    wrap(`<path fill="none" stroke="#fff" stroke-width="1e6" stroke-linejoin="round" d="M2 2${many(60000, (i) => (i % 2 ? ' L22 3' : ' L3 22'))}"/>`),
+    wrap('<g>'.repeat(5000) + '<rect width="24" height="24"/>' + '</g>'.repeat(5000)),
+    wrap('<rect width="24" height="24" opacity="NaN"/>'),
+    wrap('<rect width="50%" height="24"/>'),
+    wrap('<rect width="24" height="24"/>', 'width="24" height="24" viewBox="0 0 1e-30 1e-30"'),
+    wrap('<path transform="scale(1e30)" d="M0 0 C1 0 1 1 0 1 Z"/>'),
+  ];
+  const t0 = performance.now();
+  for (const c of cases) assert.equal(renderSvg(c, 34, 34), null);
+  assert.ok(performance.now() - t0 < 5000, 'refused within the time limit');
 });
