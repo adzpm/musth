@@ -991,6 +991,8 @@ and plutovg (MIT), whose notice is in `web/exact/LICENSE-plutovg.txt`.
 Portions of this software are copyright © The FreeType Project
 (www.freetype.org). All rights reserved. They are used under the FreeType
 License (`web/exact/FTL.txt`).
+`tests/vectors/exact-svg-bootstrap.json` keeps a few Bootstrap Icons
+(https://github.com/twbs/icons, MIT) as test inputs, with their licence.
 
 ## Tests
 
@@ -1003,9 +1005,11 @@ python3 -m unittest tests.test_server
 `tests/exact.test.mjs` checks the console-exact drawing against reference
 output of the C originals (stb_truetype 1.26, LVGL 8.4, plutosvg 0.0.8 and
 plutovg 1.3.3) kept in
-`tests/vectors/exact-*.json`. `tools/exact/make-vectors.sh` rebuilds them (it
-needs a C compiler and fetches the pinned sources); the test runs it too and
-is skipped where no compiler is available.
+`tests/vectors/exact-*.json`. The SVG vectors cover the built-in icons and
+a few filled Bootstrap Icons (evenodd fills, arcs, several paths, circles).
+`tools/exact/make-vectors.sh` rebuilds them (it needs a C compiler and
+fetches the pinned sources and icons); the test runs it too and is skipped
+where no compiler is available.
 
 The exported pictures must not change: the same test holds `web/compose.js`
 to main's renderer and, in the browser build named in

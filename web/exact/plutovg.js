@@ -9,9 +9,11 @@
 // Supported: <svg> with width, height and viewBox, <g>, <path>, <circle>,
 // <ellipse>, <rect>, <line>, <polyline> and <polygon>; fill, stroke,
 // stroke-width, stroke-linecap, stroke-linejoin, stroke-miterlimit,
-// fill-rule, opacity, fill-opacity, stroke-opacity and transform. Anything
-// else (gradients, use, clipping, dashes, styles, images) returns null, and
-// the caller says the icon is not drawn the console's way.
+// fill-rule, opacity, fill-opacity, stroke-opacity, transform and
+// currentColor. Attributes plutosvg does not know are skipped, as it skips
+// them; anything else it knows (gradients, use, clipping, dashes, styles,
+// images) returns null, and the caller says the icon is not drawn the
+// console's way.
 
 const f = Math.fround;
 
@@ -1491,7 +1493,9 @@ function parseXml(text) {
 }
 
 const PRESENTATION = ['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'fill-rule', 'fill-opacity', 'stroke-opacity', 'color'];
-const OWN = new Set(['d', 'x', 'y', 'width', 'height', 'cx', 'cy', 'r', 'rx', 'ry', 'x1', 'y1', 'x2', 'y2', 'points', 'transform', 'opacity', 'viewBox', 'xmlns', 'version', 'id', 'class', 'preserveAspectRatio', 'xmlns:xlink', 'xml:space', 'data-name', 'overflow', 'enable-background', 'baseProfile']);
+// Attributes in plutosvg 0.0.8's table that this port does not draw.
+const UNPORTED = new Set(['clip-path', 'clip-rule', 'clipPathUnits', 'fx', 'fy', 'gradientTransform', 'gradientUnits', 'href', 'xlink:href', 'offset', 'spreadMethod', 'stop-color', 'stop-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'style', 'visibility']);
+const BLACK = [0, 0, 0, 1];
 const SHAPES = new Set(['path', 'circle', 'ellipse', 'rect', 'line', 'polyline', 'polygon']);
 
 function parseTransform(v) {
@@ -1609,7 +1613,9 @@ export function renderSvg(text, w, h) {
   }
   let ok = true;
   const walk = (el, parentAttrs, matrix, opacity) => {
-    for (const k of Object.keys(el.attrs)) if (!PRESENTATION.includes(k) && !OWN.has(k) && !k.startsWith('xmlns')) ok = false;
+    // plutosvg skips attributes it does not know (class, data-*, aria-*);
+    // the ones it knows but this port does not draw are refused.
+    for (const k of Object.keys(el.attrs)) if (UNPORTED.has(k)) ok = false;
     if (el.attrs.style !== undefined || el.attrs.display === 'none') ok = false;
     const attrs = { ...parentAttrs };
     for (const k of PRESENTATION) if (el.attrs[k] !== undefined) attrs[k] = el.attrs[k];
@@ -1638,8 +1644,15 @@ export function renderSvg(text, w, h) {
       ok = false;
       return;
     }
-    const fill = parseColour(attrs.fill ?? '#000000');
-    const stroke = parseColour(attrs.stroke ?? 'none');
+    // currentColor: the inherited color attribute, else the colour the
+    // decoder passes, which in the frontend is none (svg.c), so black.
+    const current = () => {
+      const c = attrs.color === undefined ? null : parseColour(attrs.color);
+      return Array.isArray(c) ? c : BLACK;
+    };
+    const paint = (v) => (v.trim() === 'currentColor' ? current() : parseColour(v));
+    const fill = paint(attrs.fill ?? '#000000');
+    const stroke = paint(attrs.stroke ?? 'none');
     if (fill === null || stroke === null) {
       ok = false;
       return;

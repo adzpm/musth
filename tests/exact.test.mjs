@@ -172,7 +172,7 @@ test('the checked-in vectors are what the C references make (skipped without a c
       return;
     }
     assert.equal(r.status, 0, r.stderr);
-    for (const f of ['exact-stbtt.json', 'exact-lvgl.json', 'exact-svg.json']) {
+    for (const f of ['exact-stbtt.json', 'exact-lvgl.json', 'exact-svg.json', 'exact-svg-bootstrap.json']) {
       assert.equal(await readFile(join(dir, f), 'utf8'), await readFile(join(root, 'tests', 'vectors', f), 'utf8'), f);
     }
   } finally {
@@ -361,6 +361,26 @@ test('icons: every built-in icon renders as plutosvg renders it, at every listed
       const r = renderSvg(svg, n, n);
       return r ? `svg ${n} ${n} ${Buffer.from(r.data).toString('hex')}` : `none ${n}`;
     });
+    assert.equal(sha(lines.join('\n') + '\n'), vectors.outputs[name], name);
+  }
+});
+
+test('icons: filled Bootstrap Icons (evenodd, arcs, several paths, circles, currentColor) render as plutosvg renders them', async () => {
+  const { readList } = await import('../tools/exact/bootstrap-vectors.mjs');
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-svg-bootstrap.json'), 'utf8'));
+  const list = readList(await readFile(join(root, 'tools', 'exact', 'bootstrap-icons.txt'), 'utf8'));
+  assert.ok(vectors.license.includes('MIT License') && vectors.source.includes(list.tag));
+  assert.deepEqual(Object.keys(vectors.inputs), list.icons.map((i) => i.name));
+  const sizes = vectors.sizes.split(',').map(Number);
+  for (const { name, sha256 } of list.icons) {
+    const svg = vectors.inputs[name];
+    // The checked-in text is the official file the generator fetched.
+    assert.equal(sha(svg), sha256, `${name} is the pinned file`);
+    const lines = sizes.map((n) => {
+      const r = renderSvg(svg, n, n);
+      return r ? `svg ${n} ${n} ${Buffer.from(r.data).toString('hex')}` : `none ${n}`;
+    });
+    assert.ok(lines.every((l) => l.startsWith('svg')), `${name} is drawn the console's way`);
     assert.equal(sha(lines.join('\n') + '\n'), vectors.outputs[name], name);
   }
 });

@@ -44,6 +44,15 @@ fetch "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_truetype.h
 fetch "https://github.com/lvgl/lvgl/archive/refs/tags/$LVGL_TAG.tar.gz" "lvgl-$LVGL_TAG.tar.gz" "$LVGL_SHA256"
 fetch "https://github.com/sammycage/plutovg/archive/refs/tags/$PLUTOVG_TAG.tar.gz" "plutovg-$PLUTOVG_TAG.tar.gz" "$PLUTOVG_SHA256"
 fetch "https://github.com/sammycage/plutosvg/archive/refs/tags/$PLUTOSVG_TAG.tar.gz" "plutosvg-$PLUTOSVG_TAG.tar.gz" "$PLUTOSVG_SHA256"
+# A few Bootstrap Icons (MIT) as SVG inputs, each checked against its hash.
+bi="$here/bootstrap-icons.txt"
+bi_tag=$(awk '$1 == "tag" { print $2 }' "$bi")
+set -- $(awk '!/^#/ && NF == 2 && $1 != "tag" { print $1, $2 }' "$bi")
+while [ $# -ge 2 ]; do
+  if [ "$1" = LICENSE ]; then path=LICENSE; else path="icons/$1.svg"; fi
+  fetch "https://raw.githubusercontent.com/twbs/icons/$bi_tag/$path" "bootstrap-icons-$bi_tag-${path##*/}" "$2"
+  shift 2
+done
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -108,4 +117,5 @@ svgs=$(node "$here/icon-svgs.mjs" "$tmp/svg")
   done
   printf '\n  }\n}\n'
 } > "$out/exact-svg.json"
-echo "wrote $out/exact-stbtt.json, exact-lvgl.json and exact-svg.json"
+PLUTOVG_TAG="$PLUTOVG_TAG" PLUTOSVG_TAG="$PLUTOSVG_TAG" node "$here/bootstrap-vectors.mjs" "$bi" "$cache" "$tmp/plutosvg-ref" "$out/exact-svg-bootstrap.json"
+echo "wrote $out/exact-stbtt.json, exact-lvgl.json, exact-svg.json and exact-svg-bootstrap.json"
