@@ -261,6 +261,22 @@ test('a stall times out at its limit, closes the device and leaves nothing pendi
   }
 });
 
+test('a command past its own time limit is stopped on the console (CLSE) and the connection stays', async () => {
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => (cmd === 'hang' ? new Promise(() => {}) : { out: 'ok\n', code: 0 }),
+    });
+    const c = await client(fake);
+    await assert.rejects(c.exec('hang', { timeout: 50 }), (e) => e.kind === 'timeout' && /so it was stopped/.test(e.message));
+    await waitFor(() => fake.streams.size === 0, 'the console closing the stream');
+    assert.equal(c.error, null, 'the connection is kept');
+    assert.equal((await c.shell('echo')).replace(/\r/g, ''), 'ok\n');
+    assert.deepEqual(fake.violations, []);
+    c.close();
+  }
+});
+
 test('unplugging mid-transfer fails the transfer and the connection, not the page', async () => {
   const fake = new FakeAdbd({ unplugAfterBytes: 100000 });
   const c = await client(fake);

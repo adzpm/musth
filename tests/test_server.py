@@ -684,10 +684,94 @@ class ConsoleScriptsInShell(unittest.TestCase):
         os.remove(path)
         os.symlink("/dev/zero", path)
         self.assertEqual(subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=10).returncode, 13)
+        # A file swapped after the size check (here by a wc that swaps it as
+        # soon as it has counted) is still read no further than the limit:
+        # a link to an endless device, or a far larger file.
+        real_wc = shutil.which("wc")
+        shim = os.path.join(self.tmp, "bin")
+        os.makedirs(shim)
+        big = os.path.join(self.tmp, "big.bin")
+        self.write(big, b"\1" * (4 * limit))
+        for target in ("/dev/zero", big):
+            if os.path.lexists(path):
+                os.remove(path)
+            self.write(path, b"\2" * 1000)
+            with open(os.path.join(shim, "wc"), "w") as f:
+                f.write(f"#!/bin/sh\n{real_wc} \"$@\"\nrm -f '{path}'; ln -s '{target}' '{path}'\n")
+            os.chmod(os.path.join(shim, "wc"), 0o755)
+            env = {**os.environ, "PATH": shim + os.pathsep + os.environ["PATH"]}
+            r = subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=30, env=env)
+            lines = r.stdout.split(b"\n")
+            self.assertEqual(lines[0].strip(), b"1000", target)
+            self.assertEqual(len(b" ".join(lines[1:]).split()), limit, f"{target}: od stopped at the limit")
+        os.remove(path)
+        os.remove(os.path.join(shim, "wc"))
         # The limit is a value like any other: digits only.
         for bad in ("", "1e9", "1; reboot", "-1", "1234567890"):
             with self.assertRaises(ConsoleError, msg=bad):
                 self.cmod.script("readTmp", path="/tmp/musth-shot.png", limit=bad)
+
+    def test_every_shell_command_is_read_with_a_cap(self):
+        """status and the other short scripts are read as a stream with a
+        small cap, as WebUSB reads them: a console that prints without end is
+        cut off, and one that never finishes is reported as slow."""
+        read = []
+
+        class Endless:
+            def __init__(self, cmd, **kw):
+                outer = self
+                self.killed = False
+
+                class Out:
+                    def read(self, n):
+                        if outer.killed:
+                            return b""
+                        read.append(n)
+                        return b"x" * n
+
+                    def close(self):
+                        pass
+                self.stdout = Out()
+                self.stderr = None
+
+            def poll(self):
+                return -9 if self.killed else None
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self):
+                return -9
+
+        def devices(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+        c = self.cmod.Console(adb="/bin/true", runner=devices, popen=Endless)
+        s = c.status()
+        self.assertEqual((s["state"], s["message"]), ("error", self.cmod.RULES["exitCodes"]["14"]))
+        self.assertLessEqual(sum(read), self.cmod.SHELL_CAP + 2 * 65536, "cut off within a read of the cap")
+
+        class Silent(Endless):
+            def __init__(self, cmd, **kw):
+                outer = self
+                self.killed = False
+                self.gone = threading.Event()
+
+                class Out:
+                    def read(self, n):
+                        outer.gone.wait(10)
+                        return b""
+
+                    def close(self):
+                        pass
+                self.stdout = Out()
+                self.stderr = None
+
+            def kill(self):
+                self.killed = True
+                self.gone.set()
+        c.popen = Silent
+        with self.assertRaises(self.cmod.ConsoleTimeout):
+            c.shell("true", timeout=0.2)
 
     def test_old_uploads_are_cleared_with_a_fixed_glob(self):
         tmp = tempfile.mkdtemp()
