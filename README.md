@@ -292,7 +292,8 @@ font/panel/grid/default.ttf  the original again, for the main menu grid labels
 640x480/scheme/muxlaunch.ini main menu grid or row
 640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art
 640x480/preview.png          Theme Picker preview
-640x480/image/wall/default.png       only with an image wallpaper
+640x480/image/wall/default.png       with an image wallpaper or a decoration on every screen
+640x480/image/wall/<module>.png      one per module of each screen with its own wallpaper (see Wallpapers)
 640x480/image/grid/muxlaunch/*.svg   only with a grid or row main menu
 glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons (.png for your own PNGs)
 640x480/image/wall/muxlaunch.mp4, .png   moving background on the main menu, and its first frame
@@ -317,8 +318,7 @@ to its internal icon set) with the theme's colours.
   mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
   works around it with a copy of the font whose em square is scaled so that
   20 px renders at the chosen list size.
-- No sounds, boot logo, charging or shutdown images, alternates, or per-screen
-  wallpapers.
+- No sounds, boot logo, shutdown images or alternates.
 - Moving backgrounds play only when the console's Customisation has Video
   Wallpaper on; otherwise the first frame shows.
 
@@ -455,10 +455,18 @@ glyph, background, indicator and shadow alpha 0, grid counts 0).
   a part: click it in the preview, or pick it under "Parts on this screen",
   to set its colours and shape. Icons are the theme's own; fonts are the
   theme's font.
-- **Templates.** "Title and icon strip" (the focused item's name large with
-  a line of description over a strip of the eight icons) and "4×2 with
-  description" (a panel with a 4×2 grid of labelled tiles and a description
-  line). Choosing one also picks the D-pad pattern that fits it.
+- **Templates.** Choosing one also picks the D-pad pattern that fits it.
+  - "Title and icon strip": the focused item's name large, with a line of
+    description, over a strip of the eight icons (left and right).
+  - "4×2 with description": a panel with a 4×2 grid of labelled tiles and a
+    description line.
+  - "Carousel": cards in a row, the focused one larger and centred, its
+    neighbours cut by the screen edge (left and right).
+  - "3 + 5": three large cards above five small buttons, the focused one
+    marked, with a caption line (3 on top, 5 below).
+  - "Prompt list": a heading line and the eight names one under another,
+    the focused one marked with `> `; with a monospace theme font it reads
+    like a terminal (up and down).
 - **D-pad.** The five patterns the 2606.0 frontend has without a grid
   (`[misc] NAVIGATION_TYPE`): up and down one by one (0), left and right one
   by one (1), 4×2 with up and down jumping a row (2), 4×2 wrapping inside
@@ -479,6 +487,53 @@ glyph, background, indicator and shadow alpha 0, grid counts 0).
 - The menu pictures, drawn or your own, are made by the page (it draws the
   scenes and re-encodes your own), so `tools/export.mjs` refuses a Pictures
   theme instead of passing stored bytes on.
+
+## Wallpapers
+
+The Wallpaper group sets the wallpaper of every screen. Any of these screens
+can have its own instead:
+
+| Slot | Writes | Preview screen |
+| --- | --- | --- |
+| Every screen | `image/wall/default.png` (only for a picture or a decoration) | all of them |
+| Main menu | `image/wall/muxlaunch.png` | Main menu |
+| Content lists | `image/wall/muxplore.png`, `muxcollect.png`, `muxhistory.png` (the same picture) | Content list |
+| Applications | `image/wall/muxapp.png` | Applications |
+| Settings | `image/wall/muxconfig.png` | Settings |
+| Information | `image/wall/muxinfo.png` | Information |
+| Charging | `image/wall/muxcharge.png` | Charging (over the screen) |
+
+- **Kinds.** A slot is "same as every screen" (the default, nothing written),
+  a flat fill, a gradient, or your own picture (other sizes are scaled and
+  cropped to 640×480; it is stored once in the theme and shared by undo).
+  Fill and gradient colours are named-colour slots like every other colour.
+  A slot is set from the screen's Background part ("This screen: same as
+  every screen / own") or, for Charging, from its overlay; the Wallpaper
+  group lists which screens have their own.
+- **Decoration.** A wallpaper can carry a decoration drawn into it: lines
+  under the header and above the footer, a pill or bar inside the footer
+  under the live button hints, a corner text, a frame, and a panel behind
+  the list. Each is a part ("Parts on this screen", or click it in the
+  preview) with its own named-colour slots. Decorations and fills are drawn
+  by the page at export and never stored as pictures; changing a named
+  colour redraws them. Your own picture is drawn again by the page at export
+  too, so `tools/export.mjs` refuses any screen with a wallpaper of its own
+  (fill, gradient, picture or decoration) rather than pass stored bytes on.
+- **Lookup.** muOS 2606.0 (`get_wallpaper_path` in `common/ui/image.c`)
+  takes `image/wall/<module>.png` first and falls back to
+  `image/wall/default.png`, then to the theme's background colour. On
+  Applications a content catalogue wallpaper for the focused application
+  wins over both.
+- **Charging.** muxcharge draws the screen background, then a panel in the
+  charger background colour at its opacity with the wallpaper in it, then
+  the text band. The wallpaper is tinted with the list's picture recolour
+  when its opacity is above 0. The preview draws the same order.
+- **Moving background.** With Video Wallpaper on and a theme video, the
+  console looks for the video before any picture: `image/wall/muxlaunch.mp4`
+  hides the main menu's own wallpaper, and `image/background.mp4` (moving
+  background on every screen) hides every own wallpaper, Charging included.
+  The preview shows the video there and the inspector says which own
+  wallpaper would be hidden. With Video Wallpaper off the pictures show.
 
 ## Passcode screen
 
@@ -504,6 +559,7 @@ that are:
 | Main menu (list, grid, row, rail) | Main menu screen |
 | Content explorer, collections, history | Content list screen (same keys, counter and box art) |
 | Settings and every other list, including option lists with values on the right | Settings screen: values use the list text colours and the text padding right and top |
+| Applications, Information | Applications and Information screens (list parts as on Settings; the names are examples, the console's own icons are not drawn) |
 | Passcode | Passcode screen |
 | Messages, help, confirm, volume and brightness, progress, keyboard, loading, charging | Over the screen |
 | Terminal, video player and games' corner labels | Over the screen |

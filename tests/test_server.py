@@ -352,7 +352,8 @@ class ArchiveCrossCheck(unittest.TestCase):
         vdir = os.path.join(ROOT, "web", "variants")
         for name in sorted(n for n in os.listdir(vdir) if n != "index.json"):
             with open(os.path.join(vdir, name)) as f:
-                pictures = json.load(f).get("launcher", {}).get("layout") == "pictures"
+                v = json.load(f)
+                pictures = v.get("launcher", {}).get("layout") == "pictures" or bool(v.get("wallpaper", {}).get("decor"))
             if pictures:
                 # Drawn menu pictures need the page: the command line says so,
                 # and the scheme files still parse.

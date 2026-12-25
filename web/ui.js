@@ -4,16 +4,16 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture } from './render.js';
-import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning } from './scene.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings } from './scheme.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper } from './render.js';
+import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR } from './scene.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { ICONS } from './icons.js';
 import { GLYPHS } from './glyphs.js';
-import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens } from './defs.js';
+import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath } from './defs.js';
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
@@ -29,7 +29,8 @@ export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, ST
 export const transport = pickTransport();
 const VIA = transport.kind === 'usb' ? 'USB' : 'the local server';
 
-export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
+// [id, name, key]: keys 1-4 as before; Applications and Information have none.
+export const SCREENS = [['main', 'Main menu', '1'], ['content', 'Content list', '2'], ['apps', 'Applications', ''], ['settings', 'Settings', '3'], ['info', 'Information', ''], ['passcode', 'Passcode', '4']];
 export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
 
 
@@ -62,7 +63,7 @@ export const state = {
   },
   screen: 'main',
   overlay: 'none',
-  focus: { main: 0, content: 1, settings: 0, passcode: 0 },
+  focus: { main: 0, content: 1, apps: 0, settings: 0, info: 0, passcode: 0 },
   part: null, // { id, name?, group? }
   preview: { showTitle: false, playMotion: true },
   variants: [],
@@ -109,7 +110,7 @@ export function loadTheme(obj, name) {
   hist.markClean();
   emit('theme');
   state.part = null;
-  state.focus = { main: 0, content: 1, settings: 0, passcode: 0 };
+  state.focus = { main: 0, content: 1, apps: 0, settings: 0, info: 0, passcode: 0 };
   emit('select');
 }
 
@@ -332,6 +333,17 @@ async function wallpaperCanvas(t) {
   return c;
 }
 
+// Own wallpaper pictures per screen, decoded for drawing.
+async function wallImageMap(t) {
+  const out = {};
+  for (const [k, sl] of Object.entries(t.wallpaper.screens)) {
+    if (sl.kind !== 'image' || !sl.image) continue;
+    const img = await safeImage(sl.image);
+    if (img) out[k] = img;
+  }
+  return out;
+}
+
 // The user's video, kept playing (muted, looped) for the preview.
 let motionVideoEl = null;
 let motionVideoSrc = '';
@@ -368,7 +380,7 @@ function motionPhase(t) {
 // the main preview shows: the moving background, scrolling names and the
 // counter hiding.
 export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
-  const [font, customIcons, wallpaper, menuImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t), menuImageMap(t)]);
+  const [font, customIcons, wallpaper, menuImages, wallImages] = await Promise.all([loadFont(t.font.id), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t)]);
   const w = Math.round(SCREEN.w * scale);
   const h = Math.round(SCREEN.h * scale);
   if (canvas.width !== w) canvas.width = w;
@@ -381,6 +393,7 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     regions,
     customIcons,
     menuImages,
+    wallImages,
     family: font.family,
     metrics: font.metrics,
     wallpaper,
@@ -587,6 +600,13 @@ export function specRow(spec) {
   const [path, kind, text, opts, when, note] = spec;
   if (kind === 'slot') return slotRow(path, text, when);
   if (kind === 'palette') return paletteEditor();
+  if (kind === 'wallSlots') {
+    const wrap = el('div', 'ctl-block');
+    const lab = el('div', 'ctl-sub', text);
+    if (note) lab.append(noteMark(note));
+    wrap.append(lab, wallSlotsList());
+    return wrap;
+  }
   const row = el('div', 'ctl');
   const id = nextId('c');
   const lab = el(kind === 'seg' ? 'span' : 'label', 'ctl-label', text);
@@ -922,11 +942,33 @@ export function partSections(part) {
   const def = EDITORS[part.id];
   if (!def) return null;
   const [title, paths, note, extra] = def;
-  const ids = extra && extra.length ? extra : Object.keys(SLOTS).filter((sid) => SLOTS[sid].part === part.id && (!SLOTS[sid].button || SLOTS[sid].button === part.name));
-  const colour = ids.map((sid) => slotRow(sid));
+  const screenSlot = state.overlay === 'charging' ? 'charge' : slotOfScreen(state.screen);
+  let ids = extra && extra.length ? extra : Object.keys(SLOTS).filter((sid) => SLOTS[sid].part === part.id && (!SLOTS[sid].button || SLOTS[sid].button === part.name));
+  // The Background part: this screen's own colours when it has its own
+  // fill or gradient; every screen's otherwise.
+  if (part.id === 'background') {
+    ids = ids.filter((sid) => !SLOTS[sid].wall || SLOTS[sid].wall === screenSlot);
+  }
+  const colour = ids.map((sid) => slotRow(sid, undefined, SLOTS[sid].wall ? (t) => {
+    const k = t.wallpaper.screens[SLOTS[sid].wall].kind;
+    return sid.endsWith('.gradient') ? k === 'gradient' : k === 'flat' || k === 'gradient';
+  } : undefined));
   const shape = [];
   const text = [];
   for (const p of paths) for (const spec of specsFor(p)) (p.startsWith('font.') || spec[6] === 'text' ? text : shape).push(specRow(spec));
+  if (part.id === 'background' && screenSlot) {
+    shape.unshift(wallSlotRow(screenSlot));
+    shape.push(...decorRows(screenSlot));
+  } else if (part.id === 'background') shape.push(...decorRows(null));
+  if (part.id === 'ovCharging') shape.unshift(wallSlotRow('charge'), ...decorRows('charge'));
+  if (DECOR_PART_IDS.has(part.id)) {
+    // A decoration layer: the values of the wallpaper this screen uses.
+    const slot = decorSlot(screenSlot);
+    const role = DECOR.find((l) => l.part === part.id).role;
+    for (const prop of Object.keys(DECOR.find((l) => l.part === part.id).props)) {
+      for (const spec of specsFor(decorPath(slot, role, prop))) (spec[6] === 'text' ? text : shape).push(specRow(spec));
+    }
+  }
   if (part.id === 'menuPictures') {
     shape.splice(3, 0, navWarningRow());
     shape.push(menuThumbs());
@@ -941,6 +983,140 @@ export function partSections(part) {
     for (const spec of specsFor('icons.tint')) shape.push(specRow(spec));
   }
   return { title, note, colour, shape, text, textNote: part.id === 'menuPictures' ? 'Text drawn into the pictures does not follow the console\'s language or font setting.' : tnote };
+}
+
+// ---------------------------------------------------------------- wallpapers per screen
+
+const DECOR_PART_IDS = new Set(DECOR.map((l) => l.part));
+
+// The wallpaper whose decoration a screen shows: its own (when it has one),
+// else every screen's ('all').
+function decorSlot(slot) {
+  return slot && state.theme.wallpaper.screens[slot].kind !== 'same' ? slot : 'all';
+}
+
+const WALL_KIND_NAMES = [['same', 'Same as every screen'], ['flat', 'Own fill'], ['gradient', 'Own gradient'], ['image', 'Own picture']];
+
+// One screen's wallpaper: same as every screen, or its own fill, gradient
+// or picture, with or without decoration; the modules it is written for,
+// and a line when the console would not show it.
+function wallSlotRow(slot) {
+  const sl = WALL_SLOTS[slot];
+  const row = el('div', 'wall-slot');
+  const head = el('div', 'ctl');
+  const lab = el('label', 'ctl-label', sl.label);
+  lab.title = `Written as ${sl.modules.map((m) => `image/wall/${m}.png`).join(', ')}`;
+  const box = el('div', 'ctl-input');
+  const kind = el('select');
+  kind.setAttribute('aria-label', `${sl.label} wallpaper`);
+  for (const [v, n] of WALL_KIND_NAMES) kind.append(new Option(n, v));
+  kind.addEventListener('change', async () => {
+    const v = kind.value;
+    if (v === 'image' && !state.theme.wallpaper.screens[slot].image) {
+      if (!(await chooseWallPicture(slot))) kind.value = state.theme.wallpaper.screens[slot].kind;
+      return;
+    }
+    write(`wallpaper.screens.${slot}.kind`, v);
+  });
+  box.append(kind);
+  head.append(lab, box);
+  const extra = el('div', 'ctl');
+  extra.append(el('span', 'ctl-label', ''));
+  const ebox = el('div', 'ctl-input');
+  const pick = el('button', 'mini', 'Choose picture…');
+  pick.type = 'button';
+  pick.addEventListener('click', () => chooseWallPicture(slot));
+  const dir = el('select');
+  dir.setAttribute('aria-label', `${sl.label} gradient direction`);
+  dir.append(new Option('Down', 'vertical'), new Option('Across', 'horizontal'));
+  dir.addEventListener('change', () => write(`wallpaper.screens.${slot}.direction`, dir.value));
+  const decoLab = el('label', 'inline-check');
+  const deco = el('input');
+  deco.type = 'checkbox';
+  deco.addEventListener('change', () => write(`wallpaper.screens.${slot}.decor`, deco.checked));
+  decoLab.append(deco, document.createTextNode(' Decoration'));
+  ebox.append(pick, dir, decoLab);
+  extra.append(ebox);
+  const warn = el('div', 'ctl-warn');
+  row.append(head, extra, warn);
+  return track(row, () => {
+    const own = state.theme.wallpaper.screens[slot];
+    kind.value = own.kind;
+    extra.hidden = own.kind === 'same';
+    pick.hidden = own.kind !== 'image';
+    dir.hidden = own.kind !== 'gradient';
+    dir.value = own.direction;
+    deco.checked = own.decor;
+    const w = wallWarnings(state.theme)[slot];
+    warn.textContent = w ? `⚠ ${w}` : '';
+    warn.hidden = !w;
+    row.classList.toggle('changed', own.kind !== 'same');
+  });
+}
+
+async function chooseWallPicture(slot) {
+  const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+  if (!file) return false;
+  try {
+    const { url, note } = await screenPicture(file);
+    const next = copy(state.theme);
+    next.wallpaper.screens[slot].image = url;
+    next.wallpaper.screens[slot].kind = 'image';
+    commit(next);
+    toast(`${WALL_SLOTS[slot].label} wallpaper set${note}.`);
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+// The decoration switch and its layers for the wallpaper a screen uses.
+function decorRows(slot) {
+  const rows = [];
+  const target = () => decorSlot(slot);
+  const head = el('div', 'ctl-sub', 'Decoration');
+  rows.push(head);
+  const onRow = el('div', 'ctl');
+  const lab = el('label', 'ctl-label', 'Drawn into the wallpaper');
+  const box = el('div', 'ctl-input');
+  const c = el('input');
+  c.type = 'checkbox';
+  c.addEventListener('change', () => {
+    const tgt = target();
+    write(tgt === 'all' ? 'wallpaper.decor' : `wallpaper.screens.${tgt}.decor`, c.checked);
+  });
+  box.append(c);
+  onRow.append(lab, box);
+  rows.push(track(onRow, () => {
+    const tgt = target();
+    c.checked = tgt === 'all' ? state.theme.wallpaper.decor : state.theme.wallpaper.screens[tgt].decor;
+    lab.textContent = tgt === 'all' ? 'On every screen' : `On this screen's own wallpaper`;
+  }));
+  for (const l of DECOR) {
+    const r = el('div', 'ctl');
+    const ll = el('label', 'ctl-label', EDITORS[l.part][0]);
+    const b = el('div', 'ctl-input');
+    const x = el('input');
+    x.type = 'checkbox';
+    x.addEventListener('change', () => write(decorPath(target(), l.role, 'on'), x.checked));
+    b.append(x);
+    r.append(ll, b);
+    rows.push(track(r, () => {
+      const tgt = target();
+      x.checked = Boolean(getPath(state.theme, decorPath(tgt, l.role, 'on')));
+      const on = tgt === 'all' ? state.theme.wallpaper.decor : state.theme.wallpaper.screens[tgt].decor;
+      x.disabled = !on;
+    }));
+  }
+  return rows;
+}
+
+// The Wallpaper group's list of screens and which have their own.
+function wallSlotsList() {
+  const wrap = el('div', 'wall-slots');
+  for (const slot of Object.keys(WALL_SLOTS)) wrap.append(wallSlotRow(slot));
+  return wrap;
 }
 
 // ---------------------------------------------------------------- picture menu
@@ -1400,9 +1576,33 @@ export async function buildArchive() {
       menuPictures[item] = await canvasPng(pc);
     }
   }
+  // Wallpapers drawn into pictures: every screen's with its decoration, and
+  // each screen's own (scheme.js WALL_SLOTS).
+  const motion = await motionAssets(t);
+  const walls = {};
+  if (t.wallpaper.decor || ownSlots(t).length) {
+    const wc = document.createElement('canvas');
+    wc.width = SCREEN.w;
+    wc.height = SCREEN.h;
+    const wctx = wc.getContext('2d');
+    const env = { family: font.family, metrics: font.metrics, wallpaper: wp, wallImages: await wallImageMap(t) };
+    // With an every-screen video, image/wall/default.png is its first frame.
+    if (motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster) env.poster = await createImageBitmap(new Blob([motion.motionPoster], { type: 'image/png' }));
+    if (t.wallpaper.decor) {
+      drawWallpaper(wctx, t, env, null);
+      walls.all = await canvasPng(wc);
+    }
+    delete env.poster;
+    for (const slot of ownSlots(t)) {
+      wctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
+      drawWallpaper(wctx, t, env, slot);
+      walls[slot] = await canvasPng(wc);
+    }
+  }
   const entries = themeEntries(t, {
     menuPictures,
-    ...(await motionAssets(t)),
+    walls,
+    ...motion,
     font: font.bytes,
     fontLicense: font.license,
     preview: await canvasPng(shot),
@@ -1980,7 +2180,8 @@ export function wireKeys({ onEscape, onIcons, onArrows }) {
       return;
     }
     if (typing || mod || e.altKey) return;
-    if (['1', '2', '3', '4'].includes(e.key)) setScreen(SCREENS[Number(e.key) - 1][0]);
+    const byKey = SCREENS.find(([, , k]) => k && k === e.key);
+    if (byKey) setScreen(byKey[0]);
     else if (e.key === '5') onIcons();
     else if (e.key === 'Escape') {
       closePop();

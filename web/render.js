@@ -3,11 +3,11 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { ICONS } from './icons.js';
-import { layout, SCREEN, motionOn, col } from './scheme.js';
+import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen } from './scheme.js';
 import { paintMotion } from './motion.js';
-import { sceneOps, templateLayers, MENU_ITEMS } from './scene.js';
+import { sceneOps, templateLayers, MENU_ITEMS, decorOps } from './scene.js';
 
-export const SCREENS = ['main', 'content', 'settings'];
+export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 
 // Clickable areas of the last drawn screen, for the quick editor. Each entry
 // is { id, x, y, w, h, ...details }; later entries sit on top.
@@ -38,6 +38,27 @@ const SETTINGS_ITEMS = [
   ['backup', 'Backup'],
 ];
 
+// Applications and Information, as lists; the console draws its own icons
+// for these, so the preview leaves them out.
+const APPS_ITEMS = [
+  ['app', 'Archive Tool'],
+  ['app', 'Clock'],
+  ['app', 'File Browser'],
+  ['app', 'Media Player'],
+  ['app', 'Notes'],
+  ['app', 'Retro Shell'],
+  ['app', 'Task Runner'],
+];
+const INFO_ITEMS = [
+  ['info', 'Activity'],
+  ['info', 'Input Tester'],
+  ['info', 'Network Details'],
+  ['info', 'Screenshots'],
+  ['info', 'Storage Space'],
+  ['info', 'System Details'],
+  ['info', 'Credits'],
+];
+
 // Invented titles; no real games.
 const CONTENT_ITEMS = [
   ['rom', 'Aster Field'],
@@ -65,14 +86,16 @@ const HINTS = {
   main: [['a', 'Select']],
   content: [['a', 'Open'], ['b', 'Back'], ['x', 'Options'], ['y', 'Collect'], ['menu', 'More']],
   settings: [['a', 'Select'], ['b', 'Back'], ['x', 'Advanced']],
+  apps: [['a', 'Launch'], ['b', 'Back']],
+  info: [['a', 'Select'], ['b', 'Back']],
   passcode: [['a', 'Check'], ['b', 'Back']],
 };
 
-const TITLES = { main: 'Main Menu', content: 'Explore Content', settings: 'Configuration', passcode: 'Passcode' };
+const TITLES = { main: 'Main Menu', content: 'Explore Content', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
 
 export function itemCount(screen) {
   if (screen === 'passcode') return 6;
-  return screen === 'main' ? MAIN_ITEMS.length : screen === 'settings' ? SETTINGS_ITEMS.length : CONTENT_ITEMS.length;
+  return { main: MAIN_ITEMS, settings: SETTINGS_ITEMS, apps: APPS_ITEMS, info: INFO_ITEMS }[screen]?.length ?? CONTENT_ITEMS.length;
 }
 
 // Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
@@ -186,7 +209,7 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
-    drawIcon(ctx, ICONS[group][name], x, y, slot, tint ? colour : plain, t.icons.stroke);
+    drawIcon(ctx, ICONS[group] && ICONS[group][name], x, y, slot, tint ? colour : plain, t.icons.stroke);
     return;
   }
   const size = user.kind === 'png' ? pngSlot : slot;
@@ -291,31 +314,87 @@ function textWidth(ctx, env, text, size) {
   return w;
 }
 
-function drawBackground(ctx, t, env, screen) {
+// Whether the theme's moving background plays on this screen (with the
+// console's Video Wallpaper on, the video wins over any wallpaper there:
+// image/wall/<module>.mp4 for the main menu, image/background.mp4 for all).
+function motionHere(t, env, screen) {
+  const m = t.wallpaper.motion;
+  return motionOn(t) && (m.scope === 'all' || screen === 'main') && !env.stillBackground;
+}
+
+function paintMotionBackground(ctx, t, env) {
   const { w: W, h: H } = SCREEN;
-  const wp = t.wallpaper;
-  const m = wp.motion;
-  if (motionOn(t) && (m.scope === 'all' || screen === 'main') && !env.stillBackground) {
-    if (m.kind === 'video') {
-      ctx.fillStyle = col(t, 'screen.background');
-      ctx.fillRect(0, 0, W, H);
-      if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
-    } else {
-      paintMotion(ctx, t, m.kind, env.motionPhase || 0, W, H);
-    }
-    return;
+  const m = t.wallpaper.motion;
+  if (m.kind === 'video') {
+    ctx.fillStyle = col(t, 'screen.background');
+    ctx.fillRect(0, 0, W, H);
+    if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
+  } else {
+    paintMotion(ctx, t, m.kind, env.motionPhase || 0, W, H);
   }
-  ctx.fillStyle = col(t, 'screen.background');
+}
+
+// A wallpaper: its fill, gradient or picture, then its decoration. `slot`
+// is a WALL_SLOTS id or null for every screen's; `hits` records the
+// decoration layers as parts. env.wallImages holds the decoded pictures
+// ({ all: canvas, <slot>: image }); env.poster stands in for every
+// screen's picture when a moving background is exported (its first frame).
+export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
+  const { w: W, h: H } = SCREEN;
+  env.footerDecor = null;
+  const w = effectiveWall(t, slot);
+  const imgs = env.wallImages || {};
+  ctx.fillStyle = col(t, w.bg);
   ctx.fillRect(0, 0, W, H);
-  if (wp.mode === 'gradient') {
-    const g = wp.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, col(t, 'screen.background'));
-    g.addColorStop(1, col(t, 'screen.gradient'));
+  if (w.source === 'all' && env.poster) {
+    ctx.drawImage(env.poster, 0, 0, W, H);
+  } else if (w.kind === 'gradient') {
+    const g = w.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, col(t, w.bg));
+    g.addColorStop(1, col(t, w.bgEnd));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-  } else if (wp.mode === 'image' && env.wallpaper) {
-    ctx.drawImage(env.wallpaper, 0, 0, W, H);
+  } else if (w.kind === 'image') {
+    const img = w.source === 'all' ? env.wallpaper : imgs[w.source];
+    if (img) ctx.drawImage(img, 0, 0, W, H);
   }
+  if (!w.decor) return;
+  const ops = decorOps(w.layers, (sl) => col(t, sl), { hh: t.header.height, fh: t.footer.height, W, H });
+  for (const o of ops) {
+    if (o.op === 'rect') {
+      fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+      if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
+    } else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+    }
+    if (hits) {
+      // A frame is clickable along its border, not across the screen.
+      if (o.part === 'decoFrame') {
+        const b = Math.max(6, o.border + 4);
+        hit(o.part, o.x - 2, o.y - 2, o.w + 4, b);
+        hit(o.part, o.x - 2, o.y + o.h - b + 2, o.w + 4, b);
+      } else if (o.part === 'decoPill') {
+        // Under the footer bar: offered again above the bar's own area
+        // when the bar lets it show (drawFooter).
+        env.footerDecor = { id: o.part, x: o.x, y: o.y, w: o.w, h: o.h };
+      } else hit(o.part, o.x, o.y - (o.op === 'line' ? 3 : 0), o.w, Math.max(o.h, 6));
+    }
+  }
+}
+
+function drawBackground(ctx, t, env, screen) {
+  const pictures = screen === 'main' && t.launcher.layout === 'pictures';
+  if (motionHere(t, env, screen)) {
+    paintMotionBackground(ctx, t, env);
+    if (!pictures) hit('background', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  if (!pictures) hit('background', 0, 0, SCREEN.w, SCREEN.h);
+  drawWallpaper(ctx, t, env, slotOfScreen(screen), { hits: !pictures });
 }
 
 function drawHeader(ctx, t, L, env, screen) {
@@ -375,6 +454,11 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const top = H - fh;
   fillBox(ctx, 0, top, W, fh, 0, col(t, 'footer.bar'), t.footer.barAlpha);
   hit('footer', 0, top, W, fh);
+  if (env.footerDecor && t.footer.barAlpha < 255) {
+    const d = env.footerDecor;
+    hit(d.id, d.x, d.y, d.w, d.h);
+  }
+  env.footerDecor = null;
   if (t.footer.hints === 'hidden') return;
   if (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.hints) return;
   const size = t.font.footer;
@@ -1126,11 +1210,22 @@ function drawKeyboard(ctx, t, L, env) {
 function drawFullScreen(ctx, t, L, env, kind) {
   const o = L.overlay;
   const p = kind === 'loading' ? 'load' : 'charge';
-  ctx.save();
-  ctx.globalAlpha = col(t, `${p}.fillAlpha`) / 255;
-  ctx.fillStyle = col(t, `${p}.fill`);
-  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  ctx.restore();
+  if (kind === 'charging') {
+    // muxcharge (module/ui/ui_muxcharge.c): the screen in the theme's
+    // background colour, a panel in the charger colour at its opacity, the
+    // charging wallpaper in it (tinted by IMAGE_LIST_RECOLOUR when its
+    // opacity is above 0), and the text band, in the charger colour again.
+    ctx.fillStyle = col(t, 'screen.background');
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
+    chargeWallpaper(ctx, t, env);
+  } else {
+    ctx.save();
+    ctx.globalAlpha = col(t, `${p}.fillAlpha`) / 255;
+    ctx.fillStyle = col(t, `${p}.fill`);
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    ctx.restore();
+  }
   const bh = kind === 'loading' ? Math.floor(SCREEN.h / 3) : Math.floor(SCREEN.h / 4);
   const by = Math.floor((SCREEN.h - bh) / 2) + (kind === 'loading' ? o.loadY : o.chargeY);
   const size = t.font.list;
@@ -1140,10 +1235,28 @@ function drawFullScreen(ctx, t, L, env, kind) {
     // label, so the text sits at the top of the band, centred across.
     label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, box.height, col(t, 'load.text'), 'center', SCREEN.w - 25);
   } else {
+    fillBox(ctx, 0, by, SCREEN.w, bh, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
     label(ctx, env, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - box.height, box.height, col(t, 'charge.text'), 'center');
     label(ctx, env, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, box.height, col(t, 'charge.text'), 'center');
   }
   hit(kind === 'loading' ? 'ovLoading' : 'ovCharging', 0, 0, SCREEN.w, SCREEN.h);
+}
+
+// The wallpaper the charging screen finds: its own, else every screen's
+// image/wall/default.png when the theme writes one (a picture, a
+// decoration, or the first frame of an every-screen video); a flat or
+// gradient background alone writes no picture, so there is none. With an
+// every-screen video and Video Wallpaper on, the video plays here too.
+function chargeWallpaper(ctx, t, env) {
+  const own = t.wallpaper.screens.charge.kind !== 'same';
+  const m = t.wallpaper.motion;
+  if (!own && motionOn(t) && m.scope === 'all' && !env.stillBackground) {
+    paintMotionBackground(ctx, t, env);
+  } else if (own || t.wallpaper.mode === 'image' || t.wallpaper.decor) {
+    drawWallpaper(ctx, t, env, 'charge');
+  } else return;
+  const a = col(t, 'boxart.tintAlpha');
+  if (a > 0) fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'boxart.tint'), a);
 }
 
 function drawOverlay(ctx, t, L, env, kind) {
@@ -1221,7 +1334,6 @@ export function drawScreen(ctx, theme, screen, env) {
   iconEnv = env;
   ctx.save();
   drawBackground(ctx, t, env, screen);
-  if (!(screen === 'main' && t.launcher.layout === 'pictures')) hit('background', 0, 0, SCREEN.w, SCREEN.h);
   if (screen === 'main' && t.launcher.layout === 'pictures') {
     drawPicturesMain(ctx, t, env, focus);
   } else if (screen === 'main') {
@@ -1229,6 +1341,10 @@ export function drawScreen(ctx, theme, screen, env) {
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else if (screen === 'apps') {
+    drawList(ctx, t, L, env, APPS_ITEMS, 'muxapp', L.list.width, focus);
+  } else if (screen === 'info') {
+    drawList(ctx, t, L, env, INFO_ITEMS, 'muxinfo', L.list.width, focus);
   } else if (screen === 'passcode') {
     drawPasscode(ctx, t, L, focus);
   } else {

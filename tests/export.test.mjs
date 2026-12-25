@@ -9,7 +9,7 @@ import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '.
 import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
-import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES } from '../web/scene.js';
+import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS } from '../web/scene.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -85,8 +85,12 @@ const SCREEN_PNG_URL = 'data:image/png;base64,' + Buffer.from(SCREEN_PNG).toStri
 async function exportAny(theme, extra = {}) {
   const t = normalize(theme);
   const pics = t.launcher.layout === 'pictures' ? { menuPictures: Object.fromEntries(MENU_ITEMS.map((k) => [k, SCREEN_PNG])) } : {};
+  // Wallpapers the page bakes (decoration, own fills and pictures).
+  const walls = {};
+  if (t.wallpaper.decor) walls.all = SCREEN_PNG;
+  for (const [k, sl] of Object.entries(t.wallpaper.screens)) if (sl.kind !== 'same') walls[k] = SCREEN_PNG;
   // Stands in for the page, which draws own PNG icons again itself.
-  return exportTheme(theme, { ...pics, ...extra }, { acceptOwnIcons: true });
+  return exportTheme(theme, { ...pics, walls, ...extra }, { acceptOwnIcons: true });
 }
 
 test('bundled variants each have their own main menu layout', async () => {
@@ -498,7 +502,8 @@ for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
 
 test('every per-part colour reaches its own scheme key, and only that part', async () => {
   // Picture menu colours go into the drawn pictures, not a scheme key (tested below).
-  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !id.startsWith('pic.')).sort());
+  // Picture menu, own wallpaper and decoration colours go into drawn PNGs, not a scheme key.
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco)\./.test(id)).sort());
   const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
@@ -547,7 +552,8 @@ test('old saved themes without overrides load, and bad overrides are dropped', a
   assert.equal(t.links['screen.background'], 'background');
   assert.equal(t.links['msg.fill'], 'surface');
   // Only colours that were worked out from others become a part's own.
-  assert.deepEqual(Object.keys(t.overrides).sort(), ['battery.low', 'motion.colour', 'motion.light', 'msg.error', 'msg.success', 'msg.warning', 'screen.gradient']);
+  // (Each screen's own gradient follows the theme's, which is worked out.)
+  assert.deepEqual(Object.keys(t.overrides).filter((k) => !/^wall\.\w+\.gradient$/.test(k)).sort(), ['battery.low', 'motion.colour', 'motion.light', 'msg.error', 'msg.success', 'msg.warning', 'screen.gradient']);
   const b = normalize({ overrides: { 'cellFocus.mark': 'red', 'nope': '#ffffff', 'counter.fillAlpha': 999, 'item.text': '#ABC' } });
   assert.equal(b.overrides['counter.fillAlpha'], 255);
   assert.equal(b.overrides['item.text'], '#aabbcc');
@@ -804,6 +810,10 @@ test('every colour slot belongs to a part the preview draws', async () => {
     for (const o of sceneOps(t, 0, (sl) => col(t, sl))) drawn.add(o.part);
   }
   drawn.add('picImage');
+  // Decoration layers too, from their operations.
+  const { decorOps, DECOR } = await import('../web/scene.js');
+  const allOn = Object.fromEntries(DECOR.map((l) => [l.role, { ...l.props, on: true }]));
+  for (const o of decorOps(allOn, (sl) => '#000000', { hh: 44, fh: 44 })) drawn.add(o.part);
   const missing = [...new Set(Object.values(SLOTS).map((s) => s.part))].filter((p) => !drawn.has(p));
   assert.deepEqual(missing, []);
 });
@@ -1333,7 +1343,8 @@ test('Pictures: a named colour change reaches all eight drawn pictures', async (
     // Each picture shows its own item: the name and the focused tile differ.
     assert.equal(new Set(after).size, 8);
     const ops = sceneOps(t, 3, (sl) => col(t, sl));
-    assert.ok(ops.some((o) => o.op === 'text' && o.part === 'picTitle' && o.text === 'Applications'));
+    // The focused item's name appears: as the big title, or in the list.
+    assert.ok(ops.some((o) => o.op === 'text' && /Applications|Apps/.test(o.text) && (o.part === 'picTitle' || o.part === 'picTileFocus')));
     assert.ok(ops.some((o) => o.part === 'picTileFocus' && o.name === 'apps'));
   }
 });
@@ -1424,6 +1435,13 @@ test('media: a failed load is retried, pictures that cannot be decoded are dropp
   assert.equal(back.wallpaper.image, SCREEN_PNG_URL);
   // Nothing to drop: the same theme comes back.
   assert.equal((await checkPictures(back, decode)).theme, back);
+  // A screen's own wallpaper picture is checked the same way.
+  const w = normalize({ wallpaper: { screens: { apps: { kind: 'image', image: bad }, info: { kind: 'image', image: SCREEN_PNG_URL } } } });
+  const r = await checkPictures(w, decode);
+  assert.deepEqual(r.dropped, ['the apps wallpaper picture']);
+  const wb = normalize(r.theme);
+  assert.equal(wb.wallpaper.screens.apps.kind, 'same', 'without its picture the screen falls back to every screen\'s');
+  assert.equal(wb.wallpaper.screens.info.image, SCREEN_PNG_URL);
 });
 
 test('the command line writes own PNG icons only when the user accepts them; SVG icons need no flag', async () => {
@@ -1432,4 +1450,270 @@ test('the command line writes own PNG icons only when the user accepts them; SVG
   const files = unzip(await exportTheme(png, {}, { acceptOwnIcons: true }));
   assert.ok(files.has('glyph/muxlaunch/explore.png'));
   assert.ok(unzip(await exportTheme({ icons: { custom: { 'muxlaunch/explore': SVG_URL } } })).has('glyph/muxlaunch/explore.svg'));
+});
+
+test('the four original variants export exactly the files they did before per-screen wallpapers', async () => {
+  const { createHash } = await import('node:crypto');
+  const fixture = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-exports.json'), 'utf8')).variants;
+  for (const [file, want] of Object.entries(fixture)) {
+    const theme = JSON.parse(await readFile(join(root, 'web', 'variants', file), 'utf8'));
+    const files = unzip(await exportTheme(theme));
+    const got = Object.fromEntries([...files].map(([n, d]) => [n, createHash('sha256').update(d).digest('hex')]));
+    assert.deepEqual(got, want, file);
+  }
+});
+
+// ---------------------------------------------------------------- wallpapers per screen
+
+const WALLS = { main: ['muxlaunch'], content: ['muxplore', 'muxcollect', 'muxhistory'], apps: ['muxapp'], settings: ['muxconfig'], info: ['muxinfo'], charge: ['muxcharge'] };
+const wallFiles = (files) => [...files.keys()].filter((n) => n.startsWith('640x480/image/wall/') && n.endsWith('.png')).sort();
+
+test('each screen slot writes image/wall/<module>.png for exactly its modules; "same" writes nothing', async () => {
+  const S = await import('../web/scheme.js');
+  assert.deepEqual(Object.fromEntries(Object.entries(S.WALL_SLOTS).map(([k, v]) => [k, v.modules])), WALLS);
+  // Nothing own, no decoration: no wallpaper file (the scheme colours do it).
+  assert.deepEqual(wallFiles(unzip(await exportAny({}))), []);
+  for (const [slot, modules] of Object.entries(WALLS)) {
+    for (const kind of ['flat', 'gradient', 'image']) {
+      const theme = { wallpaper: { screens: { [slot]: { kind, image: SCREEN_PNG_URL } } } };
+      const marker = screenPng([1, 2, 3]);
+      const files = unzip(await exportTheme(theme, { walls: { [slot]: marker } }));
+      assert.deepEqual(wallFiles(files), modules.map((m) => `640x480/image/wall/${m}.png`).sort(), `${slot} ${kind}`);
+      for (const m of modules) assert.ok(files.get(`640x480/image/wall/${m}.png`).equals(Buffer.from(marker)));
+    }
+  }
+  // An own picture is drawn again by the page too: the command line refuses
+  // it rather than passing the stored bytes on (here a valid PNG header
+  // followed by a shell script).
+  const evil = 'data:image/png;base64,' + Buffer.concat([Buffer.from(SCREEN_PNG).subarray(0, 33), Buffer.from('#!/bin/sh\necho owned\n')]).toString('base64');
+  assert.equal(normalize({ wallpaper: { screens: { settings: { kind: 'image', image: evil } } } }).wallpaper.screens.settings.kind, 'image', 'the header check alone keeps it');
+  await assert.rejects(exportTheme({ wallpaper: { screens: { settings: { kind: 'image', image: evil } } } }), /Settings wallpaper is drawn by the page/);
+  await assert.rejects(exportTheme({ wallpaper: { screens: { settings: { kind: 'image', image: SCREEN_PNG_URL } } } }), /drawn by the page/);
+  // A fill, a gradient or a decoration is drawn by the page.
+  await assert.rejects(exportTheme({ wallpaper: { screens: { info: { kind: 'flat' } } } }), /drawn by the page/);
+  await assert.rejects(exportTheme({ wallpaper: { decor: true } }), /drawn by the page/);
+});
+
+test('every screen with a decoration writes image/wall/default.png, the fallback of the screens left "same"', async () => {
+  const marker = screenPng([9, 9, 9]);
+  const files = unzip(await exportTheme({ wallpaper: { decor: true, screens: { content: { kind: 'flat' } } } }, { walls: { all: marker, content: SCREEN_PNG } }));
+  assert.deepEqual(wallFiles(files), ['640x480/image/wall/default.png', '640x480/image/wall/muxcollect.png', '640x480/image/wall/muxhistory.png', '640x480/image/wall/muxplore.png']);
+  assert.ok(files.get('640x480/image/wall/default.png').equals(Buffer.from(marker)));
+});
+
+test('a moving background: the video wins where it plays, said per screen, and an own main menu wallpaper replaces the poster', async () => {
+  const S = await import('../web/scheme.js');
+  const video = { motionVideo: new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70]), motionPoster: screenPng([5, 5, 5]) };
+  // Main menu only: image/wall/muxlaunch.mp4 wins for muxlaunch alone.
+  const main = { wallpaper: { motion: { kind: 'tide', scope: 'main' }, screens: { main: { kind: 'flat' }, content: { kind: 'flat' } } } };
+  const own = screenPng([7, 7, 7]);
+  const files = unzip(await exportTheme(main, { ...video, walls: { main: own, content: SCREEN_PNG } }));
+  assert.ok(files.get('640x480/image/wall/muxlaunch.png').equals(Buffer.from(own)), 'own main menu wallpaper, not the first frame');
+  assert.deepEqual(Object.keys(S.wallWarnings(normalize(main))), ['main']);
+  // Every screen: image/background.mp4 wins everywhere.
+  const all = { wallpaper: { motion: { kind: 'tide', scope: 'all' }, screens: { content: { kind: 'flat' }, charge: { kind: 'flat' } } } };
+  assert.deepEqual(Object.keys(S.wallWarnings(normalize(all))).sort(), ['charge', 'content']);
+  const af = unzip(await exportTheme(all, { ...video, walls: { content: SCREEN_PNG, charge: SCREEN_PNG } }));
+  assert.ok(af.has('640x480/image/background.mp4'));
+  assert.ok(af.get('640x480/image/wall/default.png').equals(Buffer.from(video.motionPoster)));
+  assert.ok(af.has('640x480/image/wall/muxplore.png') && af.has('640x480/image/wall/muxcharge.png'), 'still written: they show with Video Wallpaper off');
+  // The menu pictures cover an own main menu wallpaper.
+  assert.match(S.wallWarnings(normalize({ launcher: { layout: 'pictures' }, wallpaper: { screens: { main: { kind: 'flat' } } } })).main, /menu pictures cover/);
+});
+
+test('own wallpaper pictures: validated, shared by undo, kept out of musth.json, and a named colour reaches the decoration', async () => {
+  const S = await import('../web/scheme.js');
+  const { decorOps } = await import('../web/scene.js');
+  const t = normalize({ wallpaper: { screens: { apps: { kind: 'image', image: SCREEN_PNG_URL, decor: true }, info: { kind: 'image', image: PNG_1PX }, bogus: { kind: 'flat' } } } });
+  assert.equal(t.wallpaper.screens.apps.image, SCREEN_PNG_URL);
+  assert.equal(t.wallpaper.screens.info.kind, 'same', 'a 1x1 picture is not a wallpaper');
+  assert.equal(t.wallpaper.screens.bogus, undefined);
+  assert.ok(S.mediaOf(t).includes(SCREEN_PNG_URL));
+  assert.equal(S.copy(t).wallpaper.screens.apps.image, t.wallpaper.screens.apps.image);
+  const files = unzip(await exportTheme(t, { walls: { apps: SCREEN_PNG } }));
+  const saved = JSON.parse(files.get('musth.json').toString());
+  assert.equal(saved.wallpaper.screens.apps.image, '');
+  assert.equal(saved.wallpaper.screens.apps.kind, 'image');
+  // Decoration colours follow the named colours they link to.
+  const on = { headerLine: { on: true }, pill: { on: true }, text: { on: true }, panel: { on: true }, frame: { on: true }, footerLine: { on: true } };
+  const before = JSON.stringify(decorOps(on, (sl) => col(t, sl), { hh: 44, fh: 44 }));
+  const changed = S.setColor(t, 'accent', '#13579b');
+  const after = JSON.stringify(decorOps(on, (sl) => col(changed, sl), { hh: 44, fh: 44 }));
+  assert.notEqual(after, before);
+  assert.ok(after.includes('#13579b'));
+});
+
+test('decoration layers follow the header and footer heights and stay in range', async () => {
+  const { decorOps, cleanDecor } = await import('../web/scene.js');
+  const ops = decorOps({ headerLine: { on: true, gap: 3, thick: 2 }, footerLine: { on: true, gap: 0, thick: 2 }, pill: { on: true, inset: 10, pad: 5 } }, () => '#000000', { hh: 40, fh: 46 });
+  const by = Object.fromEntries(ops.map((o) => [o.part, o]));
+  assert.equal(by.decoHeaderLine.y, 43);
+  assert.equal(by.decoFooterLine.y, 480 - 46 - 2);
+  assert.deepEqual([by.decoPill.x, by.decoPill.y, by.decoPill.w, by.decoPill.h], [10, 480 - 46 + 5, 620, 36]);
+  const c = cleanDecor({ panel: { radius: 9999, on: 'yes' }, text: { text: 'a\nb', corner: 'middle' }, nope: {} });
+  assert.equal(c.panel.radius, 120);
+  assert.equal(c.panel.on, true);
+  assert.equal(c.text.text, 'a b');
+  assert.equal(c.text.corner, 'br');
+  assert.equal(c.nope, undefined);
+});
+
+// ---------------------------------------------------------------- three more templates
+
+test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fits, the focus where the pattern puts it', async () => {
+  const { tilePositions, templateLayers } = await import('../web/scene.js');
+  const expectNav = { carousel: 'row', split: 'split', prompt: 'list' };
+  for (const [template, nav] of Object.entries(expectNav)) {
+    assert.equal(TEMPLATES[template].nav, nav, template);
+    const t = normalize({ launcher: { layout: 'pictures' }, menu: { template, nav } });
+    assert.equal(navWarning(t), '', `${template}: no warning with its own pattern`);
+    const tiles = templateLayers(t).find((l) => l.kind === 'tiles').props;
+    // Walking the menu with the pattern, each picture marks the item the
+    // console would focus.
+    let focus = 0;
+    const keys = { row: ['right', 'right', 'left', 'left', 'left'], split: ['down', 'right', 'up', 'left', 'down'], list: ['down', 'down', 'up', 'up', 'up'] }[nav];
+    for (const k of keys) {
+      focus = navMove(nav, focus, k);
+      const ops = sceneOps(t, focus, (sl) => col(t, sl));
+      assert.ok(ops.some((o) => o.part === 'picTileFocus' && o.name === MENU_ITEMS[focus]), `${template} after ${k}`);
+    }
+    const pos = tilePositions(tiles, 2);
+    if (template === 'carousel') {
+      const f = pos.find((p) => p.index === 2);
+      assert.equal(f.x + f.w / 2, 320, 'the focused card is centred');
+      assert.ok(pos.some((p) => p.x < 0) && pos.some((p) => p.x + p.w > 640), 'neighbours cut by the screen edges');
+    } else if (template === 'split') {
+      const rows = [...new Set(pos.map((p) => p.y))];
+      assert.equal(rows.length, 2);
+      assert.deepEqual(pos.filter((p) => p.y === rows[0]).map((p) => p.index), [0, 1, 2]);
+      assert.deepEqual(pos.filter((p) => p.y === rows[1]).map((p) => p.index), [3, 4, 5, 6, 7]);
+      assert.ok(pos[0].w > pos[3].w && pos[0].h > pos[3].h, 'three large cards above five small buttons');
+    } else {
+      assert.deepEqual(pos.map((p) => p.index), [0, 1, 2, 3, 4, 5, 6, 7]);
+      assert.ok(pos.every((p, i) => i === 0 || p.y > pos[i - 1].y), 'a list, top to bottom');
+      const ops = sceneOps(t, 4, (sl) => col(t, sl));
+      assert.ok(ops.some((o) => o.op === 'text' && o.text.startsWith('> ') && o.part === 'picTileFocus'), 'the focused row is marked');
+    }
+  }
+  // A pattern that does not fit these drawings is named.
+  assert.match(navWarning(normalize({ launcher: { layout: 'pictures' }, menu: { template: 'split', nav: 'row' } })), /5 buttons/);
+  assert.match(navWarning(normalize({ launcher: { layout: 'pictures' }, menu: { template: 'prompt', nav: 'row' } })), /Up and down do nothing/);
+});
+
+// ---------------------------------------------------------------- picture geometry
+
+const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const iconBox = (o) => ({ x: o.x, y: o.y, w: o.size, h: o.size });
+const TILE_PARTS = new Set(['picTiles', 'picTileFocus']);
+const SCREEN_BOX = { x: 0, y: 0, w: 640, h: 480 };
+
+// Every tile's icon and label: inside the tile and apart. Returns the faults.
+function tileFaults(t, focus) {
+  const ops = sceneOps(t, focus, (s) => s);
+  const faults = [];
+  for (const tile of ops.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part))) {
+    const mine = ops.filter((o) => o.name === tile.name && o.op !== 'rect' && TILE_PARTS.has(o.part));
+    const icon = mine.find((o) => o.op === 'icon');
+    const label = mine.find((o) => o.op === 'text');
+    const where = `${t.menu.template} focus ${focus} ${tile.name}`;
+    if (icon && !inside(iconBox(icon), tile)) faults.push(`${where}: icon outside its tile`);
+    if (label && !inside(label, tile)) faults.push(`${where}: label outside its tile`);
+    if (icon && label && meets(iconBox(icon), label)) faults.push(`${where}: icon and label overlap`);
+  }
+  return faults;
+}
+
+// The template's own text layers (caption, item name, description).
+function textFaults(t, focus) {
+  const ops = sceneOps(t, focus, (s) => s).filter((o) => o.op === 'text' && !TILE_PARTS.has(o.part));
+  const faults = [];
+  for (const o of ops) if (!inside(o, SCREEN_BOX)) faults.push(`${t.menu.template} focus ${focus} ${o.part}: outside 640x480`);
+  for (let i = 0; i < ops.length; i++) {
+    for (let j = i + 1; j < ops.length; j++) {
+      if (meets(ops[i], ops[j])) faults.push(`${t.menu.template} focus ${focus}: ${ops[i].part} overlaps ${ops[j].part}`);
+    }
+  }
+  return faults;
+}
+
+async function bundledVariants() {
+  const names = JSON.parse(await readFile(join(root, 'web/variants/index.json'), 'utf8'));
+  return Promise.all(names.map(async (f) => [f, normalize(JSON.parse(await readFile(join(root, 'web/variants', f), 'utf8')))]));
+}
+
+test('picture tiles: icon and label inside the tile and apart, every template and bundled variant, every focus', async () => {
+  const faults = [];
+  const themes = [['defaults', normalize({ launcher: { layout: 'pictures' } })], ...await bundledVariants()];
+  for (const [name, v] of themes) {
+    for (const template of Object.keys(TEMPLATES)) {
+      const t = { ...v, menu: { ...v.menu, template } };
+      for (let f = 0; f < MENU_ITEMS.length; f++) faults.push(...tileFaults(t, f).map((x) => `${name}: ${x}`));
+    }
+  }
+  assert.deepEqual(faults, []);
+});
+
+test('picture tiles: no overlap across the inspector ranges of tile size, icon size, label size and focus growth', () => {
+  const span = (meta, steps) => {
+    const out = new Set([meta.min, meta.max]);
+    for (let k = 1; k < steps; k++) out.add(Math.round(meta.min + (meta.max - meta.min) * k / steps));
+    return [...out];
+  };
+  const P = PROPS.tiles;
+  const faults = [];
+  let drawn = 0;
+  for (const template of Object.keys(TEMPLATES)) {
+    const base = normalize({ launcher: { layout: 'pictures' }, menu: { template } });
+    const tiles = TEMPLATES[template].layers.find((l) => l.kind === 'tiles').props;
+    const extra = tiles.rule === 'split' ? span(P.small, 6) : [undefined];
+    for (const size of span(P.size, 14)) {
+      for (const icon of span(P.icon, 8)) {
+        for (const labelSize of span(P.labelSize, 6)) {
+          for (const small of extra) {
+            for (const grow of [0, 30, 60]) {
+              const vals = { tiles: { size, icon, labelSize, labels: true, ...(small === undefined ? {} : { small }) }, tileFocus: { grow } };
+              const t = { ...base, menu: { ...base.menu, layers: { ...base.menu.layers, [template]: vals } } };
+              for (const f of [0, 3, 7]) {
+                drawn++;
+                faults.push(...tileFaults(t, f).map((x) => `size ${size} icon ${icon} label ${labelSize} small ${small} grow ${grow}: ${x}`));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(drawn > 5000, `${drawn}`);
+  assert.deepEqual(faults.slice(0, 10), []);
+});
+
+test('picture text layers stay on the screen and apart at defaults and in every bundled variant', async () => {
+  const faults = [];
+  const themes = [['defaults', normalize({ launcher: { layout: 'pictures' } })], ...await bundledVariants()];
+  for (const [name, v] of themes) {
+    for (const template of Object.keys(TEMPLATES)) {
+      const t = { ...v, menu: { ...v.menu, template, layers: name === 'defaults' ? {} : v.menu.layers } };
+      for (let f = 0; f < MENU_ITEMS.length; f++) faults.push(...textFaults(t, f).map((x) => `${name}: ${x}`));
+      // Tiles stay on the screen too, except the carousel's neighbours,
+      // which are cut by the edge on purpose.
+      if (template === 'carousel') continue;
+      for (let f = 0; f < MENU_ITEMS.length; f++) {
+        for (const o of sceneOps(t, f, (s) => s).filter((x) => TILE_PARTS.has(x.part))) {
+          const box = o.op === 'icon' ? iconBox(o) : o;
+          if (!inside(box, SCREEN_BOX)) faults.push(`${name}: ${template} focus ${f} ${o.name} ${o.op} outside 640x480`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(faults, []);
+});
+
+test('bundled font licences have LF line endings, as committed', async () => {
+  // A CRLF working copy (core.autocrlf=input hides it from git status) made
+  // the variant hashes pass locally and fail in every clean checkout.
+  for (const dir of await readdir(join(root, 'web', 'fonts'))) {
+    const text = await readFile(join(root, 'web', 'fonts', dir, 'OFL.txt'), 'utf8').catch(() => '');
+    assert.ok(!text.includes('\r'), `web/fonts/${dir}/OFL.txt has CR characters`);
+  }
 });

@@ -1,0 +1,959 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Orbit",
+  "author": "",
+  "colors": [
+    {
+      "id": "deep",
+      "name": "Deep teal",
+      "value": "#0f3a3f"
+    },
+    {
+      "id": "abyss",
+      "name": "Abyss",
+      "value": "#08201f"
+    },
+    {
+      "id": "sand",
+      "name": "Sand",
+      "value": "#efe4cf"
+    },
+    {
+      "id": "kelp",
+      "name": "Kelp",
+      "value": "#7fa39b"
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "value": "#f2a541"
+    },
+    {
+      "id": "reef",
+      "name": "Reef",
+      "value": "#1d5258"
+    },
+    {
+      "id": "foam",
+      "name": "Foam",
+      "value": "#c9ddd6"
+    }
+  ],
+  "wallpaper": {
+    "mode": "gradient",
+    "direction": "vertical",
+    "image": "",
+    "darken": 0,
+    "motion": {
+      "kind": "none",
+      "scope": "main",
+      "seconds": 10,
+      "saver": false,
+      "video": ""
+    },
+    "decor": false,
+    "layers": {
+      "panel": {
+        "on": false,
+        "inset": 8,
+        "gap": 6,
+        "radius": 12,
+        "border": 0,
+        "fillAlpha": 140
+      },
+      "frame": {
+        "on": false,
+        "inset": 6,
+        "radius": 14,
+        "border": 2
+      },
+      "headerLine": {
+        "on": true,
+        "gap": 0,
+        "inset": 0,
+        "thick": 2
+      },
+      "footerLine": {
+        "on": true,
+        "gap": 0,
+        "inset": 0,
+        "thick": 2
+      },
+      "pill": {
+        "on": false,
+        "inset": 10,
+        "pad": 5,
+        "radius": 20,
+        "border": 0,
+        "fillAlpha": 255
+      },
+      "text": {
+        "on": false,
+        "text": "musth",
+        "size": 16,
+        "corner": "br",
+        "margin": 14
+      }
+    },
+    "screens": {
+      "main": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "content": {
+        "kind": "gradient",
+        "direction": "vertical",
+        "image": "",
+        "decor": true,
+        "layers": {
+          "panel": {
+            "on": true,
+            "inset": 10,
+            "gap": 6,
+            "radius": 18,
+            "border": 0,
+            "fillAlpha": 150
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 1
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 1
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "apps": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "settings": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "info": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "charge": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      }
+    }
+  },
+  "font": {
+    "id": "varela-round",
+    "list": 21,
+    "header": 18,
+    "footer": 17,
+    "panel": 20
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 18,
+    "radius": 16,
+    "focusFill": 255,
+    "mark": "none",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 16,
+    "longNames": "scroll",
+    "counterHide": 0
+  },
+  "launcher": {
+    "layout": "pictures",
+    "columns": 3,
+    "labels": "current",
+    "cellRadius": 14,
+    "iconSize": 64,
+    "cellAlpha": 0
+  },
+  "menu": {
+    "template": "carousel",
+    "nav": "row",
+    "hints": true,
+    "title": false,
+    "footerText": true,
+    "items": {
+      "explore": {
+        "title": "Explore Content",
+        "short": "Explore",
+        "desc": "Browse your games by system and folder"
+      },
+      "collection": {
+        "title": "Collection",
+        "short": "Collection",
+        "desc": "The games you gathered into collections"
+      },
+      "history": {
+        "title": "History",
+        "short": "History",
+        "desc": "Pick up where you left off"
+      },
+      "apps": {
+        "title": "Applications",
+        "short": "Apps",
+        "desc": "Tools and apps on the console"
+      },
+      "info": {
+        "title": "Information",
+        "short": "Info",
+        "desc": "System details, activity and tests"
+      },
+      "config": {
+        "title": "Configuration",
+        "short": "Settings",
+        "desc": "Settings for the console and its menus"
+      },
+      "reboot": {
+        "title": "Reboot",
+        "short": "Reboot",
+        "desc": "Restart the console"
+      },
+      "shutdown": {
+        "title": "Shutdown",
+        "short": "Power off",
+        "desc": "Switch the console off"
+      }
+    },
+    "own": {},
+    "backdrop": "",
+    "layers": {
+      "strip": {
+        "image": {
+          "opacity": 255
+        },
+        "caption": {
+          "text": "MAIN MENU",
+          "size": 15,
+          "x": 48,
+          "y": 100,
+          "w": 544,
+          "align": "left"
+        },
+        "title": {
+          "text": "",
+          "size": 56,
+          "x": 48,
+          "y": 120,
+          "w": 544,
+          "align": "left"
+        },
+        "line": {
+          "x": 50,
+          "y": 202,
+          "w": 96,
+          "thick": 4
+        },
+        "desc": {
+          "text": "",
+          "size": 20,
+          "x": 48,
+          "y": 218,
+          "w": 544,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "row",
+          "size": 54,
+          "gap": 14,
+          "radius": 16,
+          "border": 0,
+          "icon": 28,
+          "x": 0,
+          "y": 314,
+          "fillAlpha": 255,
+          "labels": false,
+          "labelSize": 13
+        },
+        "tileFocus": {
+          "grow": 14,
+          "border": 3,
+          "fillAlpha": 255
+        },
+        "dots": {
+          "y": 404,
+          "size": 7,
+          "gap": 10
+        }
+      },
+      "grid": {
+        "image": {
+          "opacity": 255
+        },
+        "panel": {
+          "x": 36,
+          "y": 58,
+          "w": 568,
+          "h": 358,
+          "radius": 24,
+          "border": 1,
+          "fillAlpha": 220
+        },
+        "title": {
+          "text": "",
+          "size": 26,
+          "x": 66,
+          "y": 72,
+          "w": 508,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "grid",
+          "size": 112,
+          "gap": 18,
+          "radius": 20,
+          "border": 1,
+          "icon": 40,
+          "x": 0,
+          "y": 116,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 14
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 3,
+          "fillAlpha": 255
+        },
+        "line": {
+          "x": 66,
+          "y": 370,
+          "w": 508,
+          "thick": 1
+        },
+        "desc": {
+          "text": "",
+          "size": 18,
+          "x": 66,
+          "y": 378,
+          "w": 508,
+          "align": "left"
+        }
+      },
+      "carousel": {
+        "image": {
+          "opacity": 255
+        },
+        "title": {
+          "text": "",
+          "size": 34,
+          "x": 40,
+          "y": 70,
+          "w": 560,
+          "align": "center"
+        },
+        "tiles": {
+          "rule": "carousel",
+          "size": 210,
+          "w": 168,
+          "gap": 26,
+          "radius": 22,
+          "border": 0,
+          "icon": 72,
+          "x": 0,
+          "y": 140,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 18,
+          "names": "short"
+        },
+        "tileFocus": {
+          "grow": 36,
+          "border": 4,
+          "fillAlpha": 255,
+          "marker": ""
+        },
+        "desc": {
+          "text": "",
+          "size": 18,
+          "x": 40,
+          "y": 394,
+          "w": 560,
+          "align": "center"
+        }
+      },
+      "split": {
+        "image": {
+          "opacity": 255
+        },
+        "tiles": {
+          "rule": "split",
+          "size": 196,
+          "small": 70,
+          "w": 592,
+          "gap": 12,
+          "radius": 14,
+          "border": 1,
+          "icon": 60,
+          "x": 0,
+          "y": 64,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 15,
+          "names": "short"
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 3,
+          "fillAlpha": 255,
+          "marker": ""
+        },
+        "line": {
+          "x": 24,
+          "y": 360,
+          "w": 4,
+          "thick": 30
+        },
+        "title": {
+          "text": "",
+          "size": 20,
+          "x": 38,
+          "y": 356,
+          "w": 560,
+          "align": "left"
+        },
+        "desc": {
+          "text": "",
+          "size": 16,
+          "x": 38,
+          "y": 384,
+          "w": 560,
+          "align": "left"
+        }
+      },
+      "prompt": {
+        "image": {
+          "opacity": 255
+        },
+        "caption": {
+          "text": "~/menu $ ls",
+          "size": 18,
+          "x": 40,
+          "y": 58,
+          "w": 560,
+          "align": "left"
+        },
+        "line": {
+          "x": 40,
+          "y": 88,
+          "w": 560,
+          "thick": 1
+        },
+        "tiles": {
+          "rule": "column",
+          "size": 32,
+          "w": 560,
+          "gap": 3,
+          "radius": 0,
+          "border": 0,
+          "icon": 12,
+          "x": 0,
+          "y": 98,
+          "fillAlpha": 0,
+          "labels": true,
+          "labelSize": 20,
+          "names": "title"
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 0,
+          "fillAlpha": 255,
+          "marker": "> "
+        },
+        "desc": {
+          "text": "",
+          "size": 16,
+          "x": 40,
+          "y": 390,
+          "w": 560,
+          "align": "left"
+        }
+      }
+    }
+  },
+  "header": {
+    "height": 44,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 44,
+    "barAlpha": 0,
+    "hints": "right"
+  },
+  "icons": {
+    "stroke": 1.75,
+    "tint": true,
+    "custom": {}
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "links": {
+    "screen.background": "deep",
+    "screen.gradient": "abyss",
+    "header.bar": "deep",
+    "footer.bar": "deep",
+    "item.text": "sand",
+    "item.fill": "reef",
+    "item.disabled": "kelp",
+    "item.mark": "sun",
+    "focusItem.fill": "reef",
+    "focusItem.text": "sun",
+    "focusItem.mark": "sun",
+    "listIcon.normal": "kelp",
+    "listIcon.focus": "sun",
+    "clock.text": "sand",
+    "header.title": "sand",
+    "battery.normal": "sand",
+    "battery.charging": "sun",
+    "hint.glyph": "sun",
+    "hint.text": "sand",
+    "counter.text": "sand",
+    "counter.fill": "reef",
+    "counter.border": "sun",
+    "charge.fill": "deep",
+    "charge.text": "sand",
+    "load.fill": "deep",
+    "load.text": "sand",
+    "pic.backdrop": "deep",
+    "pic.backdropEnd": "abyss",
+    "pic.title": "sand",
+    "pic.desc": "kelp",
+    "pic.tile.fill": "reef",
+    "pic.tile.border": "kelp",
+    "pic.tile.icon": "foam",
+    "pic.tile.label": "foam",
+    "pic.tileFocus.fill": "sand",
+    "pic.tileFocus.border": "sun",
+    "pic.tileFocus.icon": "deep",
+    "pic.tileFocus.label": "deep",
+    "wall.content.background": "reef",
+    "wall.content.gradient": "abyss",
+    "deco.headerLine": "kelp",
+    "deco.footerLine": "kelp",
+    "deco.panel": "deep",
+    "deco.panelBorder": "reef",
+    "pic.caption": "sun",
+    "pic.line": "sun",
+    "pic.panel.fill": "reef",
+    "pic.panel.border": "kelp",
+    "pic.dot": "kelp",
+    "pic.dotFocus": "sun",
+    "wall.main.background": "deep",
+    "wall.main.gradient": "abyss",
+    "wall.apps.background": "deep",
+    "wall.apps.gradient": "abyss",
+    "wall.settings.background": "deep",
+    "wall.settings.gradient": "abyss",
+    "wall.info.background": "deep",
+    "wall.info.gradient": "abyss",
+    "wall.charge.background": "deep",
+    "wall.charge.gradient": "abyss",
+    "deco.pill": "reef",
+    "deco.pillBorder": "sun",
+    "deco.frame": "sun",
+    "deco.text": "kelp",
+    "hint.lr.glyph": "sun",
+    "hint.lr.text": "sand",
+    "hint.ud.glyph": "sun",
+    "hint.ud.text": "sand",
+    "hint.a.glyph": "sun",
+    "hint.a.text": "sand",
+    "hint.b.glyph": "sun",
+    "hint.b.text": "sand",
+    "hint.c.glyph": "sun",
+    "hint.c.text": "sand",
+    "hint.x.glyph": "sun",
+    "hint.x.text": "sand",
+    "hint.y.glyph": "sun",
+    "hint.y.text": "sand",
+    "hint.z.glyph": "sun",
+    "hint.z.text": "sand",
+    "hint.menu.glyph": "sun",
+    "hint.menu.text": "sand"
+  },
+  "overrides": {
+    "motion.colour": "#5f4c1c",
+    "motion.light": "#3e3d3b",
+    "battery.low": "#d25029",
+    "status.active": "#ecebe6",
+    "status.normal": "#8c8982",
+    "boxart.tint": "#ecebe6",
+    "cell.fill": "#000000",
+    "cell.fillEnd": "#000000",
+    "cell.text": "#ecebe6",
+    "cell.mark": "#d9a521",
+    "cellFocus.fill": "#2f2d29",
+    "cellFocus.fillEnd": "#2f2d29",
+    "cellFocus.mark": "#d9a521",
+    "cellFocus.text": "#ffffff",
+    "menuIcon.normal": "#ecebe6",
+    "menuIcon.focus": "#ffffff",
+    "label.text": "#ecebe6",
+    "label.fill": "#000000",
+    "label.fillEnd": "#000000",
+    "label.border": "#d9a521",
+    "msg.fill": "#32312e",
+    "msg.border": "#d9a521",
+    "msg.text": "#ecebe6",
+    "msg.success": "#4d9e4d",
+    "msg.warning": "#d9a33a",
+    "msg.error": "#c24b4b",
+    "help.fill": "#32312e",
+    "help.border": "#575653",
+    "help.title": "#d9a521",
+    "help.text": "#ecebe6",
+    "dlg.fill": "#32312e",
+    "dlg.border": "#575653",
+    "dlg.title": "#d9a521",
+    "dlg.text": "#ecebe6",
+    "dlg.option": "#ffffff",
+    "dlg.selection": "#2f2d29",
+    "bar.fill": "#32312e",
+    "bar.border": "#575653",
+    "bar.icon": "#ecebe6",
+    "bar.track": "#575653",
+    "bar.value": "#d9a521",
+    "osk.fill": "#1d1c1a",
+    "osk.border": "#575653",
+    "osk.text": "#ecebe6",
+    "osk.textFocus": "#ffffff",
+    "osk.key": "#32312e",
+    "osk.keyFocus": "#2f2d29",
+    "osk.keyBorder": "#575653",
+    "osk.keyBorderFocus": "#d9a521",
+    "roll.text": "#8c8982",
+    "roll.selectText": "#ffffff",
+    "roll.fill": "#32312e",
+    "roll.selectFill": "#2f2d29",
+    "roll.border": "#575653",
+    "terminal.text": "#ecebe6",
+    "terminal.background": "#1d1c1a",
+    "footer.text": "#ecebe6"
+  },
+  "geo": {
+    "counterRadius": null,
+    "counterPad": 4,
+    "counterAlign": "right",
+    "counterSide": 16,
+    "counterTop": null,
+    "counterBorder": 0,
+    "clockPadLeft": 12,
+    "clockPadRight": 12,
+    "statusPadLeft": 12,
+    "statusPadRight": 12,
+    "titleAlign": "center",
+    "titlePadLeft": 12,
+    "titlePadRight": 12,
+    "headerTextPadTop": 0,
+    "headerTextPadBottom": 0,
+    "hintSpacing": 6,
+    "hintIconSize": 0,
+    "footerTextPadTop": 0,
+    "footerTextPadBottom": 0,
+    "listTop": 0,
+    "listTextPadTop": 0,
+    "listTextPadRight": 8,
+    "listAlign": "left",
+    "glyphGap": 10,
+    "listIconSize": 0,
+    "itemMarkWidth": null,
+    "boxartRadius": null,
+    "cellSize": null,
+    "cellGap": null,
+    "cellBorder": null,
+    "gridOffsetX": 0,
+    "gridOffsetY": 0,
+    "cellIconTop": null,
+    "cellTextPadBottom": 8,
+    "cellTextPadSide": 4,
+    "labelWidth": null,
+    "labelHeight": null,
+    "labelOffsetX": 0,
+    "labelOffsetY": 0,
+    "labelRadius": null,
+    "labelBorder": 0,
+    "labelPadLeft": null,
+    "labelPadRight": 0,
+    "labelPadTop": 0,
+    "labelPadBottom": 0,
+    "labelTextAlign": null,
+    "msgRadius": null,
+    "msgPadTop": 8,
+    "msgPadBottom": 8,
+    "helpRadius": null,
+    "dlgRadius": null,
+    "dlgSelRadius": null,
+    "barWidth": 615,
+    "barHeight": 42,
+    "barY": 384,
+    "barRadius": null,
+    "barProgressWidth": 550,
+    "barProgressHeight": 14,
+    "barProgressRadius": null,
+    "oskRadius": null,
+    "oskKeyRadius": null,
+    "loadY": 165,
+    "chargeY": 165,
+    "rollRadius": null,
+    "rollSelectRadius": null,
+    "rollBorderRadius": null,
+    "terminalSize": 15
+  }
+}

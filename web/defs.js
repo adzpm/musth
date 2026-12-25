@@ -4,7 +4,7 @@
 // each page draws its own controls from these specs.
 
 import { FONTS } from './fonts.js';
-import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath } from './scene.js';
+import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
 const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
@@ -32,6 +32,10 @@ export const GROUPS = [
     ['wallpaper.motion.saver', 'check', 'Also as screensaver', null, (t) => t.wallpaper.motion.kind !== 'none',
       'Used when the console\'s screensaver is set to play the theme video. Moving backgrounds need Video Wallpaper on in the console\'s Customisation; with it off the first frame shows.'],
     ['preview.playMotion', 'check', 'Play in preview', null, (t) => t.wallpaper.motion.kind !== 'none'],
+    ['wallpaper.decor', 'check', 'Decoration', null, null,
+      'Lines, a footer pill, a panel, a frame or a word drawn into the wallpaper (click them in the preview to edit). The wallpaper is then written as a picture. Applies to every screen without a wallpaper of its own.'],
+    ['wallpaper.screens', 'wallSlots', 'Screens with their own wallpaper', null, null,
+      'Each screen can use the wallpaper above or have its own: a fill, a gradient or a picture, with or without decoration. Written as image/wall/<module>.png; the console falls back to image/wall/default.png for the others.'],
   ]],
   ['Font', [
     ['font.id', 'select', 'Typeface', FONTS.map((f) => [f.id, f.name])],
@@ -210,6 +214,7 @@ export function specsFor(path) {
   for (const [, items] of GROUPS) for (const spec of items) if (spec[0] === path) out.push(spec);
   for (const spec of GEO_SPECS) if (spec[0] === path) out.push(spec);
   for (const spec of LAYER_SPECS) if (spec[0] === path) out.push(spec);
+  for (const spec of DECOR_SPECS) if (spec[0] === path) out.push(spec);
   return out;
 }
 
@@ -308,8 +313,8 @@ export const SLOT_WHEN = {
 // bars. The full-screen ones replace whatever was showing.
 export const OVERLAY_SCREENS = {
   keyboard: ['content', 'settings'],
-  dialog: ['main', 'content', 'settings'],
-  help: ['main', 'content', 'settings'],
+  dialog: ['main', 'content', 'apps', 'settings', 'info'],
+  help: ['main', 'content', 'apps', 'settings', 'info'],
   progress: ['settings'],
 };
 export function overlayScreens(overlay) {
@@ -329,7 +334,9 @@ export const LAYER_SPECS = [];
 const LAYER_PATHS = {};
 for (const [tid, tpl] of Object.entries(TEMPLATES)) {
   for (const l of tpl.layers) {
-    for (const [prop, meta] of Object.entries(PROPS[l.kind])) {
+    // Only the values this template's layer has (a later value such as a row
+    // width does not show on templates that do not use it).
+    for (const [prop, meta] of Object.entries(PROPS[l.kind]).filter(([k]) => k in l.props)) {
       const path = layerPath(tid, l.role, prop);
       const when = (t) => t.launcher.layout === 'pictures' && t.menu.template === tid;
       const section = (l.kind === 'text' && TEXT_PROPS.has(prop)) || prop === 'labelSize' ? 'text' : 'shape';
@@ -348,4 +355,31 @@ EDITORS.menuPictures = ['Menu pictures', ['launcher.layout', 'menu.template', 'm
   'The main menu as eight full-screen pictures, one per item: the console shows the focused item\'s picture over an invisible list. Each is drawn from the template or is your own 640×480 picture. Text drawn into the pictures does not follow the console\'s language or font setting.'];
 for (const [part, [title, note]] of Object.entries(LAYER_PARTS)) {
   EDITORS[part] = [title, LAYER_PATHS[part] || [], note + (note ? ' ' : '') + 'Drawn into the menu pictures; the console shows them as they are.'];
+}
+
+// ---------------------------------------------------------------- wallpaper decoration
+
+// The decoration values of every wallpaper (every screen's, and each
+// screen's own) as control specs; a decoration part shows the ones of the
+// wallpaper the current screen uses (ui.js partSections).
+export const DECOR_SPECS = [];
+export const WALL_SLOT_IDS = ['all', 'main', 'content', 'apps', 'settings', 'info', 'charge'];
+export const decorPath = (slot, role, prop) => (slot === 'all' ? `wallpaper.layers.${role}.${prop}` : `wallpaper.screens.${slot}.layers.${role}.${prop}`);
+for (const slot of WALL_SLOT_IDS) {
+  for (const l of DECOR) {
+    for (const prop of Object.keys(l.props)) {
+      const meta = DECOR_PROPS[prop];
+      const path = decorPath(slot, l.role, prop);
+      const section = ['text', 'size', 'corner', 'margin'].includes(prop) && l.role === 'text' ? 'text' : 'shape';
+      let spec;
+      if (meta.choices) spec = [path, 'seg', meta.label, meta.choices, null, null, section];
+      else if (meta.bool) spec = [path, 'check', meta.label, null, null, null, section];
+      else if (meta.text) spec = [path, 'text', meta.label, [meta.text], null, null, section];
+      else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], null, null, section];
+      DECOR_SPECS.push(spec);
+    }
+  }
+}
+for (const [part, [title, note]] of Object.entries(DECOR_PARTS)) {
+  EDITORS[part] = [title, [], `${note} Drawn into the wallpaper of this screen (or of every screen, when this screen has none of its own).`];
 }
