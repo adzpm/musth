@@ -1121,6 +1121,38 @@ class ConsoleScriptsInShell(unittest.TestCase):
         answers["devices"] = "List of devices attached\nabc                    device usb:1-1 transport_id:8\n"
         self.assertNotEqual(c.status()["link"], one, "same serial, replugged between checks")
 
+    def test_asset_commands_go_to_the_connection_by_transport_id(self):
+        """With adb's transport id known, every command of an asset read is
+        sent with -t <id>, so a console swapped for another with the same
+        serial between two status checks fails the read instead of being
+        read and filed under the old link; without one, -s <serial>."""
+        seen = []
+        devices = {"out": "List of devices attached\nabc                    device usb:1-1 transport_id:7\n"}
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, devices["out"], "")
+            return subprocess.CompletedProcess(cmd, 0, "ttf\r\n__MUSTH_RC=0\r\n" if "K=icon" in cmd[-1] else "Stock\r\n1\r\n__MUSTH_RC=0\r\n", "")
+
+        def popen(cmd, **kw):
+            seen.append(cmd)
+            return Streamed(b"4\r\n 00 01 00 00\r\n__MUSTH_RC=0\r\n")
+        c = self.cmod.Console(adb="/bin/true", runner=runner, popen=popen)
+        c.status()
+        seen.clear()
+        self.assertEqual(c.asset("font-default"), ("ttf", b"\x00\x01\x00\x00"))
+        self.assertEqual(len(seen), 3)
+        for cmd in seen:
+            self.assertEqual(cmd[1:3], ["-t", "7"], cmd[:4])
+        # An adb without transport ids: by serial, as before.
+        devices["out"] = "List of devices attached\nabc\tdevice\n"
+        c.status()
+        seen.clear()
+        c.asset("font-default")
+        for cmd in seen:
+            self.assertEqual(cmd[1:3], ["-s", "abc"], cmd[:4])
+
     def test_an_interrupted_read_leaves_nothing_behind_for_long(self):
         """A pulled cable can leave the copy in /tmp: the asset script ignores
         the hang-up and removes any copy a read left before it starts."""
