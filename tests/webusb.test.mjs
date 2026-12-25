@@ -1305,6 +1305,7 @@ test('assets: a read that answers after an unplug or a swap keeps nothing from t
 // transports (readTmp in the rules): decoded the same way as the local
 // server decodes it, and cut off past the cap when a console prints more.
 test('assets: read as capped hex text, cut off past the cap', async () => {
+  const R = makeRules(RULES);
   for (const shellV2 of [true, false]) {
     let asked = 0;
     const fake = new FakeAdbd({
@@ -1312,6 +1313,8 @@ test('assets: read as capped hex text, cut off past the cap', async () => {
       shell: async (cmd) => {
         if (cmd.includes('od -An -v')) {
           asked++;
+          // The console checks the size against the font limit before od starts.
+          assert.ok(cmd.includes(R.script('readTmp', { path: R.assetFile('font-default'), limit: String(R.assetLimit('font-default')) })), cmd);
           return { out: '2097152\n' + ' 41'.repeat(1 << 22), code: 0 };
         }
         if (cmd.includes('K=icon')) return { out: shellV2 ? 'ttf\n' : `ttf\n${RULES.exitMarker}0\n`, code: 0 };

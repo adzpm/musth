@@ -456,7 +456,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
         let text;
         try {
-          text = await run(c, 'readTmp', { path }, 60000, R.hexCap(R.assetLimit(name)));
+          text = await run(c, 'readTmp', { path, limit: String(R.assetLimit(name)) }, 60000, R.hexCap(R.assetLimit(name)));
         } catch (e) {
           // Cut off at the cap: more than the limit allows.
           if (e instanceof AdbError && /printed too much/.test(e.message)) throw new Error(R.json.exitCodes['14']);

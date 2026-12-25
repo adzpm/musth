@@ -1074,7 +1074,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         before = set(os.listdir(tempfile.gettempdir()))
         cap = self.cmod.hex_cap(self.cmod.asset_limit("font-default"))
         with self.assertRaises(ConsoleError) as e:
-            c.shell_capped(self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin"), cap)
+            c.shell_capped(self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin", limit=str(self.cmod.asset_limit("font-default"))), cap)
         self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
         self.assertLessEqual(sum(read), cap + 2 * 65536, "cut off within a read of the cap")
         self.assertEqual(set(os.listdir(tempfile.gettempdir())), before, "nothing written here")
@@ -1086,12 +1086,12 @@ class ConsoleScriptsInShell(unittest.TestCase):
         data = bytes(range(256)) * 9 + b"\x00" * 40
         src = os.path.join(self.tmp, "musth-asset-font-default.bin")
         self.write(src, data)
-        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin").replace("/tmp/", self.tmp + "/")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
         out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
         self.assertEqual(self.cmod.decode_hex(out.decode(), limit), data)
         # A directory or a link is not read.
         os.makedirs(os.path.join(self.tmp, "musth-asset-bar-volume-1.bin"))
-        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", self.tmp + "/")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-bar-volume-1.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
         self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
 
     def test_a_new_link_for_every_plugging_in(self):
