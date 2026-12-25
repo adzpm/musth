@@ -226,7 +226,9 @@ test('Chrome renders the recorded bytes (the page\'s own web/sfx.js)', async (t)
         throw new Error(/no Chromium/.test(e.message) ? `no Chrome (${e.message})` : e.message);
       }
       await b.send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/__polish.html` });
-      for (let i = 0; i < 100 && !(await polish.evaluate(b, 'document.readyState === "complete"').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+      // Wait on the page itself (no time limit: the ceiling only guards
+      // against a browser that hangs).
+      await polish.waitFor(() => polish.evaluate(b, 'location.pathname === "/__polish.html" && document.readyState === "complete"'), 'the page loading in Chrome');
       return await polish.evaluate(b, `(async () => {
         const sfx = await import('/sfx.js');
         const cases = ${JSON.stringify(cases)};

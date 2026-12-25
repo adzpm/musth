@@ -85,13 +85,6 @@ function serve() {
   });
   return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok(srv)));
 }
-async function freePort() {
-  const s = createServer();
-  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  const { port } = s.address();
-  await new Promise((ok) => s.close(ok));
-  return port;
-}
 
 // Prefs for a browser that only talks to this process: every connection
 // goes to a proxy that is not there, except 127.0.0.1; no updates, reports,
@@ -120,12 +113,20 @@ export async function firefoxSums(cases, names) {
   const srv = await serve();
   const profile = await mkdtemp(join(tmpdir(), 'musth-firefox-'));
   await writeFile(join(profile, 'user.js'), Object.entries(PREFS).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n') + '\n');
-  const port = await freePort();
-  const proc = spawn(bin, ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', String(port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Port 0: Firefox picks a free port itself and says which ("WebDriver
+  // BiDi listening on ws://…" on stderr, and WebDriverBiDiServer.json in the
+  // profile), so no two runs can race for one.
+  const proc = spawn(bin, ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let said = '';
-  proc.stderr.on('data', (d) => (said = (said + d).slice(-3000)));
+  let heard = '';
+  proc.stderr.on('data', (d) => {
+    heard += d;
+    said = (said + d).slice(-3000);
+  });
   let failed = null;
+  let exited = false;
   proc.on('error', (e) => (failed = e));
+  proc.on('exit', () => (exited = true));
   let ws = null;
   const close = async () => {
     try {
@@ -133,24 +134,32 @@ export async function firefoxSums(cases, names) {
     } catch {
       /* closed */
     }
+    const gone = exited ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
     proc.kill();
     srv.close();
-    await new Promise((r) => setTimeout(r, 300));
-    await rm(profile, { recursive: true, force: true });
+    // Gone before its profile is removed; the ceiling only guards a hang.
+    const { waitFor } = await import('./polish.mjs');
+    let down = false;
+    gone.then(() => (down = true));
+    await waitFor(() => down, 'Firefox exiting', { ceiling: 60000 }).catch(() => proc.kill('SIGKILL'));
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   try {
-    for (let i = 0; i < 600 && !ws && !failed; i++) {
-      try {
-        ws = await new Promise((ok, fail) => {
-          const s = new WebSocket(`ws://127.0.0.1:${port}/session`);
-          s.onopen = () => ok(s);
-          s.onerror = () => fail(new Error('not yet'));
-        });
-      } catch {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    if (!ws) throw new Error(`Firefox did not start (${bin})${failed ? `: ${failed.message}` : ''}${said.trim() ? `: ${said.trim()}` : ''}`);
+    const { waitFor } = await import('./polish.mjs');
+    const stop = () => (failed || exited ? new Error(`Firefox did not start (${bin})${failed ? `: ${failed.message}` : ''}${said.trim() ? `: ${said.trim()}` : ''}`) : null);
+    const url = await waitFor(async () => {
+      const m = heard.match(/WebDriver BiDi listening on (ws:\/\/[^\s]+)/);
+      if (m) return m[1];
+      const f = join(profile, 'WebDriverBiDiServer.json');
+      if (!existsSync(f)) return null;
+      const j = JSON.parse(await readFile(f, 'utf8'));
+      return j.ws_port ? `ws://${j.ws_host || '127.0.0.1'}:${j.ws_port}` : null;
+    }, `Firefox starting (${bin})`, { stop });
+    ws = await waitFor(() => new Promise((ok) => {
+      const s = new WebSocket(`${url.replace(/\/$/, '')}/session`);
+      s.onopen = () => ok(s);
+      s.onerror = () => ok(null);
+    }), 'Firefox accepting a session', { stop });
     let id = 0;
     const pending = new Map();
     ws.onmessage = (e) => {
