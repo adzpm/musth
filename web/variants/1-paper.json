@@ -399,5 +399,16 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "air",
+    "tune": "breath",
+    "level": -5,
+    "pitch": 0,
+    "length": 90,
+    "bright": 35,
+    "space": 10,
+    "silent": []
   }
 }

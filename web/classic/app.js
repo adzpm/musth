@@ -54,7 +54,7 @@ function makeRow(spec, prefix = 'c-') {
     }
     changed(path);
   };
-  let sync;
+  let sync = () => {};
   if (kind === 'color') {
     const picker = document.createElement('input');
     picker.type = 'color';

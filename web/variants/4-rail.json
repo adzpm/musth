@@ -417,5 +417,16 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "soft",
+    "tune": "bloom",
+    "level": -5,
+    "pitch": 5,
+    "length": 75,
+    "bright": 65,
+    "space": 5,
+    "silent": []
   }
 }

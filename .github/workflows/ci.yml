@@ -33,7 +33,11 @@ jobs:
       # must not pass quietly.
       - name: unzip is present
         run: command -v unzip
+      # The sound test renders in a browser too (tools/polish.mjs finds it);
+      # the runner's Google Chrome, named so the test never skips here.
       - name: Node tests
+        env:
+          MUSTH_CHROME: /usr/bin/google-chrome
         run: node --test 'tests/*.test.mjs'
       - name: Python tests
         run: python3 -m unittest -v tests.test_server

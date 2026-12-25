@@ -10,6 +10,7 @@ import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
 import { wavRebuild, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
+import { SET_IDS, TUNE_IDS, SOUND_DEFAULTS, soundSettings, soundWav } from './sfx.js';
 import { FONTS } from './fonts.js';
 import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
@@ -100,6 +101,35 @@ function bytesBase64(bytes) {
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+// The theme's sounds (sfx.js): `on` false writes no sound at all; `set` is a
+// built-in set or 'none' (only your own files, as before built-in sets);
+// `tune` the signatures' and the confirm and back pair's tune ('' for the
+// set's own); level, pitch, length, brightness and space shape the whole set; `silent`
+// lists the sounds left out on purpose. Your own WAVs are t.sounds and win
+// over the set.
+export function defaultSound() {
+  return { on: true, set: 'none', tune: '', level: SOUND_DEFAULTS.level, pitch: SOUND_DEFAULTS.pitch, length: SOUND_DEFAULTS.length, bright: SOUND_DEFAULTS.bright, space: SOUND_DEFAULTS.space, silent: [] };
+}
+function cleanSound(v) {
+  const out = defaultSound();
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  if (typeof v.on === 'boolean') out.on = v.on;
+  if (v.set === 'none' || SET_IDS.includes(v.set)) out.set = v.set;
+  // '' plays the set's own tune.
+  if (TUNE_IDS.includes(v.tune)) out.tune = v.tune;
+  const s = soundSettings(v);
+  for (const k of ['level', 'pitch', 'length', 'bright', 'space']) if (v[k] !== undefined) out[k] = s[k];
+  if (Array.isArray(v.silent)) out.silent = SOUND_NAMES.filter((n) => v.silent.includes(n));
+  return out;
+}
+// What the console gets for one sound: 'own' (your file), 'builtin' (the
+// set's), or 'silent' (no file: left out on purpose, or no set chosen).
+export function soundState(t, name) {
+  if (t.sounds[name]) return 'own';
+  if (t.sound.set === 'none' || t.sound.silent.includes(name)) return 'silent';
+  return 'builtin';
+}
+
 function cleanSounds(v) {
   const out = {};
   if (!v || typeof v !== 'object') return out;
@@ -220,8 +250,10 @@ export const DEFAULT_THEME = {
   // its fill form. A file without them is a musth-icon theme.
   icons: { stroke: 1.75, tint: true, custom: {}, set: 'musth', buttons: 'disc', focusFill: false },
   boxart: { listWidth: 380 },
-  // Boot logo, charge, reboot and shutdown pictures, and theme sounds.
+  // Boot logo, charge, reboot and shutdown pictures, theme sounds (the
+  // built-in set and its controls) and your own WAVs.
   boot: defaultBoot(),
+  sound: defaultSound(),
   sounds: {},
   // Per-part colours: { slot id: colour id } for a link to a named colour,
   // { slot id: value } for a part's own colour (and opacities).
@@ -706,7 +738,7 @@ export function normalize(input) {
   }
   for (const group of Object.keys(out)) {
     const def = out[group];
-    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides' || group === 'boot' || group === 'sounds') continue;
+    if (!def || typeof def !== 'object' || Array.isArray(def) || group === 'links' || group === 'overrides' || group === 'boot' || group === 'sound' || group === 'sounds') continue;
     const given = src[group] && typeof src[group] === 'object' ? src[group] : {};
     for (const key of Object.keys(def)) {
       const path = `${group}.${key}`;
@@ -746,6 +778,7 @@ export function normalize(input) {
     if (out.font.charge === 'own') out.font.charge = '';
   }
   out.boot = cleanBoot(src.boot);
+  out.sound = cleanSound(src.sound);
   out.sounds = cleanSounds(src.sounds);
   settleSlots(out, src.links);
   return out;
@@ -1595,6 +1628,7 @@ function trimLater(saved) {
     for (const k of ['set', 'buttons', 'focusFill']) if (saved.icons[k] === d[k]) delete saved.icons[k];
   }
   if (saved.geo && saved.geo.headerIconSize === 0) delete saved.geo.headerIconSize;
+  if (saved.sound && JSON.stringify(saved.sound) === JSON.stringify(defaultSound())) delete saved.sound;
   if (saved.font) {
     if (saved.font.own === '') delete saved.font.own;
     if (saved.font.charge === '') delete saved.font.charge;
@@ -1759,8 +1793,16 @@ export function themeEntries(input, assets = {}) {
     add(`${RES}/image/${role}.png`, bytes);
     add(`${role}.json`, splashJson(t));
   }
-  // Sounds (common/platform/audio.c), checked when they were added.
-  for (const n of SOUND_NAMES) if (t.sounds[n]) add(`sound/${n}.wav`, dataBytes(t.sounds[n]));
+  // Sounds (common/platform/audio.c loads sound/<name>.wav): your own,
+  // checked and rebuilt when they were added, or the built-in set's,
+  // synthesised now. None at all with sounds off; a silent one has no file.
+  if (t.sound.on) {
+    for (const n of SOUND_NAMES) {
+      const st = soundState(t, n);
+      if (st === 'own') add(`sound/${n}.wav`, dataBytes(t.sounds[n]));
+      else if (st === 'builtin') add(`sound/${n}.wav`, soundWav(n, t.sound));
+    }
+  }
 
   const saved = clone(t);
   if (saved.wallpaper.image) saved.wallpaper.image = '';

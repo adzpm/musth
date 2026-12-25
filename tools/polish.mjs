@@ -83,7 +83,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const PAGE = `<!doctype html><meta charset="utf-8"><meta name="musth-token" content="off"><title>polish</title>
 <body><script type="module">import '/__polish/page.js';</script>`;
 
-function serve(web, port) {
+export function serve(web, port) {
   const srv = createServer(async (req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -138,43 +138,73 @@ async function findChrome() {
 // with the process on every way out (an error at start-up, Ctrl-C).
 const OFFLINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-pings', '--disable-domain-reliability', '--disable-features=OptimizationHints,MediaRouter'];
 
-async function launch() {
+// Wait for a condition, checking every 50 ms. The ceiling is only a guard
+// against something that never happens (a browser that hangs): it is not a
+// time limit anything is held to, so it is generous, and a slow, loaded
+// machine only waits longer. `stop()` may return an Error that ends the
+// wait at once (a browser that exited).
+export async function waitFor(check, what, { ceiling = 300000, stop = () => null } = {}) {
+  const until = Date.now() + ceiling;
+  for (;;) {
+    const halt = stop();
+    if (halt) throw halt;
+    let timer;
+    const late = new Promise((r) => (timer = setTimeout(() => r(null), Math.max(0, until - Date.now()))));
+    const v = await Promise.race([Promise.resolve().then(check).catch(() => null), late]);
+    clearTimeout(timer);
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`${what} did not happen within ${ceiling / 1000} s (a guard against hanging)`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+export async function launch() {
   const bin = await findChrome();
   const profile = await mkdtemp(join(tmpdir(), 'musth-polish-'));
-  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let ws = null;
   let closed = false;
   let failed = null;
+  // The browser's last words, for the message when it does not start.
+  let said = '';
+  proc.stderr.on('data', (d) => (said = (said + d).slice(-4000)));
   proc.on('error', (e) => (failed = e));
+  proc.on('exit', (code) => {
+    if (!closed && !failed) failed = new Error(`it exited (${code})`);
+  });
   const close = async () => {
     if (closed) return;
     closed = true;
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     if (ws) ws.close();
+    // Wait for the browser to be gone before its profile is removed (it
+    // writes there until it exits); the ceiling only guards a hang.
+    const gone = proc.exitCode !== null || proc.signalCode !== null ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
     proc.kill();
-    await new Promise((r) => setTimeout(r, 200));
-    await rm(profile, { recursive: true, force: true });
+    let down = false;
+    gone.then(() => (down = true));
+    await waitFor(() => down, 'the browser exiting', { ceiling: 60000 }).catch(() => proc.kill('SIGKILL'));
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   const onSignal = () => close().finally(() => process.exit(130));
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   try {
-    return await connect(proc, profile, close, (s) => (ws = s), bin, () => failed);
+    return await connect(proc, profile, close, (s) => (ws = s), bin, () => failed, () => said);
   } catch (e) {
     await close();
     throw e;
   }
 }
 
-async function connect(proc, profile, close, keep, bin, failed) {
+async function connect(proc, profile, close, keep, bin, failed, said) {
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !existsSync(portFile) && !failed(); i++) await new Promise((r) => setTimeout(r, 50));
-  if (failed()) throw new Error(`the browser did not start (${bin}): ${failed().message}`);
-  if (!existsSync(portFile)) throw new Error(`the browser did not start (${bin})`);
-  const [port] = (await readFile(portFile, 'utf8')).split('\n');
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  const page = list.find((x) => x.type === 'page');
+  const stop = () => (failed() ? new Error(`the browser did not start (${bin}): ${failed().message}${said().trim() ? `: ${said().trim()}` : ''}`) : null);
+  // The port file is written once the browser listens; wait until it holds
+  // a port, then until the browser lists its page.
+  const port = await waitFor(async () => existsSync(portFile) && /^\d+\n/.test(await readFile(portFile, 'utf8')) && (await readFile(portFile, 'utf8')).split('\n')[0], `the browser starting (${bin})`, { stop });
+  const page = await waitFor(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'page'), 'the browser listing its page', { stop });
   const ws = keep(new WebSocket(page.webSocketDebuggerUrl));
   await new Promise((ok, fail) => {
     ws.onopen = ok;
@@ -199,7 +229,7 @@ async function connect(proc, profile, close, keep, bin, failed) {
   return { send, close, bin };
 }
 
-async function evaluate(b, expr) {
+export async function evaluate(b, expr) {
   const r = await b.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text} ${r.exceptionDetails.exception ? r.exceptionDetails.exception.description : ''}`);
   return r.result.value;
@@ -228,11 +258,7 @@ export async function run(o) {
     await b.send('Page.enable');
     await b.send('Runtime.enable');
     await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/__polish.html` });
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(b, 'window.polishReady === true').catch(() => false)) break;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    if (!(await evaluate(b, 'window.polishReady === true'))) throw new Error('the harness page did not load');
+    await waitFor(() => evaluate(b, 'window.polishReady === true'), 'the harness page loading');
     const shots = shotList();
     for (const v of themes) {
       const dir = join(o.out, v.name);
@@ -274,7 +300,7 @@ async function withPage(fn) {
   try {
     b = await launch();
     await b.send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/__polish.html` });
-    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => evaluate(b, 'window.polishReady === true'), 'the harness page loading');
     return await fn(b);
   } finally {
     if (b) await b.close();

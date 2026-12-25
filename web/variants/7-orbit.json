@@ -1087,5 +1087,16 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "soft",
+    "tune": "echo",
+    "level": -4,
+    "pitch": -4,
+    "length": 110,
+    "bright": 45,
+    "space": 35,
+    "silent": []
   }
 }

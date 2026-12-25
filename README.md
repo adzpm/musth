@@ -63,7 +63,7 @@ One window in three columns:
   first, in the page, and Cancel or Esc keeps everything; `Open…` asks the
   same way. Undo goes back across the switch. `Screens` the main menu,
   content list, settings and passcode screens as live thumbnails plus the
-  icon library, `Over the screen` every window muOS draws over a screen
+  icon and sound libraries, `Over the screen` every window muOS draws over a screen
   (click again to hide; a window the console never shows over the current
   screen, such as the keyboard over the passcode screen, is greyed out), and
   `Parts on this screen` a list of the parts the current screen draws, so a
@@ -88,7 +88,10 @@ page menu with the keys and a link to the classic page at `/classic/` (the
 previous layout, kept for now).
 
 Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
-controls, `web/defs.js` says which control edits which part, `web/zoom.js`
+controls, `web/defs.js` says which control edits which part, `web/sfx.js`
+makes the built-in sounds, `web/soundlib.js` is the sound library and the
+preview's playing, `web/sound-rules.js` says which sound the console plays
+when, `web/zoom.js`
 and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
 resets a part, `web/console.js` is the only place that talks to a console
 (a transport with status, send, capture, put back and remove: the local
@@ -101,9 +104,10 @@ Everything loads by relative paths and the variants are plain files in
 editing, variants, open, save and export work there, and sending goes over
 WebUSB (see Start).
 
-The page remembers the theme, the screen, the overlay, the zoom and which
-sections are open between reloads (browser storage; a theme too big for it,
-such as one with a long video, keeps only the page state and says so).
+The page remembers the theme, the screen, the overlay, the zoom, whether the
+preview plays sounds and which sections are open between reloads (browser
+storage; a theme too big for it, such as one with a long video, keeps only
+the page state and says so).
 
 ### Zoom
 
@@ -125,8 +129,8 @@ thin at any zoom.
 ### What undo covers
 
 Every change to the theme: settings, part colours and links, the named
-colours (add, rename, change, remove), icon replacements, wallpaper pictures
-and videos, the name, starting from a variant and opening a file. Moves of
+colours (add, rename, change, remove), icon replacements, the sounds and
+their settings, wallpaper pictures and videos, the name, starting from a variant and opening a file. Moves of
 one slider in quick succession are one step. Not covered: the screen,
 overlay, zoom and preview-only switches (page state, not the theme) and
 console actions (a theme sent to the console stays sent; `Put back` undoes
@@ -162,9 +166,14 @@ that on the console). Undo history starts afresh on reload.
   and the preview plays it. It costs about 150 KB for a 10 s built-in loop
   plus a 300–350 KB first-frame picture.
 - **Preview keys**: `1`–`4` switch screens, `5` opens the icon library,
-  arrow keys move the focus, Esc lets go of the part; long names scroll as
-  the console's default does. The preview uses the same layout numbers the
-  exporter writes.
+  `6` the sound library, arrow keys move the focus, Enter, Backspace and `M`
+  are the console's A, B and Menu, Esc lets go of the part; long names scroll
+  as the console's default does. The preview uses the same layout numbers the
+  exporter writes, and plays the theme's sounds as the console would (see
+  Sounds).
+- **Sounds**: six built-in sets that musth synthesises itself, shaped by
+  tune, level, pitch, length, brightness and space; each of the twelve sounds can
+  also be your own WAV or silent, in the sound library (key `6`).
 - **Preview switches**: the screen title, and the Bluetooth and Wi-Fi icons
   the console shows in the header's status row (before the battery, when its
   Interface Options show them and the radio is on), can be switched on in
@@ -326,7 +335,7 @@ glyph/LICENSE-bootstrap-icons.txt    with Bootstrap Icons
 640x480/image/background.mp4, wall/default.png   ... or on every screen
 640x480/image/screensaver.mp4        when the moving background is also the screensaver
 640x480/image/{bootlogo,charge,reboot,shutdown}.png, <role>.json   only for pictures that are not the console's own
-sound/<name>.wav                     only for the sounds you added
+sound/<name>.wav                     the built-in set's or your own; none for a silent one, none at all with sounds off
 ```
 
 Screens other than these use the system's own glyphs (muOS falls back to
@@ -659,17 +668,112 @@ screens only: `theme.sh` looks under `<theme>/<width>x<height>/image` and then
 
 ## Sounds
 
-Optional WAV files for the twelve sounds `common/platform/audio.c` loads:
-navigate, confirm, back, option, error, info_open, info_close, keypress,
-muos, startup, reboot, shutdown, written as `sound/<name>.wav`. They play only
-when the console's Navigation Sound (Configuration › Customisation) is set to
-Theme. SDL_mixer converts any plain PCM file to the console's output (44100
-Hz, stereo); the page accepts PCM 8, 16, 24 or 32-bit and 32-bit float, mono or
-stereo, 8000 to 96000 Hz, at most 5 seconds (the console waits at most that
-long for the reboot and shutdown sounds) and 1 MB, and says why a file is
-refused. musth bundles no sounds.
+The twelve sounds `common/platform/audio.c` loads: navigate, confirm, back,
+option, error, info_open, info_close, keypress, muos, startup, reboot,
+shutdown, written as `sound/<name>.wav`. The console plays them only when its
+Navigation Sound (Configuration › Customisation) is set to Theme; on a new
+console it is Disabled.
 
-Every sound is rebuilt by the page, whether it was picked with the file
+**Built-in sets.** musth makes six sets itself (`web/sfx.js`), each of all
+twelve sounds as a family: navigation short and quiet, a key press shorter
+still, confirm and back as a rising and a falling pair, an error lower and
+softer rather than harsh, help opening as a rise and closing as a fall, and
+short start-up, reboot and shutdown signatures. Nothing is recorded or
+sampled: every sound is synthesised from oscillators, envelopes, noise from a
+seeded generator and simple filters.
+
+| Set | Its voice | Its own tune |
+| --- | --- | --- |
+| Tick | noise bursts through a resonant band-pass, with a small damped body | Ratchet: clicks that speed up into two rung clacks, or slow down into a knock |
+| Soft | sines with a touch of the second and third harmonic, each rising a semitone and a half into its pitch | Bloom: a chord that opens note by note |
+| Chip | band-limited pulse waves stepping in frames of 1/60 s, a 15-bit noise register; chords are fast arpeggios | Fanfare: a four-note fanfare with an echo; shutdown slides two octaves down |
+| Wood | a marimba bar (modes 1 : 3.93 : 9.24) and hollow wood blocks | Steps: a phrase that lands on a chord |
+| Glass | inharmonic bell partials with a slightly detuned twin that beats slowly | Chime: rising bells that settle on a sixth |
+| Air | noise through a moving band-pass, with a soft whistle on its centre | Breath: swishes that glide between the notes |
+
+**Tunes.** Start-up, reboot, shutdown and the confirm and back pair are
+tunes: notes and their timing, which any set plays in its own voice. There
+are nine (the six above and Echo, Abacus and Beeper), and no two share a
+melody (the same intervals, in any key) or a rhythm (as many notes, every gap
+within 20 %) in any of those five sounds; the nine variants each have their
+own. The other seven sounds belong to the set.
+
+Every set plays every tune whole:
+- **Register.** On a set other than the one it was written for, a tune
+  moves by whole octaves to where most of its notes fall in that set's
+  range (its melody and rhythm stay the same).
+- **Ties.** A tie is a glide on Air and Chip. On the sets that cannot glide
+  (Soft, Wood, Glass, Tick) it is a run of quieter notes a minor third apart,
+  ending on the tied note.
+- **Tick.** On a tune other than its own Ratchet, Tick rings every click a
+  little so the melody carries.
+
+The tests hold all 54 pairs of set and tune to the same rules as the
+variants.
+
+The controls shape the whole set at once, as line width does the icons:
+**Tune**, **Level** (−18 to 0 dB), **Pitch** (±12 semitones), **Length**
+(50–200 %, every decay and ring), **Brightness** (the tone and a low-pass from
+2.8 to 8.4 kHz) and **Space** (a small room; navigate, key press and option
+get little of it, so a roomy set still scrolls cleanly). Each sound has a
+longest length (navigate 0.2 s, key press 0.12 s … start-up 1.6 s); Length
+and Space stop there with a fade over the last quarter: at the defaults 2 of
+the 72 sounds of the six sets reach it, at Length 200 35, at Space 100 45. At
+the top of Level, Tick's sharp clicks meet the −1 dBFS ceiling, so the last
+dB or two of Level make little difference there.
+
+Each sound is held to the same craft:
+- **Loudness as a handheld hears it.** Every sound is matched on the
+  loudest 50 ms of what a small speaker plays: a second-order high-pass at
+  800 Hz (Q 0.9), a second-order low-pass at 7 kHz and the ear's A-weighting
+  (over that band a first-order high-pass at 738 Hz). Each sits at the set's
+  level, navigate and option 3 dB lower and key press 5 dB lower, so a low
+  error is not the sound that vanishes.
+- every sample under −1 dBFS;
+- a fourth-order high-pass at 280 Hz (little energy where a handheld's
+  speaker only rattles, and no DC);
+- nothing piercing (pitches above 4 kHz rise ever more slowly, partials
+  above 6 kHz are softened);
+- raised-cosine fades, so the first and last samples are zero.
+
+`Sounds on` off writes no sound at all.
+
+The synthesis is plain arithmetic, so the same settings give the same bytes
+in every engine: sine, exp, log, square root, powers, floor, round, abs, min
+and max are all the file's own, written with plain operators (the standard
+leaves the last bit of most maths functions to the engine).
+`tests/sounds.test.mjs` reads `web/sfx.js` as tokens:
+- no identifier or string may name `Math`, the global object
+  (`globalThis`, `window` and the like) or a way round to them;
+- it refuses the `**` operator and dynamic imports;
+- its only import is the sound names.
+
+As a second line, the checksums of every sound for 75 settings (each set's
+defaults and far ends, every variant, every set with every other tune) are
+checked in Node, in Chrome and Firefox (on CI, both required there) and in
+JavaScriptCore (`jsc`, where it is found, as on macOS). Web Audio only plays
+them.
+
+**What is exported.** Built-in sounds are made again at export, by the page
+and by `tools/export.mjs` alike; the theme file and the kept draft hold only
+the choices (`sound`: on, set, the controls, the silent ones). A theme file
+from before built-in sets opens as it was: its own WAVs, no set. They are
+16-bit mono PCM at 22050 Hz, exactly half the console's 44100 Hz:
+`Mix_LoadWAV` converts each chunk to the output (44100 Hz stereo, 32-bit
+float) when it loads, resampling by an exact 2:1 with SDL's own filter and
+copying the one channel to both. The energy of every sound lies under 8.4
+kHz (at most 0.2 % above 8 kHz in a bundled sound; the Chip pulses' aliases
+sit at 9–10 kHz, 20 dB and more under the note), well inside what 22050 Hz
+holds. A bundled variant's twelve sounds weigh 175–330 KB, stored
+uncompressed like every WAV.
+
+**Your own files.** Optional WAVs for any of the twelve, from the sound
+library: SDL_mixer converts any plain PCM file to the console's output; the
+page accepts PCM 8, 16, 24 or 32-bit and 32-bit float, mono or stereo, 8000
+to 96000 Hz, at most 5 seconds (the console waits at most that long for the
+reboot and shutdown sounds) and 1 MB, and says why a file is refused.
+
+Every own sound is rebuilt by the page, whether it was picked with the file
 chooser or came in an opened theme file: the console gets a canonical WAV
 this page wrote (one format chunk and one data chunk, 16-bit PCM at the
 file's own rate and channels, nothing before or after the data), never the
@@ -678,6 +782,70 @@ sound that cannot be rebuilt within the limits is refused with the reason.
 WAVs are stored in the archive without compression; nothing in an archive
 musth writes is packed past 100:1, so neither muOS's own install check
 (1000:1, `script/var/zip.sh`) nor musth's (200:1) can refuse it.
+
+**Sound library** (key `6`): the twelve sounds grouped by when the console
+plays them, each with when it sounds in plain words, its waveform in the
+theme's colours, its length, a play button and what the console gets:
+`Built-in`, `Your file…` or `Silent` (no file: nothing plays). Click a row
+to replace its sound with a WAV; Space on a row plays it. `Play all` plays
+them in turn.
+
+**The preview plays them.** With `Sound on` (above the preview; remembered
+with the page), the preview plays what the console would: arrows are the
+D-pad, Enter is A, Backspace is B, `M` is Menu, and windows shown from Over
+the screen sound as the console does when it shows or leaves them. A moves
+from the main menu into its screens and B back out, as on the console.
+Nothing plays until a key is pressed or something is clicked; if the browser
+still holds sound back, the page says so and plays nothing rather than a
+burst later. It sounds only where the console does:
+
+- **Arrows.** An arrow sounds, and moves the preview's focus, only where the
+  console's would step: up and down on every list; left and right on a main
+  menu laid out as a grid, row or rail, and on picture menus as their D-pad
+  pattern moves; never on the content, applications, settings and
+  information lists, which ignore them. On the passcode screen every arrow
+  sounds: up and down change a digit, left and right move between digits.
+- **Passcode.** A plays done for the code shown when the screen opens, and
+  the error once a digit has been changed.
+- **Dialogues.** A confirm dialogue opens with No focused, as the preview
+  draws it. Up and down move between No and Yes, with navigate, and A then
+  answers with confirm for Yes or help-closes for No. The preview's drawing
+  keeps No focused.
+- **Not reached in the preview:** option (no preview screen has values; it
+  plays from the library).
+
+Where the preview simplifies:
+- Menu on the content list opens the console's actions dialogue, which
+  sounds the same as the help window the preview shows.
+- B on the passcode screen returns the preview to the main menu. The console
+  returns to whatever asked for the code.
+
+When the 2606.0 frontend plays each (tag `2606.0_Andromeda`; every one of
+the twelve is played somewhere):
+
+| Sound | When | Where in the frontend |
+| --- | --- | --- |
+| navigate | the D-pad steps the focus: up and down in lists, every arrow on a grid main menu or as the D-pad pattern moves, a dialogue's buttons (one axis), keyboard keys, passcode digits; B on the main menu, which moves to the first item. Silent where an arrow does nothing (left and right on a list) | `module/muxshare.c` gen_step_movement, `muxlaunch.c` list_nav_move and handle_left/right, `common/ui/navigation/list_nav.c`, `common/ui/dialogue.c` dialogue_handle_dpad, `osk.c` key_up…, `muxpass.c` |
+| confirm | A opens an item; yes in a dialogue; A on a keyboard field | `muxlaunch.c`, `muxplore.c` process_load, `muxconfig.c`, `muxapp.c`, `muxinfo.c` handle_a, `dialogue.c` dialogue_play_dismiss |
+| back | B leaves a screen (not the main menu, not the boot passcode); the keyboard closes | `muxplore.c`, `muxconfig.c`, `muxapp.c`, `muxinfo.c`, `muxpass.c` handle_b, `osk.c` close_osk |
+| option | left and right change a setting's value; the keyboard's layout key | `common/ui/nav.c` move_option, `osk.c` key_swap |
+| error | something that cannot be done: a wrong passcode, a game-only action on a folder, a full text field | `muxpass.c` handle_a, `muxplore.c` handle_x / handle_y, `osk.c` key_space, … |
+| info_open | Menu opens the help window or an item's information | `muxlaunch.c`, `muxplore.c`, `muxconfig.c` handle_help, `muxshare.c` show_content_information |
+| info_close | the help window or a message closes; no or B in a dialogue | `muxshare.c` handle_msgbox_dismiss, `dialogue.c` dialogue_play_dismiss |
+| keypress | a key, backspace or space on the on-screen keyboard | `osk.c` key_backspace / key_space, `muxnetprofile.c`, `muxrtc.c` |
+| muos | the right passcode; something removed (a theme, an archive, a screenshot, a collection or history entry) | `muxpass.c` handle_a, `muxtheme.c`, `muxarchive.c`, `muxshot.c`, `muxcollect.c`, `muxhistory.c` |
+| startup | once per boot, only with Startup Chime on (Customisation; off by default) and no boot passcode | `module/muxfrontend.c` init_audio |
+| reboot, shutdown | with the reboot or shutdown picture, before the console restarts or switches off; it waits for the sound, 5 s at most | `muxfrontend.c` module_exit, `common/platform/audio.c` play_sound_wait |
+
+**Hearing them on the console.** Set Configuration › Customisation ›
+Navigation Sound to Theme (and Startup Chime on, to hear start-up), choose
+the theme in Theme Picker, then: the D-pad anywhere (navigate), A on a main
+menu item (confirm), B in a list (back), left or right on a value in
+General Settings (option), Menu (help opens) and B (help closes), a wrong
+passcode (error) and the right one (done) on a passcode screen, typing in
+Wi-Fi network's keyboard (key press), Reboot or Shutdown on the main menu,
+and a restart for start-up. The page reads no sound setting from the
+console: Navigation Sound is not among what its status check reads.
 
 ## Fonts and icons
 
@@ -811,6 +979,15 @@ every counter or mark cut out of a solid shape stays 60 % open somewhere). The
 shipped path data is checked against hashes pinned beside the source files.
 `tools/icon-geom.mjs` measures the paths without a browser.
 
+`node tools/sounds.mjs --out DIR` writes every built-in set and every
+variant's sounds as WAVs, with a waveform and spectrogram of each and a page
+of their lengths, levels and spectra; `--sums tests/vectors/sound-sums.json`
+records the checksums the tests hold the sounds to, after a deliberate change
+to a sound. The sound tests render them again in Chrome, in Firefox over WebDriver
+BiDi and in JavaScriptCore's `jsc` (`tools/engines.mjs`), each when it is
+found (`$MUSTH_FIREFOX`, `$MUSTH_JSC`); CI has Chrome and Firefox and
+requires both.
+
 `node tools/polish.mjs --out DIR` draws every screen and window of every
 variant with the page's renderer at 640×480 and writes the PNGs, 1× and 3×
 contact sheets and the layout numbers, using a Chromium-based browser it
@@ -820,7 +997,8 @@ finds (Playwright's cached headless shell, Chromium or Chrome; or
 where its ink is.
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
-preview image). It cannot draw or re-encode pictures, so it refuses a theme
+preview image). It renders the built-in sounds as the page does, to the same
+bytes (see Sounds). It cannot draw or re-encode pictures, so it refuses a theme
 with own pictures, drawn pictures, own wallpapers or boot pictures. Two kinds
 of media it can only pass on as they are need a flag that says you accept
 them: a font of the theme's own (`--accept-own-font`, see Fonts and icons)

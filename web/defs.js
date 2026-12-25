@@ -4,11 +4,13 @@
 // each page draws its own controls from these specs.
 
 import { FONTS } from './fonts.js';
+import { SOUND_SETS, SOUND_RANGES, TUNES, SET_TUNE } from './sfx.js';
 import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
 const lineIcons = (t) => t.icons.set !== 'bootstrap';
 const bootstrapIcons = (t) => t.icons.set === 'bootstrap';
+const builtIn = (t) => t.sound.on && t.sound.set !== 'none';
 const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
 
 // Each control edits one path of the theme model.
@@ -51,8 +53,19 @@ export const GROUPS = [
     ['font.panel', 'range', 'Menu label size', [12, 36, 1]],
   ]],
   ['Sounds', [
-    ['sounds', 'sounds', 'Sounds', null, null,
-      'WAV files the console plays for these actions (sound/<name>.wav). They play only when the console\'s Navigation Sound (Configuration › Customisation) is set to Theme. Plain PCM, mono or stereo, 5 seconds and 1 MB at most; musth bundles no sounds.'],
+    ['sound.on', 'check', 'Sounds on', null, null,
+      'Off: the theme has no sounds at all and the archive has no sound folder, whatever is chosen below.'],
+    ['sound.set', 'select', 'Built-in set', [['none', 'None: only your own files'], ...SOUND_SETS.map(([id, name]) => [id, name])], (t) => t.sound.on,
+      'Sounds musth synthesises itself, all twelve as a family. They are made again from these settings at export (sound/<name>.wav); the theme file keeps only the settings.'],
+    ['sound.tune', 'select', 'Tune', [['', 'The set\'s own'], ...Object.entries(TUNES).map(([id, tune]) => [id, `${tune.name}${Object.values(SET_TUNE).includes(id) ? ` (${SOUND_SETS.find(([sid]) => SET_TUNE[sid] === id)[1]}'s own)` : ''}`])], builtIn,
+      'The notes and the rhythm of the start-up, reboot and shutdown sounds and of the confirm and back pair, played in the set\'s voice.'],
+    ['sound.level', 'range', 'Level, dB', SOUND_RANGES.level, builtIn, 'How loud the whole set is; the console\'s own sound volume comes on top.'],
+    ['sound.pitch', 'range', 'Pitch, semitones', SOUND_RANGES.pitch, builtIn],
+    ['sound.length', 'range', 'Length, %', SOUND_RANGES.length, builtIn, 'How long every sound rings and decays.'],
+    ['sound.bright', 'range', 'Brightness', SOUND_RANGES.bright, builtIn, 'Dark and soft at 0, open and bright at 100.'],
+    ['sound.space', 'range', 'Space', SOUND_RANGES.space, builtIn, 'A small room around the sounds; 0 is dry.'],
+    ['sounds', 'soundSummary', 'Each sound', null, (t) => t.sound.on,
+      'Each of the twelve can be the set\'s, a WAV of your own (plain PCM, mono or stereo, 5 seconds and 1 MB at most) or silent; see the sound library.'],
   ]],
   ['Boot and shutdown', [
     ['boot', 'bootSlots', 'Pictures outside the menus', null, null,
