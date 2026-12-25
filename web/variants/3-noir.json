@@ -265,7 +265,9 @@
     "listTextPadTop": 1,
     "chargeY": 0,
     "counterTop": 71,
-    "gridOffsetY": -24,
-    "labelOffsetY": -24
+    "gridOffsetY": -22,
+    "labelOffsetY": -24,
+    "cellSize": 192,
+    "cellGap": 12
   }
 }
