@@ -39,7 +39,9 @@ any host, at a sub-path or at `/` of a domain of its own.
 It is published at https://musth.adz.pm/ from a container image: a small Go
 server (standard library only, `docker/server/`) on a distroless base serves
 `web/` without `web/classic/`, which needs the local server
-(`docker/Dockerfile`).
+(`docker/Dockerfile`). The page is on port 8080; port 8081 serves only
+`/healthz`, for health probes, and stays answerable when the page's port has
+all the connections it takes.
 
 A release happens one way: a tag `vX.Y.Z` pushed to GitHub runs
 `.github/workflows/release.yml`. It refuses a tag whose commit is not on
@@ -748,8 +750,9 @@ python3 -m unittest tests.test_server
 (cd docker/server && go vet ./... && go test ./...)
 ```
 
-`scripts/check-image.sh http://127.0.0.1:8080` checks a running image from
-outside: status, headers, MIME types, the ETag, `/healthz`, 404s and a 405.
+`scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
+running image from outside: status, headers, MIME types, the ETag, `/healthz`,
+404s and a 405, and that the health port serves only `/healthz`.
 `scripts/rehearse-release.sh` runs the tests, builds, runs, checks and scans
 the image from the committed files, without pushing.
 

@@ -214,6 +214,26 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.modTime, f)
 }
 
+// healthOnly serves /healthz and nothing else, with the same headers; it is
+// the handler of the health listener.
+func (s *site) healthOnly() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		for _, kv := range securityHeaders {
+			h.Set(kv[0], kv[1])
+		}
+		switch {
+		case r.Method != http.MethodGet && r.Method != http.MethodHead:
+			h.Set("Allow", "GET, HEAD")
+			plain(w, http.StatusMethodNotAllowed)
+		case r.URL.Path != healthPath:
+			plain(w, http.StatusNotFound)
+		default:
+			s.health(w, r)
+		}
+	})
+}
+
 // health answers ok while the page's index.html can still be opened.
 func (s *site) health(w http.ResponseWriter, r *http.Request) {
 	f, err := s.root.Open("index.html")

@@ -8,6 +8,9 @@
 # The push uses the repository secrets REGISTRY_USERNAME / REGISTRY_PASSWORD.
 # Tags X.Y.Z are write-once for that user: re-running a release that already
 # pushed fails until the tag is deleted by an admin, or the version is bumped.
+#
+# No step reads or writes the Actions cache (every setup step has its cache
+# switched off), so nothing another workflow cached can reach a release.
 name: Release
 
 on:
@@ -60,6 +63,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - name: unzip is present
         run: command -v unzip
       - name: Node tests
@@ -93,12 +97,14 @@ jobs:
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.77.0
+          cache: false
 
       # No QEMU: every RUN in the Dockerfile is on the build machine's
       # platform. The BuildKit container is pinned by digest.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
+          cache-binary: false
           driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       - name: Build image (linux/amd64)
@@ -114,7 +120,7 @@ jobs:
         run: >-
           docker run -d --rm --name musth-release --read-only
           --cap-drop ALL --security-opt no-new-privileges
-          -p 127.0.0.1:8080:8080 musth:scan-amd64
+          -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 musth:scan-amd64
       - name: Wait until healthy
         run: |
           for _ in $(seq 1 30); do
@@ -124,7 +130,7 @@ jobs:
           docker logs musth-release
           exit 1
       - name: Status, headers, MIME types, 404 and 405
-        run: scripts/check-image.sh http://127.0.0.1:8080
+        run: scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081
       - name: Stop
         if: always()
         run: docker stop musth-release || true
@@ -167,6 +173,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
+          cache-binary: false
           driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       - name: Log in to registry.adz.pm

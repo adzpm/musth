@@ -1,17 +1,20 @@
 #!/bin/sh
 # Checks a running musth server (the container image) from outside:
 #
-#   scripts/check-image.sh http://127.0.0.1:8080
+#   scripts/check-image.sh http://127.0.0.1:8080 [http://127.0.0.1:8081]
 #
 # Status, the security headers on every kind of response, the MIME types of
 # the page's file kinds, the ETag and a 304 for it, /healthz, 404s (a missing
 # file, a file path with a trailing slash, web/classic/ absent), a 405, and the
-# token placeholder left for WebUSB. Reports every difference, then exits 1 if
-# there was one.
+# token placeholder left for WebUSB. With a second URL, the health listener
+# too: /healthz there, and a 404 for anything else. Reports every difference,
+# then exits 1 if there was one.
 set -eu
 
-base=${1:?usage: scripts/check-image.sh BASE_URL}
+base=${1:?usage: scripts/check-image.sh BASE_URL [HEALTH_URL]}
 base=${base%/}
+health=${2:-}
+health=${health%/}
 fail=0
 
 headers() {
@@ -89,6 +92,21 @@ fi
 if [ "$(curl -sS "$base/healthz")" != ok ]; then
 	echo "FAIL /healthz: body is not ok"
 	fail=1
+fi
+if [ -n "$health" ]; then
+	if [ "$(curl -sS "$health/healthz")" != ok ]; then
+		echo "FAIL health listener /healthz: body is not ok"
+		fail=1
+	else
+		echo "ok   health listener GET /healthz -> ok"
+	fi
+	for p in / /index.html /app.js; do
+		code=$(curl -sS -o /dev/null -w '%{http_code}' "$health$p")
+		if [ "$code" != 404 ]; then
+			echo "FAIL health listener GET $p: status $code, want 404"
+			fail=1
+		fi
+	done
 fi
 # Served as a static host serves it: the placeholder stays, so the page uses WebUSB.
 if ! curl -sS "$base/" | grep -q '__MUSTH_TOKEN__'; then

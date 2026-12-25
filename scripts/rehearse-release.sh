@@ -55,8 +55,9 @@ echo "== image for this machine"
 docker buildx build -f docker/Dockerfile --load -t "$image" .
 docker run -d --rm --name "$container" --read-only \
 	--cap-drop ALL --security-opt no-new-privileges \
-	-p 127.0.0.1::8080 "$image" >/dev/null
+	-p 127.0.0.1::8080 -p 127.0.0.1::8081 "$image" >/dev/null
 addr=$(docker port "$container" 8080/tcp | head -n 1)
+health=$(docker port "$container" 8081/tcp | head -n 1)
 i=0
 until [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ]; do
 	i=$((i + 1))
@@ -67,7 +68,7 @@ until [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy
 	fi
 	sleep 1
 done
-scripts/check-image.sh "http://$addr"
+scripts/check-image.sh "http://$addr" "http://$health"
 docker rm -f "$container" >/dev/null
 
 echo "== scan"

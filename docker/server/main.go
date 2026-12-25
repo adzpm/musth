@@ -3,10 +3,11 @@
 // from any static host.
 //
 //	musth-web [serve]       run the server (the default command)
-//	musth-web healthcheck   exit 0 if the local server answers /healthz (for Docker HEALTHCHECK)
+//	musth-web healthcheck   exit 0 if the local health listener answers /healthz (for Docker HEALTHCHECK)
 //
-// LISTEN (default :8080) is the address; WEB_DIR (default web) the directory
-// served. Standard library only.
+// LISTEN (default :8080) is the page's address; HEALTH_LISTEN (default :8081)
+// a second address that serves only /healthz, for probes; WEB_DIR (default
+// web) the directory served. Standard library only.
 package main
 
 import (
@@ -33,11 +34,15 @@ const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 20 * time.Second
 	// The largest file is a few hundred kilobytes.
-	writeTimeout   = 30 * time.Second
-	idleTimeout    = 60 * time.Second
+	writeTimeout = 30 * time.Second
+	// Short, so idle keep-alive connections give their place under maxConns
+	// back soon; a client (or a proxy) opens a new one when it needs it.
+	idleTimeout    = 15 * time.Second
 	maxHeaderBytes = 8 << 10
-	// Connections open at once; more wait in the kernel's backlog. The page
-	// is a few dozen small files, so a browser needs at most a handful.
+	// Connections open at once on the page's listener; more wait in the
+	// kernel's backlog. The page is a few dozen small files, so a browser
+	// needs at most a handful. The health listener is outside this cap, so
+	// probes are answered while it is full.
 	maxConns = 256
 
 	healthcheckTimeout = 3 * time.Second
@@ -54,6 +59,7 @@ var errUsage = errors.New("unexpected argument (commands: serve, healthcheck)")
 
 func run(ctx context.Context, args []string, stderr io.Writer) error {
 	listen := envOr("LISTEN", ":8080")
+	healthListen := envOr("HEALTH_LISTEN", ":8081")
 	cmd := "serve"
 	if len(args) > 0 {
 		cmd = args[0]
@@ -63,7 +69,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	switch cmd {
 	case "healthcheck":
-		return healthcheck(ctx, listen)
+		return healthcheck(ctx, healthListen)
 	case "serve":
 	default:
 		return fmt.Errorf("%w: %q", errUsage, cmd)
@@ -84,7 +90,21 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, limitListener(ln, maxConns), site, log, shutdownGrace)
+	hln, err := net.Listen("tcp", healthListen)
+	if err != nil {
+		ln.Close()
+		return err
+	}
+	return serve(ctx, log, shutdownGrace,
+		endpoint{"page", limitListener(ln, maxConns), site},
+		endpoint{"health", hln, site.healthOnly()})
+}
+
+// endpoint is a listener and what it serves.
+type endpoint struct {
+	name string
+	ln   net.Listener
+	h    http.Handler
 }
 
 // newServer is the HTTP server with its timeouts and limits.
@@ -103,29 +123,40 @@ func newServer(h http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// serve answers on ln until ctx is cancelled, then gives the requests in
-// flight grace to finish.
-func serve(ctx context.Context, ln net.Listener, h http.Handler, log *slog.Logger, grace time.Duration) error {
-	srv := newServer(h, log)
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(ln) }()
-	log.Info("serving", "addr", ln.Addr().String())
+// serve answers on every endpoint until ctx is cancelled or one of them
+// fails, then shuts them all down, giving the requests in flight grace to
+// finish.
+func serve(ctx context.Context, log *slog.Logger, grace time.Duration, eps ...endpoint) error {
+	srvs := make([]*http.Server, len(eps))
+	done := make(chan error, len(eps))
+	for i, ep := range eps {
+		srvs[i] = newServer(ep.h, log)
+		go func() { done <- srvs[i].Serve(ep.ln) }()
+		log.Info("serving", "endpoint", ep.name, "addr", ep.ln.Addr().String())
+	}
 
+	var failed error
 	select {
-	case err := <-done:
-		return err
+	case failed = <-done:
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		return err
+	errs := []error{failed}
+	for _, srv := range srvs {
+		errs = append(errs, srv.Shutdown(sctx))
 	}
-	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-		return err
+	waiting := len(eps)
+	if failed != nil {
+		waiting--
 	}
-	return nil
+	for range waiting {
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // limitListener accepts at most n connections at once: Accept waits until

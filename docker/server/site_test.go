@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -389,42 +391,139 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
-func TestServeHealthcheckAndShutdown(t *testing.T) {
-	s, _ := testSite(t)
+func listen(t *testing.T) net.Listener {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ln
+}
+
+// startServe runs serve as run does: the page on a capped listener, health on
+// a second one. The returned function stops it and returns serve's error.
+func startServe(t *testing.T, s *site, conns int) (page, health string, stop func() error) {
+	t.Helper()
+	ln, hln := listen(t), listen(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, s, quiet, time.Second) }()
+	go func() {
+		done <- serve(ctx, quiet, time.Second,
+			endpoint{"page", limitListener(ln, conns), s},
+			endpoint{"health", hln, s.healthOnly()})
+	}()
+	var once sync.Once
+	var err error
+	stop = func() error {
+		once.Do(func() {
+			cancel()
+			select {
+			case err = <-done:
+			case <-time.After(5 * time.Second):
+				err = errors.New("serve did not stop")
+			}
+		})
+		return err
+	}
+	t.Cleanup(func() { stop() })
+	return ln.Addr().String(), hln.Addr().String(), stop
+}
 
-	addr := ln.Addr().String()
-	if err := healthcheck(context.Background(), addr); err != nil {
+func TestServeHealthcheckAndShutdown(t *testing.T) {
+	s, _ := testSite(t)
+	page, health, stop := startServe(t, s, maxConns)
+
+	if err := healthcheck(context.Background(), health); err != nil {
 		t.Fatalf("healthcheck: %v", err)
 	}
-	_, port, _ := net.SplitHostPort(addr)
+	_, port, _ := net.SplitHostPort(health)
 	if err := healthcheck(context.Background(), ":"+port); err != nil {
 		t.Fatalf("healthcheck on :port: %v", err)
 	}
-	cancel()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve did not stop")
+	// /healthz stays on the page's listener too.
+	if err := healthcheck(context.Background(), page); err != nil {
+		t.Fatalf("healthcheck on the page's listener: %v", err)
 	}
-	if err := healthcheck(context.Background(), addr); err == nil {
+	if err := stop(); err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if err := healthcheck(context.Background(), health); err == nil {
 		t.Fatal("healthcheck passed after shutdown")
+	}
+}
+
+// The health listener serves /healthz and nothing else.
+func TestHealthListenerServesOnlyHealthz(t *testing.T) {
+	s, _ := testSite(t)
+	h := s.healthOnly()
+	if rec := do(t, h, http.MethodGet, "/healthz"); rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
+		t.Errorf("/healthz: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := do(t, h, http.MethodHead, "/healthz"); rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD /healthz: %d", rec.Code)
+	}
+	for _, p := range []string{"/", "/index.html", "/app.js", "/healthz/", "/healthz/x", "/sub/"} {
+		rec := do(t, h, http.MethodGet, p)
+		if rec.Code != http.StatusNotFound || rec.Body.String() != "Not Found\n" {
+			t.Errorf("%s: %d %q", p, rec.Code, rec.Body.String())
+		}
+		checkSecurityHeaders(t, rec, "health "+p)
+	}
+	rec := do(t, h, http.MethodPost, "/healthz")
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD" {
+		t.Errorf("POST /healthz: %d", rec.Code)
+	}
+}
+
+// With the page's listener full of idle keep-alive connections, the health
+// listener still answers at once.
+func TestHealthAnswersWhilePageListenerIsFull(t *testing.T) {
+	s, _ := testSite(t)
+	const conns = 4
+	page, health, _ := startServe(t, s, conns)
+
+	for range conns {
+		c, err := net.Dial("tcp", page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		if _, err := io.WriteString(c, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK || res.Close {
+			t.Fatalf("keep-alive /healthz: %d, close %v", res.StatusCode, res.Close)
+		}
+	}
+
+	// The page's listener is full: a new request waits.
+	client := &http.Client{Timeout: 300 * time.Millisecond, Transport: &http.Transport{DisableKeepAlives: true}}
+	if res, err := client.Get("http://" + page + "/healthz"); err == nil {
+		res.Body.Close()
+		t.Fatalf("page listener answered past its cap: %d", res.StatusCode)
+	}
+	// The health listener does not.
+	for range 3 {
+		start := time.Now()
+		if err := healthcheck(context.Background(), health); err != nil {
+			t.Fatalf("healthcheck while the page listener is full: %v", err)
+		}
+		if d := time.Since(start); d > time.Second {
+			t.Errorf("healthcheck took %v", d)
+		}
 	}
 }
 
 func TestServerLimits(t *testing.T) {
 	srv := newServer(http.NotFoundHandler(), quiet)
 	if srv.ReadHeaderTimeout != 10*time.Second || srv.ReadTimeout != 20*time.Second ||
-		srv.WriteTimeout != 30*time.Second || srv.IdleTimeout != 60*time.Second {
+		srv.WriteTimeout != 30*time.Second || srv.IdleTimeout != 15*time.Second {
 		t.Errorf("timeouts %v %v %v %v", srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout)
 	}
 	if srv.MaxHeaderBytes != 8<<10 {
@@ -442,18 +541,11 @@ func TestServerLimits(t *testing.T) {
 // header over the limit is refused.
 func TestOverTheWire(t *testing.T) {
 	s, _ := testSite(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, limitListener(ln, maxConns), s, quiet, time.Second) }()
-	defer func() { cancel(); <-done }()
+	addr, _, _ := startServe(t, s, maxConns)
 
 	raw := func(req string) *http.Response {
 		t.Helper()
-		c, err := net.Dial("tcp", ln.Addr().String())
+		c, err := net.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -558,14 +650,27 @@ func TestRunRefusesUnknownCommands(t *testing.T) {
 	}
 }
 
+var realWeb = filepath.Join("..", "..", "web")
+
+// realSite serves the repository's web/. It skips only when web/ is not
+// there (the module copied on its own); a web/ the server refuses fails.
+func realSite(t *testing.T) *site {
+	t.Helper()
+	if _, err := os.Stat(realWeb); errors.Is(err, fs.ErrNotExist) {
+		t.Skip("web/ not found")
+	}
+	s, err := newSite(realWeb, quiet)
+	if err != nil {
+		t.Fatalf("web/: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
 // The page is served as a static host would serve it: the token placeholder
 // stays, so the page uses WebUSB.
 func TestRealPageKeepsThePlaceholder(t *testing.T) {
-	s, err := newSite(filepath.Join("..", "..", "web"), quiet)
-	if err != nil {
-		t.Skip("web/ not found")
-	}
-	defer s.Close()
+	s := realSite(t)
 	rec := do(t, s, http.MethodGet, "/")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "__MUSTH_TOKEN__") {
 		t.Fatalf("index.html: %d, placeholder present: %v", rec.Code, strings.Contains(rec.Body.String(), "__MUSTH_TOKEN__"))
@@ -580,14 +685,9 @@ func TestRealPageKeepsThePlaceholder(t *testing.T) {
 // Every file of the real page (the image leaves out classic/) has a type of
 // its own in the table and is served with it.
 func TestEveryPageFileHasItsType(t *testing.T) {
-	dir := filepath.Join("..", "..", "web")
-	s, err := newSite(dir, quiet)
-	if err != nil {
-		t.Skip("web/ not found")
-	}
-	defer s.Close()
+	s := realSite(t)
 	n := 0
-	err = fs.WalkDir(os.DirFS(dir), ".", func(rel string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(os.DirFS(realWeb), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

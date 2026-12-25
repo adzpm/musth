@@ -40,11 +40,14 @@ LABEL org.opencontainers.image.title="musth" \
 COPY --from=server /out/musth-web /usr/local/bin/musth-web
 COPY --from=page /web/ /app/web/
 
+# 8080 serves the page; 8081 only /healthz, outside the page's connection cap,
+# for the probes and the HEALTHCHECK.
 ENV LISTEN=:8080 \
+    HEALTH_LISTEN=:8081 \
     WEB_DIR=/app/web
 # The image's nonroot user; nothing is written at run time.
 USER 65532:65532
-EXPOSE 8080
+EXPOSE 8080 8081
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["musth-web", "healthcheck"]
 ENTRYPOINT ["musth-web"]
