@@ -267,11 +267,16 @@ export function capOffset(lineBox, metrics, cap, size, h, shift = 0) {
   return baseline - capPx / 2 - h / 2;
 }
 
-// The offsets of a theme's list rows, header and footer text.
+// The offsets of a theme's list rows, header and footer text. A list row
+// centres its label the LVGL way (render.js lvShift): a line of odd height in
+// a row of even height sits 1 px lower than floor centring puts it.
 export function opticalOffsets(t, lineBox, metrics, cap) {
   const L = layout(t);
+  const itemH = L.content.itemH;
+  const lineH = lineBox(metrics, t.font.list).height;
+  const lv = Math.trunc(itemH / 2) - Math.trunc(lineH / 2) - Math.floor((itemH - lineH) / 2);
   return {
-    list: capOffset(lineBox, metrics, cap, t.font.list, L.content.itemH, L.list.textPadTop),
+    list: capOffset(lineBox, metrics, cap, t.font.list, itemH, L.list.textPadTop + lv),
     header: capOffset(lineBox, metrics, cap, t.font.header, L.header.h, L.headerText.shift),
     footer: capOffset(lineBox, metrics, cap, t.font.footer, L.footer.h, L.hint.textShift),
   };

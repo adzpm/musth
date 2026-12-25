@@ -130,6 +130,27 @@ export function fontMetrics(bytes) {
 // (gap - desc), both truncated; the baseline sits base_line above the bottom.
 // The line box is kept between 1 px and four times the text size whatever
 // the metrics say, so a text canvas never grows past a few hundred pixels.
+// Where LVGL puts a child centred in its parent (lv_obj_pos.c, LV_ALIGN_CENTER,
+// LEFT_MID, TOP_MID ...): half the parent minus half the child, each halved
+// with C's integer division. An odd child in an even parent sits 1 px further
+// right or down than floor((parent - child) / 2) would put it.
+export function lvCentre(parent, child) {
+  return Math.trunc(parent / 2) - Math.trunc(child / 2);
+}
+
+// How far the console puts a line of lineH, centred by LVGL in a box of h
+// (a list row's label, LEFT_MID; the launcher's name label), below where
+// label() alone, which centres with floor, would put it: 0 or 1.
+export function lvShift(h, lineH) {
+  return lvCentre(h, lineH) - Math.floor((h - lineH) / 2);
+}
+
+// Where a launcher cell's image goes in a cell at (x, y): centred by LVGL, or
+// TOP_MID below the border and CELL_IMAGE_PADDING_TOP when labels sit below.
+export function cellIconAt(g, x, y) {
+  return { x: x + lvCentre(g.cell, g.iconPx), y: g.labelsBelow ? y + g.border + g.imagePadTop : y + lvCentre(g.cell, g.iconPx) };
+}
+
 export function lineBox(m, size) {
   const s = size / m.upm;
   const height = Math.max(1, Math.min(4 * size, Math.floor(s * (m.asc - m.desc + m.gap)) || 1));
@@ -595,9 +616,12 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     // wrapping label grows instead and, centred in the row, moves by half.
     const pad = L.list.textPadTop;
     const wrapMode = t.list.longNames === 'wrap';
-    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
     const lineH = lineBox(env.metrics, t.font.list).height;
-    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
+    // The row's label is centred by LVGL (LEFT_MID), which puts a line of
+    // odd height 1 px lower in a row of even height than label() alone.
+    const lv = tw > avail && wrapMode ? 0 : lvShift(itemH, lineH);
+    const ty = y + dy + lv + (wrapMode ? Math.floor(pad / 2) : pad);
+    const lineTop = y + dy + lv + Math.floor((itemH - lineH) / 2);
     ctx.save();
     if (pad > 0 && !wrapMode) {
       ctx.beginPath();
@@ -732,7 +756,7 @@ function drawGrid(ctx, t, L, env, focus) {
       if (g.border > 0) borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cellFocus.mark'));
     }
     // TOP_MID images sit below the cell's border plus CELL_IMAGE_PADDING_TOP.
-    const iy = g.labelsBelow ? y + g.border + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    const { x: ix, y: iy } = cellIconAt(g, x, y);
     if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) {
       ctx.save();
       ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
@@ -740,8 +764,8 @@ function drawGrid(ctx, t, L, env, focus) {
       ctx.restore();
     }
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
-    drawGlyph(ctx, t, 'muxlaunch', glyph, x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
-    hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
+    drawGlyph(ctx, t, 'muxlaunch', glyph, ix, iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
+    hit('cellIcon', ix, iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
       const top = y + g.cell - g.border - g.textPadBottom - box.height;
@@ -753,7 +777,7 @@ function drawGrid(ctx, t, L, env, focus) {
     const lab = g.label;
     // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
     const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
-    const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
+    const ly = lab.align === 7 ? lvCentre(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
     fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
     if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) {
       ctx.save();
@@ -765,8 +789,8 @@ function drawGrid(ctx, t, L, env, focus) {
     // The text fills the content area (inside border and padding), centred in it, 2 px up.
     const cx = lx + lab.border + lab.padLeft;
     const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
-    const cy = ly + lab.border + lab.padTop - 2;
     const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+    const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
     if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
     else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
     else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
