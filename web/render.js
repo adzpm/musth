@@ -1170,20 +1170,27 @@ function hline(ctx, x, y, w, colour, a) {
 // A row of footer-style hints (glyph + text), centred in [x, x + w].
 // Inside the help window and dialogs the text uses the screen (list) font,
 // not the footer's.
-function hintRow(ctx, t, env, items, x, y, w, h) {
+// `items`: [glyph, text] pairs, or a number for room taken by something
+// not drawn. `textY`: where the text's line starts, if not centred in the row.
+function hintRow(ctx, t, env, items, x, y, w, h, textY = null) {
   // Hidden hints have zero glyph and text alpha, which collapses them.
   if (t.footer.hints === 'hidden') return;
   const size = t.font.list;
   const px = L_hint(t);
   const sp = t.geo.hintSpacing;
-  const parts = items.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
-  const total = parts.reduce((n, p) => n + sp + px + 6 + p.w + sp, 0);
+  const parts = items.map((it) => (typeof it === 'number' ? { space: it } : { g: it[0], text: it[1], w: textWidth(ctx, env, it[1], size) }));
+  const total = parts.reduce((n, p) => n + (p.space ?? sp + px + 6 + p.w + sp), 0);
   let cx = x + Math.floor((w - total) / 2);
   for (const p of parts) {
+    if (p.space !== undefined) {
+      cx += p.space;
+      continue;
+    }
     cx += sp;
     drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
     cx += px + 6;
-    label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    if (textY === null) label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    else label(ctx, env, p.text, size, cx, textY, lineHeightOf(env, size), col(t, `hint.${p.g}.text`), 'left');
     cx += p.w + sp;
   }
 }
@@ -1218,9 +1225,17 @@ function drawMessage(ctx, t, L, env) {
 }
 
 // The help window: a fixed dark veil, then a window at 90% of the screen.
-function drawHelp(ctx, t, L, env) {
+// The help texts, the frontend's own (common/display/language.c).
+const HELP = {
+  main: { title: 'Explore Content', text: 'Your content, browsed by where it actually sits on your cards and USB storage.\n\nThis is where everything starts if you have not made any collections yet.' },
+  content: { title: TITLES.content, text: 'Everything you can play or view, gathered into one place. Content folders from every card and drive are brought together, so you do not have to look through each one separately.\n\nSmall markers beside each item tell you whether you have played it before, whether it belongs to a collection and whether it is ready to launch.\n\nL1 and R1 jump a page at a time, and R2 picks something at random. Hold MENU on content to open its Preview or Description directly.' },
+};
+
+function drawHelp(ctx, t, L, env, screen) {
   const o = L.overlay;
   dim(ctx, 155);
+  // The veil panel has a 1 px black border at the same opacity.
+  borderBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, 'full', 1, '#000000', 155);
   const w = Math.round(SCREEN.w * 0.9);
   const h = Math.round(SCREEN.h * 0.9);
   const x = mid(SCREEN.w, w);
@@ -1232,22 +1247,55 @@ function drawHelp(ctx, t, L, env) {
   const padX = Math.round(SCREEN.w * 0.025);
   const inner = w - 4 - 2 * padX;
   const ix = x + 2 + padX;
-  const titleH = box.height + 16;
-  // The help window's header is the screen's title (module/muxplore.c uses muxplore.title).
-  label(ctx, env, TITLES.content, size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  // What the frontend shows: over Explore its own help under the screen's
+  // title (module/muxplore.c, muxplore.title); elsewhere the main menu's
+  // help for its Explore item, titled with the item (muxlaunch).
+  const own = HELP[screen === 'content' ? 'content' : 'main'];
+  // The title label has 8 px padding above and below and a 1 px bottom
+  // border, which LVGL counts on every side of the content area.
+  const titleH = box.height + 16 + 2;
+  label(ctx, env, own.title, size, x + w / 2, y + 2 + 1 + 8, box.height, col(t, 'help.title'), 'center', inner);
   hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
-  const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
-  const lines = wrapLines(ctx, env, text, size, inner);
+  const text = own.text;
   const gap = Math.round(SCREEN.h * 0.03);
-  let ty = y + 2 + titleH + gap;
+  const lines = wrapLines(ctx, env, text, size, inner);
+  // The hint bar: 8 px padding above and below and a 1 px top border, again
+  // counted on both sides, around its tallest hint. A hint label has twice
+  // the footer text paddings above and below. With the hints hidden their
+  // labels are 0 px wide, so each wraps one letter to a line.
+  const lh = lineHeightOf(env, size);
+  const textPad = 2 * (t.geo.footerTextPadTop + t.geo.footerTextPadBottom);
+  const hidden = t.footer.hints === 'hidden';
+  const place = (scroll) => {
+    const texts = scroll ? ['Scroll', 'Close'] : ['Close'];
+    const labelH = (hidden ? Math.max(...texts.map((s) => cps(s).length)) : 1) * lh + textPad;
+    const hintH = hidden ? labelH : Math.max(L_hint(t), labelH);
+    const ey = y + h - 2 - (hintH + 16 + 2);
+    // The text panel takes the height left between the title and the bar.
+    const cy = y + 2 + titleH + gap;
+    return { labelH, hintH, ey, cy, ch: ey - gap - cy };
+  };
+  // nav.c show_info_box: the window is laid out with the Scroll hint as it
+  // stands (shown, the first time), and the hint stays only if the text then
+  // runs past its panel.
+  const first = place(true);
+  const scroll = lines.length * lh + (lines.length - 1) * 5 > first.ch;
+  const { labelH, hintH, ey, cy, ch } = scroll ? first : place(false);
+  ctx.save();
+  ctx.clipRect(ix, cy, inner, ch);
+  let ty = cy;
   for (const ln of lines) {
     label(ctx, env, ln, size, ix, ty, box.height, col(t, 'help.text'), 'left');
     ty += box.height + 5;
   }
-  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height) + 16;
-  const ey = y + h - 2 - extraH;
+  ctx.restore();
   hline(ctx, ix, ey, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
-  hintRow(ctx, t, env, [['b', 'Close']], ix, ey + 1, inner, extraH - 1);
+  // Before Close the bar keeps the "Preview" hint with its glyph hidden and
+  // its text emptied (muxshare.c), so only the label's right padding, the
+  // hint spacing, still takes room.
+  const textY = ey + 1 + 8 + Math.trunc((hintH - labelH) / 2) + 2 * t.geo.footerTextPadTop;
+  const items = [...(scroll ? [['ud', 'Scroll']] : []), t.geo.hintSpacing, ['b', 'Close']];
+  hintRow(ctx, t, env, items, ix, ey + 1 + 8, inner, hintH, textY);
   hit('ovHelp', x, y, w, h);
 }
 
@@ -1488,9 +1536,9 @@ function chargeWallpaper(ctx, t, env) {
   if (a > 0) fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'boxart.tint'), a);
 }
 
-function drawOverlay(ctx, t, L, env, kind) {
+function drawOverlay(ctx, t, L, env, kind, screen) {
   if (kind === 'message') drawMessage(ctx, t, L, env);
-  else if (kind === 'help') drawHelp(ctx, t, L, env);
+  else if (kind === 'help') drawHelp(ctx, t, L, env, screen);
   else if (kind === 'dialog') drawDialog(ctx, t, L, env);
   else if (kind === 'volume' || kind === 'brightness') drawBar(ctx, t, L, env, kind);
   else if (kind === 'progress') drawProgress(ctx, t, L, env);
@@ -1673,7 +1721,7 @@ function drawScreenIn(ctx, theme, screen, env) {
   }
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen, focus);
-  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay);
+  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay, screen);
   ctx.restore();
   regions = null;
 }

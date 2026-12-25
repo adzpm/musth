@@ -548,3 +548,43 @@ test('gradient backgrounds: drawn opaque, and rounded ones in the SDL backend’
   q.rect(0, 0, 20, 20, 15, black, 255, white);
   assert.equal(q.data[(10 * 20 + 10) * 4 + 3], 255);
 });
+
+test('the help window: borders counted on both sides, the hint bar and its Scroll hint', async () => {
+  const { drawScreen, fontMetrics } = await import('../web/render.js');
+  const { normalize, layout, col } = await import('../web/scheme.js');
+  const { fontById } = await import('../web/fonts.js');
+  const render = async (variant) => {
+    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${variant}.json`), 'utf8')));
+    // The rules are drawn whatever the variant's own border opacity.
+    t.overrides = { ...t.overrides, 'help.borderAlpha': 255 };
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const p = new Painter(640, 480);
+    drawScreen(p, t, 'main', { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay: 'help', focus: 0 });
+    return { t, p, lh: tinyTtf(bytes, t.font.list).lineHeight };
+  };
+  // The window is 576 x 432 at (32, 24); its rules run from x = 50.
+  const lineRows = ({ t, p }) => {
+    const want = [...rgbOf(col(t, 'help.border'))];
+    const rows = [];
+    for (let y = 26; y < 454; y++) {
+      const o = (y * 640 + 300) * 4;
+      if ([...p.data.slice(o, o + 3)].every((v, k) => Math.abs(v - want[k]) <= 1) && (p.data[(y * 640 + 50) * 4] === p.data[o])) rows.push(y);
+    }
+    return rows;
+  };
+  const { rgbOf } = await import('../web/exact/painter.js');
+  // Title: 8 px padding each side and a 1 px bottom border counted twice.
+  // Hint bar: the same, around the tallest hint.
+  const paper = await render('1-paper');
+  // A hint label has twice the footer text paddings above and below.
+  const pads = 2 * (paper.t.geo.footerTextPadTop + paper.t.geo.footerTextPadBottom);
+  const hint = Math.max(layout(paper.t).hint.iconPx, paper.lh + pads);
+  assert.deepEqual(lineRows(paper), [24 + 2 + paper.lh + 18 - 1, 24 + 432 - 2 - (hint + 18)]);
+  // Hidden hints are 0 px wide labels that wrap a letter to a line; the text
+  // runs past its panel, so "Scroll" (six letters) is kept and sets the height.
+  const noir = await render('3-noir');
+  assert.equal(noir.t.footer.hints, 'hidden');
+  const noirPads = 2 * (noir.t.geo.footerTextPadTop + noir.t.geo.footerTextPadBottom);
+  assert.deepEqual(lineRows(noir), [24 + 2 + noir.lh + 18 - 1, 24 + 432 - 2 - (6 * noir.lh + noirPads + 18)]);
+});
