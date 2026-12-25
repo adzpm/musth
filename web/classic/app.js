@@ -787,6 +787,8 @@ async function readIconFile(file) {
   const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
   let result;
   if (isSvg) {
+    // An SVG is held to the icon limit before anything reads it.
+    if (file.size > MAX_ICON_BYTES) throw new Error('That SVG is too large; keep it under 256 KB.');
     result = sanitizeSvg(await file.text());
   } else {
     // PNGs are scaled down to at most 256 px; icons are drawn at most 140 px.

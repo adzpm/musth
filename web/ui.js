@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
@@ -1751,8 +1751,9 @@ export async function openJson() {
     toast(`${file.name} is not a musth theme file.`, true);
     return;
   }
-  const refused = refusedSvgIcons(raw);
-  if (refused.length) toast(`Left out ${refused.length === 1 ? 'an SVG icon' : `${refused.length} SVG icons`} the page cannot rebuild (${refused[0]}).`, true);
+  // What normalize() left out, from its own pass (nothing is rebuilt twice).
+  const refused = iconRefusals();
+  if (refused.length) toast(`Left out ${refused.length === 1 ? 'an SVG icon' : `${refused.length} SVG icons`} the page cannot rebuild: ${refused.slice(0, 4).map((r) => `${r.key} (${r.reason})`).join('; ')}${refused.length > 4 ? '; …' : ''}.`, true);
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
@@ -1760,23 +1761,6 @@ export async function openJson() {
 }
 
 const canvasPng = encodePicture;
-
-// SVG icons in an opened file that cannot be rebuilt (normalize() leaves
-// them out), with their reasons.
-function refusedSvgIcons(raw) {
-  const custom = raw && raw.icons && raw.icons.custom;
-  const out = [];
-  if (!custom || typeof custom !== 'object') return out;
-  for (const url of Object.values(custom)) {
-    if (typeof url !== 'string' || !url.startsWith('data:image/svg+xml')) continue;
-    try {
-      rebuildSvg(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))));
-    } catch (e) {
-      out.push(e instanceof SvgRefused ? e.message : 'it is not text');
-    }
-  }
-  return out;
-}
 
 // MP4 and its first frame for the export.
 async function motionAssets(t) {
@@ -2267,6 +2251,8 @@ async function readIconFile(file) {
   if (file.size > 2 * 1024 * 1024) throw new Error('Icon files are limited to 2 MB.');
   const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
   let result;
+  // An SVG is held to the icon limit before anything reads it.
+  if (isSvg && file.size > MAX_ICON_BYTES) throw new Error('That SVG is too large; keep it under 256 KB.');
   if (isSvg) result = sanitizeSvg(await file.text());
   else {
     // PNGs are scaled down to at most 256 px; icons are drawn at most 140 px.

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { parseXml, XmlError } from '../web/svg-xml.js';
-import { rebuildSvg, rebuildSvgUrl, svgDataUrl, SvgRefused, MAX_NODES, MAX_BYTES, SVG_NS, parsePathData, printPathData } from '../web/svg-rebuild.js';
+import { rebuildSvg, rebuildSvgUrl, svgDataUrl, SvgRefused, MAX_NODES, MAX_BYTES, SVG_NS, parsePathData, printPathData, ICON_WORK, MAX_DASHES, MAX_SEGMENTS } from '../web/svg-rebuild.js';
 import { iconSet } from '../tools/exact/icon-svgs.mjs';
 
 const XLINK = 'http://www.w3.org/1999/xlink';
@@ -301,4 +301,91 @@ test('real SVG files (MUSTH_SVG_CORPUS): accepted as before, and every rebuild i
     }
   }
   assert.deepEqual(refused, []);
+});
+
+// What a rebuilt icon can ask of whoever draws it, and what a rebuild (one
+// icon, one theme) can take, are bounded and counted, not timed.
+const refusedFor = (svg, re) => {
+  try {
+    rebuildSvg(svg);
+  } catch (e) {
+    assert.ok(e instanceof SvgRefused);
+    assert.match(e.message, re);
+    return e.work;
+  }
+  assert.fail(`not refused (${re})`);
+};
+
+test('cost to draw: dashes and segments are counted at rebuild, copies included', () => {
+  // The review's icon: 2,000 dashed circles, each some 69,000 dashes.
+  refusedFor(wrap('<circle cx="12" cy="12" r="11" fill="none" stroke="#000" stroke-linecap="round" stroke-dasharray="0.001"/>'.repeat(2000)), /dashes/);
+  // A dash pattern inherited from a group counts too, and so do use copies.
+  const circ = 2 * Math.PI * 11;
+  // n dashes on each copy: one value repeats as dash and gap.
+  const dashed = (n, copies = 1) => wrap(`<defs><circle id="c" cx="12" cy="12" r="11" fill="none" stroke="#000"/></defs><g stroke-dasharray="${circ / (2 * n)}">${'<use href="#c"/>'.repeat(copies)}</g>`);
+  rebuildSvg(dashed(MAX_DASHES * 0.9));
+  refusedFor(dashed(MAX_DASHES * 1.1), /dashes/);
+  rebuildSvg(dashed(MAX_DASHES / 10 * 0.9, 10));
+  refusedFor(dashed(MAX_DASHES / 10 * 1.1, 10), /dashes/);
+  // An odd pattern repeats twice (three equal values: a dash every two of
+  // them); a zero one draws a plain stroke.
+  const odd = (n) => wrap(`<circle r="11" cx="12" cy="12" stroke-dasharray="${Array(3).fill(circ / (2 * n)).join(' ')}"/>`);
+  rebuildSvg(odd(MAX_DASHES * 0.9));
+  refusedFor(odd(MAX_DASHES * 1.1), /dashes/);
+  rebuildSvg(wrap('<circle r="11" cx="12" cy="12" stroke-dasharray="0 0"/>'));
+  // Arcs are measured along the arc, not by their radii.
+  rebuildSvg(wrap(`<path d="M2 12a1e9 1e9 0 0 1 20 0" stroke-dasharray="${20 / (MAX_DASHES * 0.9)}"/>`));
+  // Segments, copies included.
+  const seg = (n) => wrap(`<defs><path id="p" d="M0 0${'l1 1'.repeat(1000)}"/></defs>${'<use href="#p"/>'.repeat(n)}`);
+  rebuildSvg(seg(Math.floor(MAX_SEGMENTS / 1001)));
+  refusedFor(seg(Math.ceil(MAX_SEGMENTS / 1001) + 1), /segments/);
+});
+
+test('cost to rebuild: the size is held before reading, style matching is counted, each icon has a work budget', () => {
+  const head = `<svg xmlns="${SVG_NS}" viewBox="0 0 24 24">`;
+  const fill = (n, f) => {
+    let s = '';
+    for (let i = 0; s.length < n; i++) s += f(i);
+    return s;
+  };
+  // Past the size limit nothing is read: no work at all.
+  assert.equal(refusedFor(head + ' '.repeat(MAX_BYTES) + '</svg>', /larger than an icon/), 0);
+  assert.equal(refusedFor(head + '<title>' + 'é'.repeat(MAX_BYTES / 2) + '</title></svg>', /larger than an icon/), 0, 'counted as UTF-8');
+  // The review's inputs, cut to the size limit.
+  const rules = (n, d) => Array.from({ length: n }, () => 'path{' + 'fill:red;'.repeat(d) + '}').join('');
+  refusedFor(`${head}<style>${rules(1000, 3)}</style><path d="M0 0h1"/></svg>`, /declarations/);
+  refusedFor(`${head}<style>${'.a{}'.repeat(1001)}</style></svg>`, /style rules/);
+  // Every path a kind of its own (its own id), every one matching all the
+  // rules: the work grows, and stops at the icon's budget.
+  const every = `${head}<style>${Array.from({ length: 10 }, () => '.a{' + 'stroke:#123;'.repeat(200) + '}').join('')}</style>${fill(MAX_BYTES - 30000, (i) => `<path class="a" id="i${i}" d="M0 0h1"/>`)}</svg>`;
+  const w = refusedFor(every, /too much work/);
+  assert.ok(w > ICON_WORK && w <= ICON_WORK + 2001, `stopped at the budget (${w})`);
+  // Elements of one kind share the rules' work: the same rules over the
+  // same number of paths of one kind cost a few hundred thousand.
+  const same = rebuildSvg(`${head}<style>${Array.from({ length: 10 }, () => '.a{' + 'stroke:#123;'.repeat(200) + '}').join('')}</style>${'<path class="a" d="M0 0h1"/>'.repeat(5000)}</svg>`);
+  assert.ok(same.work < ICON_WORK / 4, `one kind, matched once (${same.work})`);
+  // A budget given by the caller holds as well.
+  assert.throws(() => rebuildSvg(wrap('<path d="M0 0h1"/>'.repeat(100)), { budget: 1000 }), /work a theme may take/);
+});
+
+test('cost to open a theme: icons share one budget, past it they are left out and named; nothing is rebuilt twice', async () => {
+  const { normalize, iconRefusals, iconRebuildWork, THEME_WORK, ICON_KEYS } = await import('../web/scheme.js');
+  // Heavy icons, each a little different, each under its own budget.
+  const heavy = (i) => `<svg xmlns="${SVG_NS}" viewBox="0 0 24 24"><style>${Array.from({ length: 10 }, () => '.a{' + 'stroke:#123;'.repeat(200) + '}').join('')}</style>${Array.from({ length: 700 }, (_, k) => `<path class="a" id="i${k}" d="M${i} 0h1"/>`).join('')}</svg>`;
+  const one = rebuildSvg(heavy(0)).work;
+  assert.ok(one > ICON_WORK / 4 && one < ICON_WORK, `a heavy icon (${one})`);
+  const keys = [...ICON_KEYS].slice(0, 70);
+  const custom = Object.fromEntries(keys.map((k, i) => [k, url(heavy(i + 1))]));
+  const before = iconRebuildWork();
+  const t = normalize({ icons: { custom } });
+  const spent = iconRebuildWork() - before;
+  assert.ok(spent <= THEME_WORK + ICON_WORK, `the theme's budget holds (${spent})`);
+  const refused = iconRefusals();
+  assert.ok(refused.length > 0 && Object.keys(t.icons.custom).length > 0);
+  assert.equal(Object.keys(t.icons.custom).length + refused.length, keys.length);
+  for (const r of refused) assert.match(r.reason, /work a theme may take/);
+  // Normalising the result again rebuilds nothing.
+  const again = iconRebuildWork();
+  normalize(t);
+  assert.equal(iconRebuildWork(), again);
 });

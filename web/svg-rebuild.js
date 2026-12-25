@@ -29,7 +29,14 @@ export const MAX_NODES = 10000;
 export const MAX_BYTES = 256 * 1024;
 const MAX_REF_DEPTH = 32;
 const MAX_RULES = 1000;
-const MAX_DECLARATIONS = 200;
+const MAX_DECLARATIONS = 2000;
+// The work one rebuild may take, counted as it goes (input characters,
+// elements written, style rules looked at and declarations applied, path
+// segments read), and what the rebuilt icon may ask of whoever draws it: the
+// dashes its strokes make and the segments of its paths, copies included.
+export const ICON_WORK = 2000000;
+export const MAX_DASHES = 10000;
+export const MAX_SEGMENTS = 50000;
 
 export class SvgRefused extends Error {}
 const refuse = (why) => {
@@ -274,6 +281,96 @@ export function printPathData(segs) {
   return out;
 }
 
+// The length of an elliptical arc (SVG's endpoint form), from its centre
+// form sampled in 16 steps.
+function arcLength(x0, y0, rx, ry, rot, large, sweep, x, y) {
+  const chord = Math.hypot(x - x0, y - y0);
+  rx = Math.abs(rx);
+  ry = Math.abs(ry);
+  if (!rx || !ry || !chord) return chord;
+  const phi = (rot * Math.PI) / 180;
+  const cos = Math.cos(phi);
+  const sin = Math.sin(phi);
+  const dx = (x0 - x) / 2;
+  const dy = (y0 - y) / 2;
+  const x1 = cos * dx + sin * dy;
+  const y1 = -sin * dx + cos * dy;
+  const lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const num = rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1;
+  const den = rx * rx * y1 * y1 + ry * ry * x1 * x1;
+  let k = Math.sqrt(Math.max(0, num / den));
+  if (large === sweep) k = -k;
+  const cx1 = (k * rx * y1) / ry;
+  const cy1 = (-k * ry * x1) / rx;
+  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const t1 = ang(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry);
+  let dt = ang((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry);
+  if (!sweep && dt > 0) dt -= 2 * Math.PI;
+  else if (sweep && dt < 0) dt += 2 * Math.PI;
+  let len = 0;
+  let px = rx * Math.cos(t1);
+  let py = ry * Math.sin(t1);
+  for (let i = 1; i <= 16; i++) {
+    const t = t1 + (dt * i) / 16;
+    const qx = rx * Math.cos(t);
+    const qy = ry * Math.sin(t);
+    len += Math.hypot(qx - px, qy - py);
+    px = qx;
+    py = qy;
+  }
+  return Number.isFinite(len) ? len : chord;
+}
+
+// The length of path data, as an estimate from above for curves (their
+// control polygons) and as drawn for lines and arcs.
+function pathLength(segs) {
+  let x = 0, y = 0, sx = 0, sy = 0, len = 0;
+  for (const { cmd, args } of segs) {
+    const rel = cmd === cmd.toLowerCase();
+    const up = cmd.toUpperCase();
+    const ox = rel ? x : 0;
+    const oy = rel ? y : 0;
+    let nx = x, ny = y;
+    if (up === 'Z') {
+      len += Math.hypot(sx - x, sy - y);
+      x = sx;
+      y = sy;
+      continue;
+    }
+    if (up === 'H') nx = ox + args[0];
+    else if (up === 'V') ny = oy + args[0];
+    else if (up === 'A') {
+      nx = ox + args[5];
+      ny = oy + args[6];
+      len += arcLength(x, y, args[0], args[1], args[2], args[3], args[4], nx, ny);
+    } else {
+      nx = ox + args[args.length - 2];
+      ny = oy + args[args.length - 1];
+      if (up === 'C' || up === 'S' || up === 'Q') {
+        let px = x, py = y;
+        for (let k = 0; k + 1 < args.length; k += 2) {
+          const qx = ox + args[k], qy = oy + args[k + 1];
+          len += Math.hypot(qx - px, qy - py);
+          px = qx;
+          py = qy;
+        }
+      } else if (up !== 'M') len += Math.hypot(nx - x, ny - y);
+      else {
+        sx = nx;
+        sy = ny;
+      }
+    }
+    if (up === 'H' || up === 'V') len += Math.hypot(nx - x, ny - y);
+    x = nx;
+    y = ny;
+  }
+  return Number.isFinite(len) ? len : Infinity;
+}
+
 // ---------------------------------------------------------------- style
 
 // The properties the new SVG can carry, and how each reads.
@@ -351,6 +448,7 @@ function stylesheet(text, notes) {
   const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
   let i = 0;
   let order = 0;
+  let total = 0;
   while (i < css.length) {
     const open = css.indexOf('{', i);
     if (open < 0) break;
@@ -370,7 +468,8 @@ function stylesheet(text, notes) {
       continue;
     }
     const decls = declarations(body);
-    if (decls.length > MAX_DECLARATIONS) refuse('a style rule with too many declarations');
+    total += decls.length;
+    if (total > MAX_DECLARATIONS) refuse(`its style rules hold more than ${MAX_DECLARATIONS} declarations`);
     for (const sel of head.split(',').map((x) => x.trim()).filter(Boolean)) {
       const m = /^([A-Za-z][\w-]*|\*)?((?:\.[A-Za-z_][\w-]*)*)(?:#([A-Za-z_][\w-]*))?((?:\.[A-Za-z_][\w-]*)*)$/.exec(sel);
       if (!m || (!m[1] && !m[2] && !m[3] && !m[4])) {
@@ -394,22 +493,57 @@ const CONTAINERS = new Set(['svg', 'g', 'symbol', 'a', 'switch']);
 const SKIPPED = new Set(['title', 'desc', 'metadata', 'defs', 'style', 'linearGradient', 'radialGradient', 'stop', 'symbol']);
 
 // What an SVG element says of each property: its attributes, then the
-// matching style rules, then its own style attribute.
-function ownProps(el, rules) {
-  const out = new Map();
-  for (const p of Object.keys(PROPS)) {
-    const v = el.attrs.get(`|${p}`);
-    if (v !== undefined) out.set(p, v);
-  }
-  const cls = (el.attrs.get('|class') || '').split(/\s+/).filter(Boolean);
-  const id = el.attrs.get('|id');
-  const matching = rules
-    .filter((r) => (!r.element || r.element === el.local) && (!r.id || r.id === id) && r.classes.every((c) => cls.includes(c)))
-    .sort((a, b) => a.specificity - b.specificity || a.order - b.order);
-  for (const r of matching) for (const [p, v] of r.decls) if (Object.hasOwn(PROPS, p)) out.set(p, v);
-  const style = el.attrs.get('|style');
-  if (style) for (const [p, v] of declarations(style)) if (Object.hasOwn(PROPS, p)) out.set(p, v);
-  return out;
+// matching style rules, then its own style attribute. The rules are indexed
+// once (by id, else first class, else element, else universal), and what
+// they give is worked out once per kind of element (its name, classes and
+// id); `spend` counts the rules looked at and the declarations applied.
+function styler(rules, spend) {
+  const index = new Map();
+  const put = (key, r) => {
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(r);
+  };
+  for (const r of rules) put(r.id ? `#${r.id}` : r.classes.length ? `.${r.classes[0]}` : r.element ? r.element : '*', r);
+  const byKind = new Map();
+  const fromRules = (el, cls, id) => {
+    const kind = `${el.local}|${[...new Set(cls)].sort().join(' ')}|${id ?? ''}`;
+    if (byKind.has(kind)) return byKind.get(kind);
+    const seen = new Set();
+    const matching = [];
+    for (const key of ['*', el.local, ...[...new Set(cls)].map((c) => `.${c}`), ...(id !== undefined ? [`#${id}`] : [])]) {
+      for (const r of index.get(key) || []) {
+        spend(1);
+        if (seen.has(r)) continue;
+        seen.add(r);
+        if ((!r.element || r.element === el.local) && (!r.id || r.id === id) && r.classes.every((c) => cls.includes(c))) matching.push(r);
+      }
+    }
+    matching.sort((a, b) => a.specificity - b.specificity || a.order - b.order);
+    const out = new Map();
+    for (const r of matching) {
+      spend(r.decls.length);
+      for (const [p, v] of r.decls) if (Object.hasOwn(PROPS, p)) out.set(p, v);
+    }
+    byKind.set(kind, out);
+    return out;
+  };
+  return (el) => {
+    const out = new Map();
+    for (const p of Object.keys(PROPS)) {
+      const v = el.attrs.get(`|${p}`);
+      if (v !== undefined) out.set(p, v);
+    }
+    const cls = (el.attrs.get('|class') || '').split(/\s+/).filter(Boolean);
+    const id = el.attrs.get('|id');
+    if (rules.length) for (const [p, v] of fromRules(el, cls, id)) out.set(p, v);
+    const style = el.attrs.get('|style');
+    if (style) {
+      const decls = declarations(style);
+      spend(decls.length);
+      for (const [p, v] of decls) if (Object.hasOwn(PROPS, p)) out.set(p, v);
+    }
+    return out;
+  };
 }
 
 // The reference an element's href (SVG 2 href first, then xlink:href) makes
@@ -456,7 +590,38 @@ function parsePar(v) {
   return /^(none|x(Min|Mid|Max)Y(Min|Mid|Max))( (meet|slice))?$/.test(t) ? t : null;
 }
 
-export function rebuildSvg(text) {
+// The size of a text as UTF-8.
+function utf8Length(text) {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c >= 0xd800 && c < 0xdc00 ? (i++, 4) : 3;
+  }
+  return n;
+}
+
+// The rebuilt SVG of an SVG text: { svg, notes, work }, or SvgRefused (with
+// its `work`). `budget`: the work this rebuild may take (ICON_WORK, or what
+// is left of a theme's budget).
+export function rebuildSvg(text, { budget = ICON_WORK } = {}) {
+  let work = 0;
+  const spend = (n) => {
+    work += n;
+    if (work > budget) refuse(work > ICON_WORK ? 'it takes too much work to rebuild' : 'the icons before it took the work a theme may take to rebuild');
+  };
+  try {
+    return rebuildWithin(text, spend, () => work);
+  } catch (e) {
+    if (e instanceof SvgRefused) e.work = work;
+    throw e;
+  }
+}
+
+function rebuildWithin(text, spend, workDone) {
+  if (typeof text !== 'string') refuse('it is not text');
+  // Every door holds an icon to MAX_BYTES before anything reads it.
+  if (text.length > MAX_BYTES || utf8Length(text) > MAX_BYTES) refuse(`it is larger than an icon may be (${MAX_BYTES / 1024} KB)`);
+  spend(text.length);
   let root;
   try {
     root = parseXml(text);
@@ -481,6 +646,8 @@ export function rebuildSvg(text) {
     for (const k of el.kids) walk(k);
   };
   walk(root);
+  if (rules.reduce((n, r) => n + r.decls.length, 0) > MAX_DECLARATIONS) refuse(`its style rules hold more than ${MAX_DECLARATIONS} declarations`);
+  const ownProps = styler(rules, spend);
 
   // The root's size and viewBox.
   const vb = parseViewBox(root.attrs.get('|viewBox'));
@@ -500,6 +667,7 @@ export function rebuildSvg(text) {
 
   let nodes = 0;
   const count = () => {
+    spend(48);
     if (++nodes > MAX_NODES) refuse(`it would take more than ${MAX_NODES} elements to draw`);
   };
   const gradients = [];
@@ -532,7 +700,7 @@ export function rebuildSvg(text) {
     for (const s of stopsFrom ? stopsFrom.kids : []) {
       if (s.ns !== SVG_NS || s.local !== 'stop') continue;
       count();
-      const props = ownProps(s, rules);
+      const props = ownProps(s);
       const o = s.attrs.get('|offset');
       let off = o === undefined ? 0 : o.trim().endsWith('%') ? num(o.trim().slice(0, -1)) / 100 : num(o.trim());
       if (off === null || !Number.isFinite(off)) off = 0;
@@ -592,7 +760,7 @@ export function rebuildSvg(text) {
     return propsCache.get(el);
   };
   const readProps = (el) => {
-    const own = ownProps(el, rules);
+    const own = ownProps(el);
     // What the console's renderer does not draw is left out, and said.
     for (const [p, what] of Object.entries(UNDRAWN)) {
       const style = el.attrs.get('|style') || '';
@@ -623,7 +791,11 @@ export function rebuildSvg(text) {
         map.set(`${p}-opacity`, v.alpha * own);
       }
     }
-    const next = { fill: map.has('fill-opacity') ? map.get('fill-opacity') : inh.fill, stroke: map.has('stroke-opacity') ? map.get('stroke-opacity') : inh.stroke };
+    const next = {
+      fill: map.has('fill-opacity') ? map.get('fill-opacity') : inh.fill,
+      stroke: map.has('stroke-opacity') ? map.get('stroke-opacity') : inh.stroke,
+      dash: map.has('stroke-dasharray') ? map.get('stroke-dasharray') : inh.dash,
+    };
     const text = ORDER.filter((p) => map.has(p))
       .map((p) => {
         const v = map.get(p);
@@ -663,8 +835,9 @@ export function rebuildSvg(text) {
         const d = a('d');
         if (d === undefined) return null;
         const segs = parsePathData(d);
+        spend(segs.length * 3);
         if (!segs.length) return null;
-        return [['d', printPathData(segs)]];
+        return Object.assign([['d', printPathData(segs)]], { segments: segs.length, drawn: pathLength(segs) });
       }
       case 'rect': {
         const w = L('width', ctx.w);
@@ -685,27 +858,33 @@ export function rebuildSvg(text) {
           const fy = Math.min(ry ?? rx, h / 2);
           if (fx > 0 && fy > 0) out.push(['rx', fx], ['ry', fy]);
         }
-        return out;
+        return Object.assign(out, { segments: 8, drawn: 2 * (w + h) });
       }
       case 'circle': {
         const r = L('r', ctx.diagonal);
         if (!(r > 0)) return null;
-        return [['cx', L('cx', ctx.w)], ['cy', L('cy', ctx.h)], ['r', r]];
+        return Object.assign([['cx', L('cx', ctx.w)], ['cy', L('cy', ctx.h)], ['r', r]], { segments: 4, drawn: 2 * Math.PI * r });
       }
       case 'ellipse': {
         const rx = L('rx', ctx.w, -1);
         const ry = L('ry', ctx.h, -1);
         if (!(rx > 0 && ry > 0)) return null;
-        return [['cx', L('cx', ctx.w)], ['cy', L('cy', ctx.h)], ['rx', rx], ['ry', ry]];
+        return Object.assign([['cx', L('cx', ctx.w)], ['cy', L('cy', ctx.h)], ['rx', rx], ['ry', ry]], { segments: 4, drawn: 2 * Math.PI * Math.max(rx, ry) });
       }
-      case 'line':
-        return [['x1', L('x1', ctx.w)], ['y1', L('y1', ctx.h)], ['x2', L('x2', ctx.w)], ['y2', L('y2', ctx.h)]];
+      case 'line': {
+        const p = [L('x1', ctx.w), L('y1', ctx.h), L('x2', ctx.w), L('y2', ctx.h)];
+        return Object.assign([['x1', p[0]], ['y1', p[1]], ['x2', p[2]], ['y2', p[3]]], { segments: 1, drawn: Math.hypot(p[2] - p[0], p[3] - p[1]) });
+      }
       case 'polyline':
       case 'polygon': {
         const list = pointList(a('points') || '');
         const even = list.slice(0, list.length - (list.length % 2));
         if (even.length < 2) return null;
-        return [['points', even.map(fmt).join(' ')]];
+        spend(even.length);
+        let len = 0;
+        for (let k = 2; k < even.length; k += 2) len += Math.hypot(even[k] - even[k - 2], even[k + 1] - even[k - 1]);
+        if (el.local === 'polygon') len += Math.hypot(even[0] - even[even.length - 2], even[1] - even[even.length - 1]);
+        return Object.assign([['points', even.map(fmt).join(' ')]], { segments: even.length / 2, drawn: len });
       }
       default:
         return null;
@@ -716,6 +895,25 @@ export function rebuildSvg(text) {
   // fill- and stroke-opacity an element inherits.
   const tfOf = (el) => (el.attrs.has('|transform') ? transform(el.attrs.get('|transform')) || [] : []);
   const at = (el, name, ref) => (el.attrs.has(`|${name}`) ? lengthOf(el.attrs.get(`|${name}`), ref) : null);
+  // What the icon asks of whoever draws it, copies included: the segments
+  // of its paths, and the dashes its strokes make (a dash pattern is in the
+  // element's own units, as its length is, whatever the scale it is drawn
+  // at). Past the limits the icon is refused.
+  let segments = 0;
+  let dashes = 0;
+  const drawCost = (geo, dash) => {
+    segments += geo.segments;
+    spend(geo.segments * 2);
+    if (segments > MAX_SEGMENTS) refuse(`its shapes would draw more than ${MAX_SEGMENTS} segments`);
+    if (Array.isArray(dash) && dash.length) {
+      const pattern = dash.length % 2 ? [...dash, ...dash] : dash;
+      const period = pattern.reduce((a, b) => a + b, 0);
+      if (period > 0) {
+        dashes += (geo.drawn / period) * (pattern.length / 2);
+        if (!(dashes <= MAX_DASHES)) refuse(`its strokes would draw more than ${MAX_DASHES} dashes`);
+      }
+    }
+  };
   // The size written so far, held to MAX_BYTES as it grows.
   let written = 0;
   const grow = (text) => {
@@ -792,6 +990,7 @@ export function rebuildSvg(text) {
       count();
       const tf = tfOf(el);
       const w = writeProps(ps, inh);
+      drawCost(geo, w.next.dash);
       const g = geo.map(([k, v]) => ` ${k}="${typeof v === 'number' ? fmt(v) : v}"`).join('');
       return grow(`<${name}${g}${tf.length ? ` transform="${fmtTransform(tf)}"` : ''}${w.text}/>`);
     }
@@ -801,7 +1000,7 @@ export function rebuildSvg(text) {
 
   const rootProps = props(root) || [];
   count();
-  const rootW = writeProps(rootProps, { fill: 1, stroke: 1 });
+  const rootW = writeProps(rootProps, { fill: 1, stroke: 1, dash: 'none' });
   const body = root.kids.map((k) => build(k, 1, new Set(), rootW.next)).join('');
   const defs = gradients
     .map((g) => {
@@ -819,24 +1018,38 @@ export function rebuildSvg(text) {
   if (par && par !== 'xMidYMid meet' && par !== 'xMidYMid') head.push(`preserveAspectRatio="${par}"`);
   let out = `<svg xmlns="${SVG_NS}" ${head.join(' ')}${rootW.text}>${defs ? `<defs>${defs}</defs>` : ''}${body}</svg>\n`;
   if (out.length > MAX_BYTES) refuse('it is larger than an icon may be once rebuilt');
-  return { svg: out, notes: [...notes] };
+  return { svg: out, notes: [...notes], work: workDone() };
+}
+
+// The SVG text of a data URL, held to MAX_BYTES before it is decoded.
+export function svgUrlText(url) {
+  const comma = typeof url === 'string' ? url.indexOf(',') : -1;
+  if (comma < 0 || !/^data:image\/svg\+xml;base64$/i.test(url.slice(0, comma))) refuse('it is not an SVG data URL');
+  const body = url.slice(comma + 1);
+  if (Math.floor((body.length * 3) / 4) > MAX_BYTES + 3) refuse(`it is larger than an icon may be (${MAX_BYTES / 1024} KB)`);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0)));
+  } catch {
+    refuse('it is not UTF-8 text');
+  }
+}
+
+// The rebuilt SVG of a data URL: { url, work } or { error, work }.
+export function rebuildSvgUrlWith(url, { budget = ICON_WORK } = {}) {
+  try {
+    const r = rebuildSvg(svgUrlText(url), { budget });
+    return { url: svgDataUrl(r.svg), work: r.work };
+  } catch (e) {
+    if (e instanceof SvgRefused) return { error: e.message, work: e.work || 0 };
+    throw e;
+  }
 }
 
 // The rebuilt SVG of a data URL as a data URL, or null when it is refused.
 export function rebuildSvgUrl(url) {
-  try {
-    const comma = url.indexOf(',');
-    if (comma < 0) return null;
-    const head = url.slice(0, comma);
-    const body = url.slice(comma + 1);
-    let text;
-    if (/;base64$/i.test(head)) text = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0)));
-    else text = decodeURIComponent(body);
-    return svgDataUrl(rebuildSvg(text).svg);
-  } catch {
-    return null;
-  }
+  return rebuildSvgUrlWith(url).url || null;
 }
+
 export function svgDataUrl(svg) {
   const bytes = new TextEncoder().encode(svg);
   let bin = '';

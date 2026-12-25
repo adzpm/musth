@@ -6,7 +6,7 @@
 // browser and under Node (tests and tools/export.mjs).
 
 import { ICONS, iconSvg, filledSvg, builtInIcon, replaceableIcons, BOOTSTRAP_VERSION, BOOTSTRAP_LICENSE } from './icons.js';
-import { rebuildSvg, rebuildSvgUrl } from './svg-rebuild.js';
+import { rebuildSvg, rebuildSvgUrlWith, ICON_WORK } from './svg-rebuild.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
@@ -807,29 +807,62 @@ const MAX_WALLPAPER_BYTES = 4 * 1024 * 1024;
 // (svg-rebuild.js): read with a strict XML reader and written again from
 // what was understood, by allow-list. The rebuilt form is what is stored,
 // drawn and exported; an SVG that cannot be rebuilt is dropped. Rebuilding
-// its own output gives the same text, so a theme passes through this as
-// often as it is normalised; the results are kept for a while.
+// its own output gives the same text, and results (refusals too) are kept
+// in one cache, so nothing is rebuilt twice however often a theme is
+// normalised. The icons of one theme share a work budget (THEME_WORK, a
+// second or so at most), so opening any theme file stays quick; an icon
+// past it is left out, and named.
+export const THEME_WORK = 30000000;
 const rebuilt = new Map();
+// The work spent rebuilding icons so far (the tests read it).
+let rebuildWork = 0;
+export function iconRebuildWork() {
+  return rebuildWork;
+}
+function rebuildCached(url, budget) {
+  if (rebuilt.has(url)) return { ...rebuilt.get(url), work: 0 };
+  const r = rebuildSvgUrlWith(url, { budget: Math.min(ICON_WORK, budget) });
+  rebuildWork += r.work;
+  // A refusal for lack of the theme's budget is not the icon's own; it is
+  // not kept, so the icon is rebuilt on its own budget another time.
+  if (r.url || r.work < budget) {
+    rebuilt.set(url, r.url ? { url: r.url } : { error: r.error });
+    if (r.url) rebuilt.set(r.url, { url: r.url });
+    while (rebuilt.size > 512) rebuilt.delete(rebuilt.keys().next().value);
+  }
+  return r;
+}
 export function ownSvgUrl(url) {
-  if (rebuilt.has(url)) return rebuilt.get(url);
-  const out = rebuildSvgUrl(url);
-  rebuilt.set(url, out);
-  if (out) rebuilt.set(out, out);
-  while (rebuilt.size > 64) rebuilt.delete(rebuilt.keys().next().value);
-  return out;
+  return rebuildCached(url, ICON_WORK).url || null;
+}
+
+// What the last normalize() left out of the icons it was given, as
+// [{ key, reason }] (ui.js says so when a file is opened).
+let lastIconRefusals = [];
+export function iconRefusals() {
+  return lastIconRefusals;
 }
 
 function cleanCustomIcons(v) {
   const out = {};
+  lastIconRefusals = [];
   if (!v || typeof v !== 'object') return out;
   const allowed = ICON_KEYS;
+  let budget = THEME_WORK;
   for (const [key, url] of Object.entries(v)) {
     if (!(allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4)) continue;
-    if (url.startsWith('data:image/png')) out[key] = url;
-    else {
-      const svg = ownSvgUrl(url);
-      if (svg) out[key] = svg;
+    if (url.startsWith('data:image/png')) {
+      out[key] = url;
+      continue;
     }
+    if (budget <= 0 && !rebuilt.has(url)) {
+      lastIconRefusals.push({ key, reason: 'the icons before it took the work a theme may take to rebuild' });
+      continue;
+    }
+    const r = rebuildCached(url, budget);
+    budget -= r.work;
+    if (r.url) out[key] = r.url;
+    else lastIconRefusals.push({ key, reason: r.error });
   }
   return out;
 }
