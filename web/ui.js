@@ -371,7 +371,7 @@ export async function customIconMap(t = state.theme) {
   const out = new Map();
   for (const [key, url] of Object.entries(t.icons.custom)) {
     const img = await safeImage(url);
-    if (img) out.set(key, { img, kind: iconKind(url) });
+    if (img) out.set(key, { img, kind: iconKind(url), url });
   }
   return out;
 }

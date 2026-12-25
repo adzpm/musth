@@ -120,14 +120,9 @@ export class Painter {
     return lines;
   }
 
-  // Canvas drawing for what is not yet drawn the console's way: fn(ctx)
-  // draws on a clear canvas in screen coordinates inside `box`, and the
-  // result is laid over the frame (plain source-over). With a `key`, what
-  // fn drew is kept and reused for the same key at the same sub-pixel
-  // position (icons and pictures repeat from frame to frame).
-  // A picture (RGBA, straight alpha) at (x, y) as an LVGL image is drawn:
-  // each pixel blended at its alpha and opacity `a`, or with `recolour`
-  // set, that colour at the picture's alpha (full recolouring).
+  // A picture (straight RGBA { w, h, data }) drawn with its top-left at
+  // (x, y), as LVGL's SDL backend draws an image: its own colours, or with
+  // `recolour` set, that colour at the picture's alpha (full recolouring).
   pixels(px, x, y, recolour = null, a = 255) {
     const c = recolour === null ? null : rgbOf(recolour);
     const clip = this.clip, d = px.data, opa = clampOpa(a);
@@ -150,6 +145,11 @@ export class Painter {
     }
   }
 
+  // Canvas drawing for what is not yet drawn the console's way: fn(ctx)
+  // draws on a clear canvas in screen coordinates inside `box`, and the
+  // result is laid over the frame (plain source-over). With a `key`, what
+  // fn drew is kept and reused for the same key at the same sub-pixel
+  // position (icons and pictures repeat from frame to frame).
   approx(box, fn, key = null) {
     const x1 = Math.floor(box.x), y1 = Math.floor(box.y);
     const w = Math.ceil(box.x + box.w) - x1, h = Math.ceil(box.y + box.h) - y1;
