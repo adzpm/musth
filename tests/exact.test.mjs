@@ -10,7 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tinyTtf, findGlyphIndex, glyphKernAdvance, hMetrics } from '../web/exact/stbtt.js';
 import { radiusMask, dumpMask } from '../web/exact/lvmask.js';
-import { rectBg, rectBorder, text, gradientColour, gradientAt } from '../web/exact/raster.js';
+import { rectBg, rectBorder, text, gradientColour, gradientAt, screenGradient } from '../web/exact/raster.js';
 import { cps, lines, dotted, layoutLabel, widthOf } from '../web/exact/txt.js';
 import { Painter } from '../web/exact/painter.js';
 import { spawnSync } from 'node:child_process';
@@ -78,7 +78,7 @@ test('a rounded rectangle edge row and a left border come out as the console dra
   rectBg(img, c, null, 3, [0xe4, 0xdc, 0xcc]);
   rectBorder(img, c, null, 3, 'left', 3, [0xb4, 0x49, 0x2c]);
   const px = (x, y) => [...img.data.slice((y * 40 + x) * 4, (y * 40 + x) * 4 + 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
-  // measured on a console capture of the same shapes and colours
+  // what the fragments give: lighter edge rows, the mark's rounded corner
   assert.equal(px(20, 2), 'e5ddcd');
   assert.equal(px(20, 3), 'e4dccc');
   assert.equal(px(3, 2), 'cf9782');
@@ -210,4 +210,20 @@ test('the frame: clipping, opaque screens and transparent pictures', () => {
   assert.equal(q.data[3], 0);
   q.rect(0, 0, 4, 4, 0, '#ff0000', 128);
   assert.deepEqual([...q.data.slice(0, 4)], [255, 0, 0, 128]);
+});
+
+test("the screen gradient: the frontend's own dithered gradient, quirks included", () => {
+  const px = (b, w, x, y) => [...b.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  const plain = screenGradient(8, 256, [0, 0, 0], [255, 255, 255], { dither: false });
+  assert.deepEqual(px(plain, 8, 0, 0), [0, 0, 0]);
+  // row y: grad = y * 255 / 256, colour = 0 + (255 * grad >> 8)
+  assert.deepEqual(px(plain, 8, 3, 128), [126, 126, 126]);
+  // 4x4 ordered dither of -7..+8, clamped
+  const d = screenGradient(8, 256, [100, 100, 100], [100, 100, 100]);
+  assert.deepEqual([0, 1, 2, 3].map((x) => px(d, 8, x, 0)[0]), [93, 101, 95, 103]);
+  assert.deepEqual([0, 1, 2, 3].map((y) => px(d, 8, 0, y)[0]), [93, 105, 96, 108]);
+  // across: a whole step per pixel, worked out once, wrapping past 0
+  const h = screenGradient(640, 1, [10, 10, 10], [0, 0, 0], { vertical: false, dither: false });
+  assert.deepEqual(px(h, 640, 0, 0), [10, 10, 10]);
+  assert.deepEqual(px(h, 640, 11, 0), [255, 255, 255]);
 });

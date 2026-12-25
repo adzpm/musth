@@ -330,3 +330,46 @@ export function gradientAt(coords, draw, c0, c1, vertical = true) {
   at.vertical = vertical;
   return at;
 }
+
+// ---------------------------------------------------------------- screen gradient
+
+// The screen's background gradient (BACKGROUND_GRADIENT_*): the 2606.0
+// frontend computes it itself into a full-screen canvas (common/ui/common.c,
+// generate_gradient_with_bayer_dither), with a 4x4 ordered dither of -7..+8
+// on every channel, and draws that as an opaque picture. Re-implemented from
+// reading, quirks included: across the screen the colour moves by a whole
+// step per pixel, worked out once, and wraps around past 0 or 255 before the
+// dither clamps it.
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const screenGradients = new Map();
+export function screenGradient(w, h, c0, c1, { vertical = true, dither = true, start = 0, stop = 255 } = {}) {
+  const key = [w, h, c0, c1, vertical, dither, start, stop].join('|');
+  let buf = screenGradients.get(key);
+  if (buf) return buf;
+  const span = vertical ? h : w;
+  let sp = Math.trunc((start * span) / 255), ep = Math.trunc((stop * span) / 255);
+  sp = Math.min(Math.max(sp, 0), span);
+  ep = Math.min(Math.max(ep, 0), span);
+  if (sp >= ep) { sp = 0; ep = span; }
+  const ov = Math.max(1, ep - sp);
+  const d = [0, 1, 2].map((k) => c1[k] - c0[k]);
+  buf = new Uint8ClampedArray(w * h * 4);
+  let o = 0;
+  for (let y = 0; y < h; y++) {
+    const pos = vertical ? y : 0;
+    const grad = Math.min(255, Math.max(0, Math.trunc(((pos - sp) * 255) / ov)));
+    const c = [0, 1, 2].map((k) => c0[k] + ((d[k] * grad) >> 8));
+    const step = [0, 1, 2].map((k) => (vertical ? 0 : Math.trunc((d[k] * 255) / ov) >> 8));
+    for (let x = 0; x < w; x++, o += 4) {
+      const bv = dither ? BAYER[((y & 3) << 2) | (x & 3)] - 7 : 0;
+      for (let k = 0; k < 3; k++) {
+        const v = c[k] & 255; // lv_color_make takes uint8_t
+        buf[o + k] = dither ? Math.min(255, Math.max(0, v + bv)) : v;
+      }
+      buf[o + 3] = 255;
+      if (!vertical) for (let k = 0; k < 3; k++) c[k] += step[k];
+    }
+  }
+  screenGradients.set(key, buf);
+  return buf;
+}

@@ -6,7 +6,8 @@ import { builtInIcon } from './icons.js';
 import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
-import { Painter } from './exact/painter.js';
+import { Painter, rgbOf } from './exact/painter.js';
+import { screenGradient } from './exact/raster.js';
 import { tinyTtf } from './exact/stbtt.js';
 import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt.js';
 import { scaleEm } from './ttf.js';
@@ -69,10 +70,11 @@ export const INFO_ITEMS = [
   ['info', 'Third Party'],
 ];
 
-// Invented titles; no real games.
+// Invented titles; no real games. In the order the console lists a folder
+// of files with these names (alphabetical).
 const CONTENT_ITEMS = [
-  ['rom', 'Aster Field'],
   ['rom', 'Amber Harbour'],
+  ['rom', 'Aster Field'],
   ['rom', 'Brick Garden'],
   ['rom', 'Cloud Atlas Run'],
   ['rom', 'Delta Orchard and the Long Road to the Lighthouse'],
@@ -324,6 +326,13 @@ function consoleFont(env, size, panel = false) {
   return f;
 }
 
+// The line height LVGL lays a label out with (the browser's metrics for a
+// font the port does not read).
+function lineHeightOf(env, size, panel = false) {
+  const f = consoleFont(env, size, panel);
+  return f ? f.lineHeight : lineBox(env.metrics, size).height;
+}
+
 // Notes for the page about what this frame could not draw the console's way.
 function note(ctx, text) {
   if (ctx.notes) ctx.notes.add(text);
@@ -352,7 +361,9 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
   if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters on the console (ligatures, alternates); the preview shows them unchanged.');
   const tw = widthOf(font, cps(text));
-  const py = top + Math.floor((h - font.lineHeight) / 2);
+  // A list row's label is aligned to the middle of the row (mid()); the
+  // others measured on the console sit at the floor of the halved space.
+  const py = top + (panel ? mid(h, font.lineHeight) : Math.floor((h - font.lineHeight) / 2));
   let x1, W;
   if (Number.isFinite(maxW)) {
     W = Math.round(maxW);
@@ -436,9 +447,9 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
   if (w.source === 'all' && env.poster) {
     ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => c.drawImage(env.poster, 0, 0, W, H), `img:${idOf(env.poster)}`);
   } else if (w.kind === 'gradient') {
-    // The screen's own background gradient (BACKGROUND_GRADIENT_*), as
-    // LVGL's SDL backend draws an object's gradient.
-    ctx.rect(0, 0, W, H, 0, col(t, w.bg), 255, col(t, w.bgEnd), w.direction !== 'horizontal');
+    // The screen's own background gradient (BACKGROUND_GRADIENT_*), computed
+    // and dithered by the frontend itself (web/exact/raster.js).
+    ctx.put({ width: W, height: H, data: screenGradient(W, H, rgbOf(col(t, w.bg)), rgbOf(col(t, w.bgEnd)), { vertical: w.direction !== 'horizontal' }) });
   } else if (w.kind === 'image') {
     const img = w.source === 'all' ? env.wallpaper : imgs[w.source];
     if (img) ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => c.drawImage(img, 0, 0, W, H), `img:${idOf(img)}`);
@@ -656,8 +667,10 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
       width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
       x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
     }
-    fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
+    // One object whose focused state replaces its background: the focus
+    // fill is drawn instead of the item fill, not over it.
     if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
+    else fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
     hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
     if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
     else if (col(t, 'item.markAlpha') > 0) {
@@ -677,12 +690,10 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     // wrapping label grows instead and, centred in the row, moves by half.
     const pad = L.list.textPadTop;
     const wrapMode = t.list.longNames === 'wrap';
-    const lineH = consoleFont(env, t.font.list, true).lineHeight;
-    // The row's label is centred by LVGL (LEFT_MID), which puts a line of
-    // odd height 1 px lower in a row of even height than label() alone.
-    const lv = tw > avail && wrapMode ? 0 : lvShift(itemH, lineH);
-    const ty = y + dy + lv + (wrapMode ? Math.floor(pad / 2) : pad);
-    const lineTop = y + dy + lv + Math.floor((itemH - lineH) / 2);
+    // label() centres a row's line as LVGL does (LEFT_MID, mid()).
+    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
+    const lineH = lineHeightOf(env, t.font.list, true);
+    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
     ctx.save();
     if (pad > 0 && !wrapMode) {
       ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
@@ -817,7 +828,7 @@ function drawGrid(ctx, t, L, env, focus) {
     drawGlyph(ctx, t, 'muxlaunch', glyph, ix, iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
     hit('cellIcon', ix, iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
-      const box = { height: consoleFont(env, t.font.panel).lineHeight };
+      const box = { height: lineHeightOf(env, t.font.panel) };
       const top = y + g.cell - g.border - g.textPadBottom - box.height;
       label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 2 * g.textPadSide);
     }
@@ -948,7 +959,7 @@ function drawVideo(ctx, t, L, env) {
     ctx.restore();
   }, 'video');
   const size = t.font.footer;
-  const box = { height: consoleFont(env, size).lineHeight };
+  const box = { height: lineHeightOf(env, size) };
   const px = L.hint.iconPx;
   const text = col(t, 'footer.text');
   // Playtime badge: glyph + label, 4 px padding and gap, 4 px from the corner.
@@ -1316,7 +1327,7 @@ function drawFullScreen(ctx, t, L, env, kind) {
     fillBox(ctx, 0, by, SCREEN.w, bh, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
     // A charging screen font of its own (font/muxcharge.ttf) when one is set.
     const ce = env.chargeFontBytes ? { ...env, fontBytes: env.chargeFontBytes } : env;
-    const cbox = { height: consoleFont(ce, size).lineHeight };
+    const cbox = { height: lineHeightOf(ce, size) };
     label(ctx, ce, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - cbox.height, cbox.height, col(t, 'charge.text'), 'center');
     label(ctx, ce, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, cbox.height, col(t, 'charge.text'), 'center');
   }
