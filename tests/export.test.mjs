@@ -2491,3 +2491,16 @@ test('variant pictures: the eight states differ only where the focus is, and sta
     }
   }
 });
+
+test('variant windows: keys, the chosen option and passcode rows stand apart from what they sit on', async () => {
+  for (const { file, t } of await designed()) {
+    const apart = (what, a, b, min = 1.1) => assert.ok(ratio(a, b) >= min, `${file}: ${what} ${a} on ${b} is ${ratio(a, b).toFixed(2)}:1`);
+    const keyFill = col(t, 'osk.fill');
+    const key = overlay(col(t, 'osk.key'), col(t, 'osk.keyAlpha'), keyFill);
+    const border = col(t, 'osk.keyBorderAlpha') > 0 ? ratio(overlay(col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'), keyFill), keyFill) : 1;
+    assert.ok(ratio(key, keyFill) >= 1.1 || border >= 1.5, `${file}: keyboard keys vanish into the keyboard`);
+    apart('focused key', overlay(col(t, 'osk.keyFocus'), col(t, 'osk.keyFocusAlpha'), keyFill), key);
+    apart('chosen option', overlay(col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'), col(t, 'dlg.fill')), col(t, 'dlg.fill'));
+    for (const bg of R.wallAt(t, null, [240])) apart('passcode chosen row', overlay(col(t, 'roll.fill'), col(t, 'roll.fillAlpha'), bg), bg, 1.08);
+  }
+});
