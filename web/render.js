@@ -463,7 +463,11 @@ function drawHeader(ctx, t, L, env, screen) {
     const px = L.header.h;
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const p = statusPositions(t, L, tw);
+    const p = statusPositions(t, L, tw, env.status);
+    for (const ic of p.icons) {
+      drawIcon(ctx, ICONS.header[`${ic.name}_active`], ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), t.icons.stroke);
+      hit('battery', ic.x, 4, p.size, hh - 8);
+    }
     drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
     hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
@@ -475,17 +479,26 @@ function drawHeader(ctx, t, L, env, screen) {
 // (4 px padding on its left), the battery icon (common/ui/common.c,
 // ui_con_glyphs). [status] ALIGN puts the row at the right, or at the left
 // when the clock is on the right; the order stays the same either way.
-// Bluetooth and Wi-Fi show only when the console's settings show them, so
-// the preview leaves them out. Measured on the console: with the row on the
-// left the percentage comes first, then the icon.
-export function statusPositions(t, L, tw) {
+// Bluetooth and Wi-Fi show only when the console's settings show them and
+// the radio is on, so they are preview switches (`status`: { bluetooth,
+// network }). Measured on the console: each is drawn in a box 3/4 of the
+// header tall, 6 px after what comes before it, and the percentage follows
+// 4 px after the last; with the row on the right the battery icon stays put
+// and the rest grows to the left, with the row on the left it all moves right.
+export function statusPositions(t, L, tw, status = {}) {
   const px = L.header.h;
+  const s = Math.floor((px * 3) / 4);
+  const icons = [status.bluetooth && 'bluetooth', status.network && 'network'].filter(Boolean);
+  const run = icons.length * (6 + s);
   if (t.header.clock !== 'right') {
     const iconX = SCREEN.w - L.headerText.statusRight - px;
-    return { iconX, textX: iconX - 8 - tw };
+    const textX = iconX - 8 - tw;
+    const start = textX - 4 - run;
+    return { iconX, textX, size: s, icons: icons.map((name, i) => ({ name, x: start + 6 + i * (6 + s) })) };
   }
-  const textX = L.headerText.statusLeft + 4;
-  return { textX, iconX: textX + tw + 8 };
+  const left = L.headerText.statusLeft;
+  const textX = left + run + 4;
+  return { textX, iconX: textX + tw + 8, size: s, icons: icons.map((name, i) => ({ name, x: left + 6 + i * (6 + s) })) };
 }
 
 function drawFooter(ctx, t, L, env, screen, focus) {
@@ -1446,7 +1459,7 @@ function drawPicturesMain(ctx, t, env, focus) {
   return moving;
 }
 
-// env: { family, metrics, wallpaper (image or null), showTitle, focus, overlay }
+// env: { family, metrics, wallpaper (image or null), showTitle, status, focus, overlay }
 export function drawScreen(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);

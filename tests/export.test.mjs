@@ -1407,6 +1407,35 @@ test('header status: percentage before the battery icon on either side, as the c
   assert.equal(q.iconX, 640 - right.geo.statusPadRight - right.header.height);
 });
 
+test('header status with Bluetooth and Wi-Fi shown: placed as the console places them', async () => {
+  // Measured on the console with both icons on (2606.0): each in a box 3/4 of
+  // the header tall, 6 px after what precedes it, the percentage 4 px after.
+  // Status on the left (Marquee, header 48, pad 24): Bluetooth ink from 39,
+  // Wi-Fi from 75, the percentage from 113; Ledger (header 44): 38, 72, 106.
+  // Status on the right (Paper, header 48, pad 20, "86%"): Bluetooth ink from
+  // 458, Wi-Fi from 494, the battery where it was.
+  const { statusPositions } = await import('../web/render.js');
+  const both = { bluetooth: true, network: true };
+  const ink = (box, size, unit) => Math.round(box + (unit * size) / 24); // the glyph's first stroked unit
+  const mq = normalize({ header: { clock: 'right', height: 48 }, geo: { statusPadLeft: 24 } });
+  const m = statusPositions(mq, layout(mq), 46, both);
+  assert.deepEqual(m.icons.map((i) => i.name), ['bluetooth', 'network']);
+  [ink(m.icons[0].x, m.size, 6.2), ink(m.icons[1].x, m.size, 2.2), m.textX].forEach((v, i) => assert.ok(Math.abs(v - [39, 75, 113][i]) <= 1, `${v}`));
+  const lg = normalize({ header: { clock: 'right', height: 44 }, geo: { statusPadLeft: 24 } });
+  const l = statusPositions(lg, layout(lg), 41, both);
+  // Within a pixel of the measurement (the ink's first column is antialiased).
+  [ink(l.icons[0].x, l.size, 6.2), ink(l.icons[1].x, l.size, 2.2), l.textX].forEach((v, i) => assert.ok(Math.abs(v - [38, 72, 106][i]) <= 1, `${v}`));
+  const pp = normalize({ header: { clock: 'left', height: 48 }, geo: { statusPadRight: 20 } });
+  const off = statusPositions(pp, layout(pp), 33);
+  const on = statusPositions(pp, layout(pp), 33, both);
+  assert.equal(on.iconX, off.iconX, 'the battery stays put');
+  assert.deepEqual([ink(on.icons[0].x, on.size, 6.2), ink(on.icons[1].x, on.size, 2.2)], [458, 494]);
+  // Only one of them: the other's room goes.
+  const one = statusPositions(mq, layout(mq), 46, { network: true });
+  assert.deepEqual(one.icons.map((i) => [i.name, i.x]), [['network', 30]]);
+  assert.equal(one.textX, 30 + one.size + 4);
+});
+
 test('the command line never writes an own menu picture as it was stored', async () => {
   // A valid 33-byte PNG header followed by a shell script passes the header
   // check; it must not reach the archive.
