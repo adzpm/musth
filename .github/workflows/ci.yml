@@ -69,7 +69,10 @@ jobs:
       - name: Build (not pushed)
         run: docker build -f docker/Dockerfile -t musth:ci .
       - name: Run
-        run: docker run -d --rm --name musth-ci --read-only -p 127.0.0.1:8080:8080 musth:ci
+        run: >-
+          docker run -d --rm --name musth-ci --read-only
+          --cap-drop ALL --security-opt no-new-privileges
+          -p 127.0.0.1:8080:8080 musth:ci
       - name: Wait until healthy
         run: |
           for _ in $(seq 1 30); do
@@ -112,10 +115,9 @@ jobs:
           online-audits: false
           advanced-security: false
 
-  # What Trivy can look at here is secrets: the repository has no lockfiles
-  # or manifests (nothing for the vulnerability scanner) and no Dockerfile or
-  # infrastructure files (nothing for the misconfiguration scanner); the
-  # workflows are checked by the job above. Every severity counts, and a
+  # What Trivy looks at here is secrets: the repository has no lockfiles (the
+  # Go server has no dependencies), the image is scanned in the image job, and
+  # the workflows are checked by the job above. Every severity counts, and a
   # .trivyignore (which Trivy obeys) is not allowed.
   secrets:
     name: Secret scan
@@ -128,9 +130,11 @@ jobs:
       - name: No .trivyignore
         run: test ! -e .trivyignore
       # v0.36.0 was released after the March 2026 tag compromise of this
-      # action; pinned by commit, which a moved tag cannot change.
+      # action; pinned by commit, which a moved tag cannot change. Trivy
+      # itself is the same version as in the other jobs.
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: v0.77.0
           scan-type: fs
           scan-ref: .
           scanners: secret

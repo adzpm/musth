@@ -161,9 +161,9 @@ export function moveFocus(delta) {
 // The page remembers the theme (with the variant it started from), the
 // screen, the overlay, the zoom and which sections are open. Undo history
 // starts afresh on reload.
-// Kept per page path, so other pages on the same host (a shared origin, where
-// a copy is hosted on one) do not see or overwrite it. The key before that is read
-// once so work kept by an older page is not lost.
+// Kept per page path, so other pages on the same origin (a copy hosted on a
+// shared host, for example) do not see or overwrite it by accident. The key
+// before that is read once so work kept by an older page is not lost.
 const KEY = `musth.page.v2:${location.pathname}`;
 const OLD_KEY = 'musth.page.v1';
 let restored = false;
@@ -393,7 +393,7 @@ async function withoutBadPictures(t) {
 export async function checkRestoredPictures() {
   if (!restored) return;
   let t = await withoutBadPictures(state.theme);
-  t = await confirmOwnFont(t, 'the kept draft', 'Other web pages on the same origin can write the kept draft, so a new tab asks about its font again.', { session: true });
+  t = await confirmOwnFont(t, 'the kept draft', 'The kept draft lives in browser storage that other pages of this site could change, so a new tab asks about its font again.', { session: true });
   if (t !== state.theme) commit(t);
 }
 

@@ -1,21 +1,40 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
 // A small web/ tree with one file of every kind the page has.
 func testSite(t *testing.T) (*site, string) {
+	t.Helper()
+	dir := writeTree(t)
+	s, err := newSite(dir, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s, dir
+}
+
+func writeTree(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
@@ -30,8 +49,10 @@ func testSite(t *testing.T) (*site, string) {
 		"pic.png":             "\x89PNG",
 		"blob.bin":            "data",
 		"sub/index.html":      "<p>sub</p>",
+		"same.js":             "export {};",
 		"empty/.keep":         "",
 		".hidden":             "secret",
+		".git/config":         "secret",
 	}
 	for name, body := range files {
 		p := filepath.Join(dir, name)
@@ -42,12 +63,7 @@ func testSite(t *testing.T) (*site, string) {
 			t.Fatal(err)
 		}
 	}
-	s, err := newSite(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s, dir
+	return dir
 }
 
 func do(t *testing.T, h http.Handler, method, target string, hdr ...string) *httptest.ResponseRecorder {
@@ -99,8 +115,11 @@ func TestTypesAndHeaders(t *testing.T) {
 		if rec.Body.String() != c.body {
 			t.Errorf("%s: body %q", c.path, rec.Body.String())
 		}
-		if rec.Header().Get("ETag") == "" && rec.Header().Get("Last-Modified") == "" {
-			t.Errorf("%s: no validator for revalidation", c.path)
+		if want := contentETag(c.body); rec.Header().Get("ETag") != want {
+			t.Errorf("%s: ETag %q, want %q", c.path, rec.Header().Get("ETag"), want)
+		}
+		if rec.Header().Get("Last-Modified") == "" {
+			t.Errorf("%s: no Last-Modified", c.path)
 		}
 		checkSecurityHeaders(t, rec, c.path)
 	}
@@ -142,8 +161,13 @@ func TestNotFoundIsPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{
-		"/nope", "/nope.js", "/.hidden", "/empty/.keep", "/empty/", "/../../etc/passwd",
-		"/%2e%2e/%2e%2e/etc/passwd", "/fonts/a/", "/link.txt", "/classic/",
+		"/nope", "/nope.js", "/.hidden", "/.git/config", "/.git/", "/empty/.keep", "/empty/",
+		"/../../etc/passwd", "/%2e%2e/%2e%2e/etc/passwd", "/..%2f..%2fetc%2fpasswd",
+		"/..%5c..%5cetc%5cpasswd", "/app.js%5c", "/app.js%00", "/%00", "/index.html%00.js",
+		"/" + strings.Repeat("a", 4096), "/fonts/a/", "/link.txt",
+		// A file is not a directory.
+		"/app.js/", "/index.html/", "/fonts/a/a.ttf/",
+		"//evil.example/", "/\\evil.example/",
 	} {
 		rec := do(t, s, http.MethodGet, p)
 		if rec.Code != http.StatusNotFound {
@@ -160,13 +184,178 @@ func TestNotFoundIsPlain(t *testing.T) {
 	}
 }
 
+// An encoded slash is a slash: the same file as its plain path.
+func TestEncodedSlash(t *testing.T) {
+	s, _ := testSite(t)
+	if rec := do(t, s, http.MethodGet, "/fonts%2fa%2fa.ttf"); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "font/ttf" {
+		t.Errorf("got %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
 func TestDirectoryWithoutSlashRedirects(t *testing.T) {
 	s, _ := testSite(t)
-	rec := do(t, s, http.MethodGet, "/sub?x=1")
-	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/sub/?x=1" {
-		t.Fatalf("got %d to %q", rec.Code, rec.Header().Get("Location"))
+	for target, want := range map[string]string{
+		"/sub?x=1": "/sub/?x=1",
+		"/fonts/a": "/fonts/a/",
+		// The redirect stays on this host: the path is cleaned first, so it
+		// never starts with two slashes.
+		"//sub":        "/sub/",
+		"///sub":       "/sub/",
+		"//sub/../sub": "/sub/",
+	} {
+		rec := do(t, s, http.MethodGet, target)
+		if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != want {
+			t.Errorf("%s: got %d to %q, want %q", target, rec.Code, rec.Header().Get("Location"), want)
+		}
+		checkSecurityHeaders(t, rec, "redirect "+target)
 	}
-	checkSecurityHeaders(t, rec, "redirect")
+}
+
+// Symbolic links inside the tree are not served, whether they point inside
+// or outside it.
+func TestSymlinksAreNotServed(t *testing.T) {
+	dir := writeTree(t)
+	for link, to := range map[string]string{
+		"inside.js":  "app.js",
+		"subdir":     "sub",
+		"hidden.txt": ".hidden",
+		"out":        t.TempDir(),
+	} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := newSite(dir, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, p := range []string{"/inside.js", "/subdir/", "/subdir/index.html", "/subdir", "/hidden.txt", "/out/"} {
+		if rec := do(t, s, http.MethodGet, p); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d", p, rec.Code)
+		}
+	}
+	if rec := do(t, s, http.MethodGet, "/app.js"); rec.Code != http.StatusOK {
+		t.Errorf("/app.js: %d", rec.Code)
+	}
+}
+
+func contentETag(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// The ETag is strong and comes from the content: equal files share it, and
+// it does not depend on the modification time.
+func TestETag(t *testing.T) {
+	s, dir := testSite(t)
+	a := do(t, s, http.MethodGet, "/app.js").Header().Get("ETag")
+	if a != contentETag("export {};") || strings.HasPrefix(a, "W/") {
+		t.Fatalf("ETag %q", a)
+	}
+	if b := do(t, s, http.MethodGet, "/same.js").Header().Get("ETag"); b != a {
+		t.Errorf("equal content, ETags %q and %q", a, b)
+	}
+	if c := do(t, s, http.MethodGet, "/style.css").Header().Get("ETag"); c == a {
+		t.Errorf("different content, same ETag %q", c)
+	}
+	old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(filepath.Join(dir, "app.js"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := newSite(dir, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	rec := do(t, s2, http.MethodGet, "/app.js")
+	if rec.Header().Get("ETag") != a {
+		t.Errorf("ETag changed with the time: %q", rec.Header().Get("ETag"))
+	}
+	if rec.Header().Get("Last-Modified") != old.Format(http.TimeFormat) {
+		t.Errorf("Last-Modified %q", rec.Header().Get("Last-Modified"))
+	}
+
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		rec := do(t, s, m, "/app.js", "If-None-Match", a)
+		if rec.Code != http.StatusNotModified || rec.Body.Len() != 0 || rec.Header().Get("ETag") != a {
+			t.Errorf("%s If-None-Match: %d, ETag %q", m, rec.Code, rec.Header().Get("ETag"))
+		}
+		checkSecurityHeaders(t, rec, "304")
+	}
+	for _, inm := range []string{`"other"`, `W/"other"`} {
+		if rec := do(t, s, http.MethodGet, "/app.js", "If-None-Match", inm); rec.Code != http.StatusOK {
+			t.Errorf("If-None-Match %s: %d", inm, rec.Code)
+		}
+	}
+	if rec := do(t, s, http.MethodGet, "/app.js", "If-None-Match", `"x", `+a); rec.Code != http.StatusNotModified {
+		t.Errorf("If-None-Match list: %d", rec.Code)
+	}
+	// If-None-Match wins over If-Modified-Since.
+	if rec := do(t, s, http.MethodGet, "/app.js", "If-None-Match", `"other"`, "If-Modified-Since", time.Now().UTC().Format(http.TimeFormat)); rec.Code != http.StatusOK {
+		t.Errorf("If-None-Match over If-Modified-Since: %d", rec.Code)
+	}
+	// A directory's index has the index file's ETag.
+	if rec := do(t, s, http.MethodGet, "/", "If-None-Match", contentETag("<!doctype html><title>musth</title>")); rec.Code != http.StatusNotModified {
+		t.Errorf("/ If-None-Match: %d", rec.Code)
+	}
+}
+
+func TestStartRefusesABrokenTree(t *testing.T) {
+	noIndex := writeTree(t)
+	if err := os.Remove(filepath.Join(noIndex, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newSite(noIndex, quiet); err == nil {
+		t.Error("started without index.html")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	unreadable := writeTree(t)
+	if err := os.Chmod(filepath.Join(unreadable, "fonts", "a", "a.ttf"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newSite(unreadable, quiet); err == nil || !strings.Contains(err.Error(), "a.ttf") {
+		t.Errorf("started with an unreadable file: %v", err)
+	}
+	if _, err := newSite(filepath.Join(t.TempDir(), "missing"), quiet); err == nil {
+		t.Error("started without a directory")
+	}
+}
+
+// A file that becomes unreadable while the server runs is a 500, logged
+// with its path and the error; health fails once index.html is unreadable.
+func TestUnreadableAtRunTime(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := writeTree(t)
+	var logs bytes.Buffer
+	s, err := newSite(dir, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, name := range []string{"app.js", "index.html"} {
+		if err := os.Chmod(filepath.Join(dir, name), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := do(t, s, http.MethodGet, "/app.js")
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "Internal Server Error\n" {
+		t.Errorf("/app.js: %d %q", rec.Code, rec.Body.String())
+	}
+	checkSecurityHeaders(t, rec, "500")
+	if !strings.Contains(logs.String(), "path=app.js") || !strings.Contains(logs.String(), "permission denied") {
+		t.Errorf("log: %q", logs.String())
+	}
+	if strings.Contains(logs.String(), dir) {
+		t.Errorf("log names the directory: %q", logs.String())
+	}
+	if rec := do(t, s, http.MethodGet, "/healthz"); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("healthz with index.html unreadable: %d", rec.Code)
+	}
 }
 
 func TestConditionalAndRange(t *testing.T) {
@@ -179,10 +368,8 @@ func TestConditionalAndRange(t *testing.T) {
 	if rec := do(t, s, http.MethodGet, "/app.js", "If-Modified-Since", lm); rec.Code != http.StatusNotModified {
 		t.Errorf("If-Modified-Since: %d", rec.Code)
 	}
-	if etag != "" {
-		if rec := do(t, s, http.MethodGet, "/app.js", "If-None-Match", etag); rec.Code != http.StatusNotModified {
-			t.Errorf("If-None-Match: %d", rec.Code)
-		}
+	if rec := do(t, s, http.MethodGet, "/app.js", "If-None-Match", etag); rec.Code != http.StatusNotModified {
+		t.Errorf("If-None-Match: %d", rec.Code)
 	}
 	rec := do(t, s, http.MethodGet, "/app.js", "Range", "bytes=0-5")
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != "export" {
@@ -210,7 +397,7 @@ func TestServeHealthcheckAndShutdown(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, s, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Second) }()
+	go func() { done <- serve(ctx, ln, s, quiet, time.Second) }()
 
 	addr := ln.Addr().String()
 	if err := healthcheck(context.Background(), addr); err != nil {
@@ -234,6 +421,135 @@ func TestServeHealthcheckAndShutdown(t *testing.T) {
 	}
 }
 
+func TestServerLimits(t *testing.T) {
+	srv := newServer(http.NotFoundHandler(), quiet)
+	if srv.ReadHeaderTimeout != 10*time.Second || srv.ReadTimeout != 20*time.Second ||
+		srv.WriteTimeout != 30*time.Second || srv.IdleTimeout != 60*time.Second {
+		t.Errorf("timeouts %v %v %v %v", srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout)
+	}
+	if srv.MaxHeaderBytes != 8<<10 {
+		t.Errorf("MaxHeaderBytes %d", srv.MaxHeaderBytes)
+	}
+	if !srv.DisableGeneralOptionsHandler {
+		t.Error("OPTIONS * is answered by the general handler")
+	}
+	if maxConns < 16 || maxConns > 1024 {
+		t.Errorf("maxConns %d", maxConns)
+	}
+}
+
+// Raw requests over a real server: OPTIONS * reaches the handler, and a
+// header over the limit is refused.
+func TestOverTheWire(t *testing.T) {
+	s, _ := testSite(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, limitListener(ln, maxConns), s, quiet, time.Second) }()
+	defer func() { cancel(); <-done }()
+
+	raw := func(req string) *http.Response {
+		t.Helper()
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if _, err := io.WriteString(c, req); err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return res
+	}
+
+	res := raw("OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	if res.StatusCode != http.StatusMethodNotAllowed || res.Header.Get("Allow") != "GET, HEAD" {
+		t.Errorf("OPTIONS *: %d, Allow %q", res.StatusCode, res.Header.Get("Allow"))
+	}
+	for _, kv := range securityHeaders {
+		if res.Header.Get(kv[0]) != kv[1] {
+			t.Errorf("OPTIONS *: %s = %q", kv[0], res.Header.Get(kv[0]))
+		}
+	}
+
+	big := "GET / HTTP/1.1\r\nHost: x\r\nX-Big: " + strings.Repeat("a", 12<<10) + "\r\nConnection: close\r\n\r\n"
+	if res := raw(big); res.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("12 KB header: %d", res.StatusCode)
+	}
+	long := "GET /" + strings.Repeat("a", 12<<10) + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+	if res := raw(long); res.StatusCode != http.StatusRequestHeaderFieldsTooLarge {
+		t.Errorf("12 KB request line: %d", res.StatusCode)
+	}
+	if res := raw("GET /app.js HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"); res.StatusCode != http.StatusOK || res.Header.Get("ETag") == "" {
+		t.Errorf("GET /app.js: %d, ETag %q", res.StatusCode, res.Header.Get("ETag"))
+	}
+}
+
+func TestLimitListener(t *testing.T) {
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := limitListener(inner, 1)
+	accepted := make(chan net.Conn, 2)
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				close(accepted)
+				return
+			}
+			accepted <- c
+		}
+	}()
+	dial := func() net.Conn {
+		c, err := net.Dial("tcp", inner.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	dial()
+	first := <-accepted
+	dial()
+	select {
+	case <-accepted:
+		t.Fatal("a second connection was accepted while the first was open")
+	case <-time.After(200 * time.Millisecond):
+	}
+	first.Close()
+	first.Close() // a second Close does not free a second slot
+	select {
+	case c := <-accepted:
+		c.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second connection was not accepted after the first closed")
+	}
+
+	// Close ends an Accept that waits for a slot.
+	dial()
+	held := <-accepted
+	defer held.Close()
+	ln.Close()
+	select {
+	case _, ok := <-accepted:
+		if ok {
+			t.Fatal("accepted after Close")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Accept did not return after Close")
+	}
+}
+
 func TestRunRefusesUnknownCommands(t *testing.T) {
 	for _, args := range [][]string{{"nope"}, {"serve", "extra"}} {
 		if err := run(context.Background(), args, io.Discard); err == nil {
@@ -245,7 +561,7 @@ func TestRunRefusesUnknownCommands(t *testing.T) {
 // The page is served as a static host would serve it: the token placeholder
 // stays, so the page uses WebUSB.
 func TestRealPageKeepsThePlaceholder(t *testing.T) {
-	s, err := newSite(filepath.Join("..", "..", "web"))
+	s, err := newSite(filepath.Join("..", "..", "web"), quiet)
 	if err != nil {
 		t.Skip("web/ not found")
 	}
@@ -258,5 +574,45 @@ func TestRealPageKeepsThePlaceholder(t *testing.T) {
 		if rec := do(t, s, http.MethodGet, p); rec.Code != http.StatusOK {
 			t.Errorf("%s: %d", p, rec.Code)
 		}
+	}
+}
+
+// Every file of the real page (the image leaves out classic/) has a type of
+// its own in the table and is served with it.
+func TestEveryPageFileHasItsType(t *testing.T) {
+	dir := filepath.Join("..", "..", "web")
+	s, err := newSite(dir, quiet)
+	if err != nil {
+		t.Skip("web/ not found")
+	}
+	defer s.Close()
+	n := 0
+	err = fs.WalkDir(os.DirFS(dir), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (rel == "classic" || strings.HasPrefix(d.Name(), ".") && rel != ".") {
+			return fs.SkipDir
+		}
+		if d.IsDir() || strings.HasPrefix(d.Name(), ".") {
+			return nil
+		}
+		n++
+		want, ok := mimeTypes[strings.ToLower(path.Ext(rel))]
+		if !ok {
+			t.Errorf("%s: extension not in the table", rel)
+			return nil
+		}
+		rec := do(t, s, http.MethodHead, "/"+rel)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != want {
+			t.Errorf("%s: %d %q, want %q", rel, rec.Code, rec.Header().Get("Content-Type"), want)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 20 {
+		t.Errorf("only %d files", n)
 	}
 }

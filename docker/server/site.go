@@ -1,13 +1,18 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
 	"strings"
+	"time"
 )
 
 const healthPath = "/healthz"
@@ -17,8 +22,8 @@ const healthPath = "/healthz"
 // (frame-ancestors) and repeats object-src and base-uri, so the two together
 // allow exactly what the meta tag allows. WebUSB stays available to the page
 // itself (usb=(self)). no-cache: the page is ES modules without hashed names,
-// so every file is revalidated (ETag, Last-Modified) and modules of two
-// versions never mix.
+// so every file is revalidated against its ETag, a hash of its content, and
+// modules of two versions never mix, also after a rollback to an older image.
 var securityHeaders = [][2]string{
 	{"Strict-Transport-Security", "max-age=31536000"},
 	{"X-Content-Type-Options", "nosniff"},
@@ -55,19 +60,94 @@ var mimeTypes = map[string]string{
 
 const defaultType = "application/octet-stream"
 
-// site serves one directory read-only: GET and HEAD only, no listings, a
-// directory's index.html at its path with a slash, a plain 404 otherwise.
-// os.Root keeps every open inside the directory, symlinks included.
-type site struct {
-	root *os.Root
+// A file the site serves, as found when the server started.
+type file struct {
+	etag    string
+	modTime time.Time
+	ctype   string
 }
 
-func newSite(dir string) (*site, error) {
+// site serves one directory read-only: GET and HEAD only, no listings, a
+// directory's index.html at its path with a slash, a plain 404 otherwise.
+//
+// The directory is read once at start: every regular file is hashed for its
+// ETag, and only those files and the directories that hold them are served.
+// Hidden names (a leading dot) and symbolic links are not part of the site, so
+// a link can neither leave the directory nor reach a hidden file. A file that
+// cannot be read, or a missing index.html, stops the start; the server's files
+// do not change while it runs (the image is read-only). os.Root keeps every
+// open inside the directory.
+type site struct {
+	root  *os.Root
+	files map[string]file
+	dirs  map[string]bool
+	log   *slog.Logger
+}
+
+func newSite(dir string, log *slog.Logger) (*site, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &site{root: root}, nil
+	s := &site{root: root, files: map[string]file{}, dirs: map[string]bool{".": true}, log: log}
+	if err := s.scan(); err != nil {
+		root.Close()
+		return nil, err
+	}
+	if _, ok := s.files["index.html"]; !ok {
+		root.Close()
+		return nil, fmt.Errorf("%s: no index.html", dir)
+	}
+	return s, nil
+}
+
+func (s *site) scan() error {
+	return fs.WalkDir(s.root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if rel != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		switch {
+		case d.IsDir():
+			s.dirs[rel] = true
+		case d.Type().IsRegular():
+			etag, modTime, err := s.hash(rel)
+			if err != nil {
+				return err
+			}
+			ctype, ok := mimeTypes[strings.ToLower(path.Ext(rel))]
+			if !ok {
+				ctype = defaultType
+			}
+			s.files[rel] = file{etag: etag, modTime: modTime, ctype: ctype}
+		}
+		// Symbolic links and other special files are not served.
+		return nil
+	})
+}
+
+// hash gives a strong ETag from the file's content (the first 16 bytes of its
+// SHA-256) and its modification time.
+func (s *site) hash(rel string) (string, time.Time, error) {
+	f, err := s.root.Open(rel)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", time.Time{}, fmt.Errorf("read %s: %w", rel, err)
+	}
+	return `"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`, info.ModTime(), nil
 }
 
 func (s *site) Close() error { return s.root.Close() }
@@ -83,36 +163,25 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == healthPath {
-		h.Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = io.WriteString(w, "ok\n")
-		}
+		s.health(w, r)
 		return
 	}
 
 	clean := path.Clean("/" + r.URL.Path)
 	rel := strings.TrimPrefix(clean, "/")
-	for _, part := range strings.Split(rel, "/") {
-		if strings.HasPrefix(part, ".") {
-			plain(w, http.StatusNotFound)
-			return
-		}
-	}
 	if rel == "" {
 		rel = "."
 	}
-	info, err := s.root.Stat(rel)
-	if err != nil {
-		plain(w, http.StatusNotFound)
-		return
-	}
-	if info.IsDir() {
-		// A directory is served as its index.html, only at its path with
-		// the slash; without it, a redirect to it (relative links in the page
+	slash := strings.HasSuffix(r.URL.Path, "/")
+	if s.dirs[rel] {
+		// A directory is served as its index.html, only at its path with the
+		// slash; without it, a redirect to it (relative links in the page
 		// resolve against the slash).
-		if !strings.HasSuffix(r.URL.Path, "/") {
+		if !slash {
 			target := clean + "/"
+			if clean == "/" {
+				target = "/"
+			}
 			if r.URL.RawQuery != "" {
 				target += "?" + r.URL.RawQuery
 			}
@@ -120,32 +189,54 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rel = path.Join(rel, "index.html")
-		info, err = s.root.Stat(rel)
-		if err != nil || info.IsDir() {
-			plain(w, http.StatusNotFound)
-			return
-		}
+	} else if slash {
+		// A file is never served at a path with a trailing slash: relative
+		// links in it would resolve below the file.
+		plain(w, http.StatusNotFound)
+		return
 	}
-	if !info.Mode().IsRegular() {
+	info, ok := s.files[rel]
+	if !ok {
 		plain(w, http.StatusNotFound)
 		return
 	}
 	f, err := s.root.Open(rel)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
-			plain(w, http.StatusNotFound)
-			return
-		}
+		// Only files read at start are served, so this is the filesystem
+		// failing under the server: logged (path and error only), and a 500.
+		s.log.Error("open failed", "path", rel, "err", errorText(err))
 		plain(w, http.StatusInternalServerError)
 		return
 	}
 	defer f.Close()
-	ctype, ok := mimeTypes[strings.ToLower(path.Ext(rel))]
-	if !ok {
-		ctype = defaultType
+	h.Set("Content-Type", info.ctype)
+	h.Set("ETag", info.etag)
+	http.ServeContent(w, r, "", info.modTime, f)
+}
+
+// health answers ok while the page's index.html can still be opened.
+func (s *site) health(w http.ResponseWriter, r *http.Request) {
+	f, err := s.root.Open("index.html")
+	if err != nil {
+		s.log.Error("health: index.html unreadable", "err", errorText(err))
+		plain(w, http.StatusServiceUnavailable)
+		return
 	}
-	h.Set("Content-Type", ctype)
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	f.Close()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = io.WriteString(w, "ok\n")
+	}
+}
+
+// errorText is the error without the path os.Root puts in front of it.
+func errorText(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
 }
 
 // plain answers with a short text body naming the status, nothing else.
@@ -153,6 +244,7 @@ func plain(w http.ResponseWriter, code int) {
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Del("Content-Length")
+	h.Del("ETag")
 	w.WriteHeader(code)
 	_, _ = io.WriteString(w, http.StatusText(code)+"\n")
 }

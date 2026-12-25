@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -34,7 +35,10 @@ const (
 	// The largest file is a few hundred kilobytes.
 	writeTimeout   = 30 * time.Second
 	idleTimeout    = 60 * time.Second
-	maxHeaderBytes = 16 << 10
+	maxHeaderBytes = 8 << 10
+	// Connections open at once; more wait in the kernel's backlog. The page
+	// is a few dozen small files, so a browser needs at most a handful.
+	maxConns = 256
 
 	healthcheckTimeout = 3 * time.Second
 )
@@ -69,7 +73,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	site, err := newSite(envOr("WEB_DIR", "web"))
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	site, err := newSite(envOr("WEB_DIR", "web"), log)
 	if err != nil {
 		return err
 	}
@@ -79,21 +84,29 @@ func run(ctx context.Context, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, ln, site, slog.New(slog.NewTextHandler(stderr, nil)), shutdownGrace)
+	return serve(ctx, limitListener(ln, maxConns), site, log, shutdownGrace)
+}
+
+// newServer is the HTTP server with its timeouts and limits.
+// DisableGeneralOptionsHandler hands "OPTIONS *" to the handler, which
+// answers 405 with the usual headers.
+func newServer(h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:                      h,
+		ReadHeaderTimeout:            readHeaderTimeout,
+		ReadTimeout:                  readTimeout,
+		WriteTimeout:                 writeTimeout,
+		IdleTimeout:                  idleTimeout,
+		MaxHeaderBytes:               maxHeaderBytes,
+		DisableGeneralOptionsHandler: true,
+		ErrorLog:                     slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
 }
 
 // serve answers on ln until ctx is cancelled, then gives the requests in
 // flight grace to finish.
 func serve(ctx context.Context, ln net.Listener, h http.Handler, log *slog.Logger, grace time.Duration) error {
-	srv := &http.Server{
-		Handler:           h,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		IdleTimeout:       idleTimeout,
-		MaxHeaderBytes:    maxHeaderBytes,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+	srv := newServer(h, log)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	log.Info("serving", "addr", ln.Addr().String())
@@ -113,6 +126,49 @@ func serve(ctx context.Context, ln net.Listener, h http.Handler, log *slog.Logge
 		return err
 	}
 	return nil
+}
+
+// limitListener accepts at most n connections at once: Accept waits until
+// one of them closes, or the listener is closed.
+func limitListener(ln net.Listener, n int) net.Listener {
+	return &limited{Listener: ln, sem: make(chan struct{}, n), done: make(chan struct{})}
+}
+
+type limited struct {
+	net.Listener
+	sem       chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+func (l *limited) Close() error {
+	l.closeOnce.Do(func() { close(l.done) })
+	return l.Listener.Close()
+}
+
+func (l *limited) Accept() (net.Conn, error) {
+	select {
+	case l.sem <- struct{}{}:
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.sem
+		return nil, err
+	}
+	return &limitedConn{Conn: c, release: sync.OnceFunc(func() { <-l.sem })}, nil
+}
+
+type limitedConn struct {
+	net.Conn
+	release func()
+}
+
+func (c *limitedConn) Close() error {
+	err := c.Conn.Close()
+	c.release()
+	return err
 }
 
 // healthcheck asks the local server's /healthz (distroless has no curl).

@@ -4,8 +4,10 @@
 #   scripts/check-image.sh http://127.0.0.1:8080
 #
 # Status, the security headers on every kind of response, the MIME types of
-# the page's file kinds, /healthz, a 404, a 405, the token placeholder left
-# for WebUSB, and web/classic/ absent. Exits 1 on the first difference.
+# the page's file kinds, the ETag and a 304 for it, /healthz, 404s (a missing
+# file, a file path with a trailing slash, web/classic/ absent), a 405, and the
+# token placeholder left for WebUSB. Reports every difference, then exits 1 if
+# there was one.
 set -eu
 
 base=${1:?usage: scripts/check-image.sh BASE_URL}
@@ -64,11 +66,25 @@ expect GET /fonts/lato/OFL.txt 200 'text/plain; charset=utf-8'
 expect GET /healthz 200 'text/plain; charset=utf-8'
 expect GET /nope 404 'text/plain; charset=utf-8'
 expect GET /classic/ 404 'text/plain; charset=utf-8'
+expect GET /app.js/ 404 'text/plain; charset=utf-8'
 expect POST / 405 'text/plain; charset=utf-8'
 
 if [ "$(curl -sS -X POST -o /dev/null -D - "$base/" | tr -d '\r' | grep -i '^Allow:' | sed 's/^[^:]*: *//')" != 'GET, HEAD' ]; then
 	echo "FAIL POST /: Allow is not 'GET, HEAD'"
 	fail=1
+fi
+# A strong ETag from the content, and a 304 for it.
+etag=$(field "$(headers GET /app.js)" ETag)
+case "$etag" in
+	'"'[0-9a-f]*'"') ;;
+	*) echo "FAIL GET /app.js: ETag '$etag' is not a strong hash"; fail=1 ;;
+esac
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$base/app.js")
+if [ "$code" != 304 ]; then
+	echo "FAIL GET /app.js with If-None-Match: status $code, want 304"
+	fail=1
+else
+	echo "ok   GET /app.js If-None-Match -> 304"
 fi
 if [ "$(curl -sS "$base/healthz")" != ok ]; then
 	echo "FAIL /healthz: body is not ok"

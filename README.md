@@ -36,16 +36,21 @@ serves the page as a preview with every console action switched off.
 The page is plain files with relative paths, so it works from any folder and
 any host, at a sub-path or at `/` of a domain of its own.
 
-It is published at https://musth.adz.pm/. Each version tag `vX.Y.Z` becomes a
-container image, `registry.adz.pm/adzpm/musth:X.Y.Z`: a small Go server
-(standard library only, `docker/server/`) on a distroless base serves `web/`
-without `web/classic/`, which needs the local server (`docker/Dockerfile`).
-The owner's cluster runs the image. `scripts/release.sh X.Y.Z` builds, scans
-and pushes it from a machine logged in to the registry (`--dry-run` does
-everything but the push); `.github/workflows/release.yml` does the same on
-the tag wherever the repository's Actions run. `.github/workflows/ci.yml` runs
-the tests, builds the image and checks it as a running container, lints the
-workflows with actionlint and zizmor, and scans for secrets with Trivy.
+It is published at https://musth.adz.pm/ from a container image: a small Go
+server (standard library only, `docker/server/`) on a distroless base serves
+`web/` without `web/classic/`, which needs the local server
+(`docker/Dockerfile`).
+
+A release happens one way: a tag `vX.Y.Z` pushed to GitHub runs
+`.github/workflows/release.yml`. It refuses a tag whose commit is not on
+`main`, runs the node, python and Go tests on that commit, builds the image
+for linux/amd64 and linux/arm64, runs and scans it, and only then pushes
+`registry.adz.pm/adzpm/musth:X.Y.Z`. That one tag is all it pushes: no
+`latest`, and no `X.Y` or `X` tags that move. Releases run one at a time.
+`scripts/rehearse-release.sh` runs the same checks on your machine from the
+committed files and never pushes. `.github/workflows/ci.yml` runs the tests,
+builds the image and checks it as a running container, lints the workflows
+with actionlint and zizmor, and scans for secrets with Trivy.
 
 ## The page
 
@@ -276,7 +281,7 @@ every page on it can read and write the browser storage the page uses. So:
   101 and later): when it is unplugged, when the page is closed, after ten
   minutes without console actions, and on "Forget this console now". The next
   session asks through Connect and the browser's chooser again. A permission
-  that is not kept cannot be misused, wherever the page is hosted.
+  that is not kept cannot be misused after the page has forgotten it.
 - **"Remember this console in this browser"** (the console menu, off by
   default) keeps the permission between sessions; while it is on, any other
   page on the same origin could reach the console. In a browser without
@@ -744,7 +749,9 @@ python3 -m unittest tests.test_server
 ```
 
 `scripts/check-image.sh http://127.0.0.1:8080` checks a running image from
-outside: status, headers, MIME types, `/healthz`, a 404 and a 405.
+outside: status, headers, MIME types, the ETag, `/healthz`, 404s and a 405.
+`scripts/rehearse-release.sh` runs the tests, builds, runs, checks and scans
+the image from the committed files, without pushing.
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
 preview image). It cannot draw or re-encode pictures, so it refuses a theme
