@@ -365,7 +365,7 @@ function gradFrag(c0, c1, vertical, w, h, r) {
     const d = aligned(all, r, r, ax, ay), b = aligned(all, w, h, ax, ay);
     if (r > 0) gradSimple(null, b, d, c0, c1, vertical, put);
   }
-  gradFrags.set(key, t);
+  keep(gradFrags, key, t, 64);
   return t;
 }
 

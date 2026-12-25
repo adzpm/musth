@@ -515,8 +515,48 @@ function cidGlyphSubrs(info, g) {
 
 // stbtt__run_charstring with an stbtt__csctx: the outline (bounds = false)
 // or the integer bounds (bounds = true), or null where stb gives up.
+// The work one charstring may take (operators and operands read, through
+// any subroutines) and the points it may make. stb has no limit; past
+// these the glyph is drawn empty here, and the page's font check
+// (cffWithinBudget) refuses such a font before the engine or the console
+// sees it.
+export const CFF_STEPS = 20000;
+export const CFF_POINTS = 20000;
+export class CffBudget extends Error {}
+
 function runCharstring(info, g, bounds) {
   const c = { started: false, firstX: 0, firstY: 0, x: 0, y: 0, minX: 0, maxX: 0, minY: 0, maxY: 0, verts: [], n: 0 };
+  try {
+    return runCharstringIn(info, g, bounds, c);
+  } catch (e) {
+    if (e instanceof CffBudget) return null;
+    throw e;
+  }
+}
+
+// Every charstring of a CFF font run once within the budget, and the whole
+// font within `total` steps: false when any goes over (the font check
+// refuses such a font). True for a TrueType font.
+export function cffWithinBudget(bytes, total = 4000000) {
+  const info = initFont(bytes);
+  if (!info.cff) return true;
+  let spent = 0;
+  for (let g = 0; g < info.numGlyphs; g++) {
+    const c = { started: false, firstX: 0, firstY: 0, x: 0, y: 0, minX: 0, maxX: 0, minY: 0, maxY: 0, verts: [], n: 0, steps: 0 };
+    try {
+      runCharstringIn(info, g, true, c);
+    } catch (e) {
+      if (e instanceof CffBudget) return false;
+      throw e;
+    }
+    spent += c.steps;
+    if (spent > total) return false;
+  }
+  return true;
+}
+
+function runCharstringIn(info, g, bounds, c) {
+  c.steps = c.steps || 0;
   const track = (x, y) => {
     if (x > c.maxX || !c.started) c.maxX = x;
     if (y > c.maxY || !c.started) c.maxY = y;
@@ -529,7 +569,7 @@ function runCharstring(info, g, bounds) {
       track(x, y);
       if (type === VCUBIC) { track(cx, cy); track(cx1, cy1); }
     } else c.verts.push({ type, x: i16(x), y: i16(y), cx: i16(cx), cy: i16(cy), cx1: i16(cx1), cy1: i16(cy1) });
-    c.n++;
+    if (++c.n > CFF_POINTS) throw new CffBudget('too many points');
   };
   const closeShape = () => {
     if (c.firstX !== c.x || c.firstY !== c.y) v(VLINE, Math.trunc(c.firstX), Math.trunc(c.firstY), 0, 0, 0, 0);
@@ -558,6 +598,7 @@ function runCharstring(info, g, bounds) {
   let subrs = info.subrs;
   let b = indexGet(info.charstrings, g);
   while (b.cursor < b.size) {
+    if (++c.steps > CFF_STEPS) throw new CffBudget('too much work');
     let i = 0, clear = true;
     const b0 = get8(b);
     switch (b0) {

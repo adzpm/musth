@@ -588,3 +588,20 @@ test('the help window: borders counted on both sides, the hint bar and its Scrol
   const noirPads = 2 * (noir.t.geo.footerTextPadTop + noir.t.geo.footerTextPadBottom);
   assert.deepEqual(lineRows(noir), [24 + 2 + noir.lh + 18 - 1, 24 + 432 - 2 - (6 * noir.lh + noirPads + 18)]);
 });
+
+test('CFF: every operator stb reads, and a font whose subroutines fan out is refused before it is drawn', async () => {
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
+  // tools/exact/cff-test-font.py: stems, hint and counter masks, the four
+  // flex operators, every shorthand, both subroutine kinds, both number forms.
+  assert.ok(Object.keys(vectors.outputs).some((k) => k.startsWith('tests/fonts/musth-cff/MusthCFFTest.otf@')));
+  const { cffWithinBudget } = await import('../web/exact/stbtt.js');
+  const { fontInfo } = await import('../web/ttf.js');
+  const ok = new Uint8Array(await readFile(join(root, 'tests', 'fonts', 'crimson-pro', 'CrimsonPro-Regular.otf')));
+  assert.equal(cffWithinBudget(ok), true);
+  const fan = new Uint8Array(await readFile(join(root, 'tests', 'fonts', 'musth-cff', 'fanout.cff.bin')));
+  const t0 = performance.now();
+  assert.equal(cffWithinBudget(fan), false);
+  assert.throws(() => fontInfo(fan), /far more work/);
+  assert.equal(tinyTtf(fan, 20).glyph(0x41).w, 1, 'drawn empty, at once');
+  assert.ok(performance.now() - t0 < 2000);
+});

@@ -985,7 +985,9 @@ shows nothing there.
 
 The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
 License 1.1, each with its licence file beside it in `web/fonts/<id>/`, and
-so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`.
+so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`, except
+`tests/fonts/musth-cff/`: two small fonts made for the tests
+(`tools/exact/cff-test-font.py`), under the code's licence.
 `web/exact/` re-implements rules of LVGL (MIT) and stb_truetype (public
 domain), whose notices are in `web/exact/LICENSE-LVGL.txt`, and of plutosvg
 and plutovg (MIT), whose notice is in `web/exact/LICENSE-plutovg.txt`.

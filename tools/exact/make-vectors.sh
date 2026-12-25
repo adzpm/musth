@@ -97,6 +97,9 @@ fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf tests/fonts/*/*.o
   printf '{\n  "lvgl": "%s",\n  "outputs": {\n' "$LVGL_TAG"
   printf '    "shapes": "%s"' "$("$tmp/lvgl-ref" | sum)"
   for rel in $fonts; do
+    # The CFF operator font has ten letters: text layout with letters a font
+    # lacks depends on the console's fallback fonts, not on these rules.
+    case "$rel" in tests/fonts/musth-cff/*) continue ;; esac
     for size in 20 25; do
       printf ',\n    "text:%s@%s": "%s"' "$rel" "$size" "$("$tmp/lvgl-ref" "$repo/$rel" "$size" | sum)"
     done

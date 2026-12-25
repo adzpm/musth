@@ -438,6 +438,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
   if (font.skipped) note(ctx, 'Some letters of this font are too large for the console’s glyph cache: the console leaves them out, and so does the preview.');
   heavyNote(ctx, font);
+  if (cps(text).some((c) => c >= 0x20 && c !== 0xf8ff && c !== 0x200c && !font.glyph(c))) note(ctx, 'This font lacks some letters of the text; the console takes them from its own fonts, which the preview leaves out.');
   if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.');
   const tw = widthOf(font, cps(text));
   // A list row's label is aligned to the middle of the row (mid()); the
