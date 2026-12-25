@@ -367,7 +367,7 @@ The rules:
   one console's files never stand in for another's. A PNG icon is judged by
   its header first (no larger than the console's screen) and kept redrawn
   at the size the preview uses. The copy is never pulled as a path: the
-  fixed `readAsset` script prints its size and its bytes as hex text, which
+  fixed `readTmp` script prints its size and its bytes as hex text, which
   a terminal's line ends cannot corrupt, and both transports read that
   stream with a cap and decode it, refusing anything that is not exactly
   the size it says; no name or folder from the console reaches this
