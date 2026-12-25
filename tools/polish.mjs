@@ -65,6 +65,11 @@ export function shotList() {
   s.push({ key: 'passcode-3', screen: 'passcode', focus: 3 });
   const over = { message: 'content', help: 'content', dialog: 'main', volume: 'content', brightness: 'settings', progress: 'settings', keyboard: 'content', loading: 'content', charging: 'main', terminal: 'apps', video: 'main', bootlogo: 'main', reboot: 'main', shutdown: 'main', bootcharge: 'main' };
   for (const [overlay, screen] of Object.entries(over)) s.push({ key: `ov-${overlay}`, screen, overlay, focus: screen === 'content' ? 1 : 0 });
+  // The header with the console's Bluetooth and Wi-Fi icons shown.
+  s.push({ key: 'status-main-0', screen: 'main', focus: 0, status: true });
+  s.push({ key: 'status-content-1', screen: 'content', focus: 1, status: true });
+  s.push({ key: 'status-ov-volume', screen: 'content', overlay: 'volume', focus: 1, status: true });
+  s.push({ key: 'status-ov-brightness', screen: 'settings', overlay: 'brightness', focus: 0, status: true });
   for (let f = 0; f < 8; f++) s.push({ key: `picture-${f}`, picture: f, sheet: false });
   return s;
 }

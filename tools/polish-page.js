@@ -22,6 +22,8 @@ export async function shoot(theme, spec) {
   c.width = W;
   c.height = H;
   state.preview.showTitle = spec.title !== false;
+  state.preview.bluetooth = Boolean(spec.status);
+  state.preview.network = Boolean(spec.status);
   if (spec.picture !== undefined) await drawPicture(c, spec.picture, { t, fill: true });
   else await draw(c, { t, screen: spec.screen, overlay: spec.overlay || 'none', focus: spec.focus ?? 0, scale: 1 });
   shots.set(spec.key, c);
