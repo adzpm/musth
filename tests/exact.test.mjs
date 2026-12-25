@@ -699,6 +699,12 @@ test('a connected console: its settings and own files change the frame only, nev
   // The bar icon from the console replaces the stand-in, and says so.
   const bar = render(con({}, '1', {}, { 'bar-volume-2': { kind: 'svg', svg } }), 'main', 'volume');
   assert.ok(!bar.notes.some((n) => /a stand-in is shown/.test(n)));
+  // ...and is drawn: against an icon that draws nothing, the square shows.
+  assert.ok(!bar.notes.some((n) => /features the preview does not draw/.test(n)), bar.notes.join(' | '));
+  const blank = render(con({}, '1', {}, { 'bar-volume-2': { kind: 'svg', svg: svg.replace(/<path[^>]*\/>/, '') } }), 'main', 'volume');
+  let drawn = 0;
+  for (let i = 0; i < bar.p.data.length; i += 4) if (bar.p.data[i] !== blank.p.data[i] || bar.p.data[i + 1] !== blank.p.data[i + 1] || bar.p.data[i + 2] !== blank.p.data[i + 2]) drawn++;
+  assert.ok(drawn >= 16 * 16, `the console's icon is drawn (${drawn} pixels)`);
   // Passcode digits in the console's font.
   const pass = render(con({}, '1', { 'font-default': { kind: 'ttf', bytes: sys } }), 'passcode');
   assert.ok(pass.notes.some((n) => /where the rollers put them/.test(n)));

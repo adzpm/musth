@@ -1447,9 +1447,10 @@ function drawBar(ctx, t, L, env, kind) {
   } else if (fromConsole && fromConsole.kind === 'svg') {
     const native = svgSize(fromConsole.svg);
     const [sw, sh] = native ? svgTargetSize(Math.trunc(native[0]), Math.trunc(native[1]), ip) : [ip, ip];
-    const pxs = native && svgPixels(fromConsole.svg, sw, sh);
-    if (pxs) ctx.pixels(pxs, Math.round(icx + ip / 2 - sw / 2), Math.round(cy - sh / 2), col(t, 'bar.iconAlpha') > 0 ? iconColour : null);
-    else note(ctx, 'The console’s volume and brightness icons use SVG features the preview does not draw the console’s way.');
+    const pxs = native && svgPixels(ctx, fromConsole.svg, sw, sh);
+    // LATE: this frame ran out of time (svgPixels says so); the next draws it.
+    if (pxs && pxs !== LATE) ctx.pixels(pxs, Math.round(icx + ip / 2 - sw / 2), Math.round(cy - sh / 2), col(t, 'bar.iconAlpha') > 0 ? iconColour : null);
+    else if (pxs !== LATE) note(ctx, 'The console’s volume and brightness icons use SVG features the preview does not draw the console’s way.');
   } else if (fromConsole) {
     note(ctx, 'The console’s volume and brightness icons are pictures, drawn here by the browser.');
     ctx.approx({ x: icx, y: Math.round(cy - ip / 2), w: ip, h: ip }, (c) => c.drawImage(fromConsole.img, icx, Math.round(cy - ip / 2), ip, ip), `con:${glyph}`);
