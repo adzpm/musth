@@ -1,15 +1,18 @@
-// The drawing operations of every picture musth exports, recorded in Node
-// with a canvas that draws nothing and writes down each call and each
-// setting (web/pictures.js through web/compose.js), for the themes of
-// tools/picture-exports.mjs pictureThemes(). No browser is involved, so the
-// log is the same everywhere; tests/exact.test.mjs compares it with
-// tests/vectors/picture-ops/ (a text file per theme), and a change that moves anything in an
-// exported picture has to bring that file along, regenerated:
+// The drawing operations of every picture musth exports, and the archive
+// assembled from them (which file holds which picture, and the rest of its
+// files by size and hash), recorded in Node with a canvas that draws nothing
+// and writes down each call and each setting (web/pictures.js through
+// web/compose.js), for the themes of tools/picture-exports.mjs
+// pictureThemes(). No browser is involved, so the log is the same
+// everywhere; tests/exact.test.mjs compares it with
+// tests/vectors/picture-ops/ (a text file per theme), and a change that
+// moves anything in an exported picture or in the archive has to bring
+// those files along, regenerated:
 //
 //   node tools/picture-ops.mjs WEB_DIR tests/vectors/picture-ops
 //
 // What the log does not see is what the browser does with the operations
-// (anti-aliasing, text shaping, PNG encoding): tools/picture-exports.mjs
+// (anti-aliasing, text shaping, the PNG bytes): tools/picture-exports.mjs
 // compares the PNG bytes themselves in a browser.
 //
 // Text widths come from the font's own advance widths and kern pairs
@@ -29,11 +32,21 @@ function num(v) {
   return Object.is(r, -0) ? 0 : r;
 }
 
-// A stand-in for a decoded picture: its size (from a PNG's header) and a
-// hash of its data URL.
+// A stand-in for a decoded picture: its size (a PNG's header, an SVG's own
+// size) and a hash of its data URL.
 export function stubImage(url) {
   let width = 640;
   let height = 480;
+  const svg = /^data:image\/svg\+xml;base64,(.*)$/.exec(url);
+  if (svg) {
+    // An SVG's own size: its width and height, else its viewBox.
+    const head = /<svg\b[^>]*>/.exec(Buffer.from(svg[1], 'base64').toString('utf8'));
+    const attr = (n) => head && new RegExp(`\\s${n}\\s*=\\s*["']([^"']*)["']`).exec(head[0]);
+    const w = attr('width'), h = attr('height'), vb = attr('viewBox');
+    const box = vb ? vb[1].trim().split(/[\s,]+/).map(Number) : null;
+    width = w ? parseFloat(w[1]) : box ? box[2] : 300;
+    height = h ? parseFloat(h[1]) : box ? box[3] : 150;
+  }
   const m = /^data:image\/png;base64,(.*)$/.exec(url);
   if (m) {
     const b = Buffer.from(m[1].slice(0, 64), 'base64');
@@ -160,6 +173,10 @@ export function recorder() {
       if (!this.ctx) this.ctx = context(this);
       return this.ctx;
     }
+    // The "encoded" picture: the type asked for and a hash of the log.
+    toBlob(done, type) {
+      done(new Blob([`${type} ${sha(this.ops.join('\n')).slice(0, 16)}`]));
+    }
   }
 
   function context(canvas) {
@@ -223,8 +240,12 @@ export function recorder() {
   };
 }
 
-// Recorded operations of every exported picture of each theme:
-// { theme: { picture: [op, ...] } }.
+// Recorded operations of every exported picture of each theme, and the
+// archive the export assembles from them: { theme: { picture: [op, ...],
+// archive: [line, ...] } }. The media are gathered and the archive built by
+// web/pictures.js exportMedia and exportEntries, as the page does; each
+// picture is "encoded" as the type asked for and a hash of its log, so the
+// archive lines say which picture went into which file, and how.
 export async function pictureOps(web) {
   web = resolve(web);
   const rec = recorder();
@@ -234,7 +255,7 @@ export async function pictureOps(web) {
   try {
     const mod = (p) => import(pathToFileURL(join(web, p)).href);
     const { pictureThemes } = await import('./picture-exports.mjs');
-    const { normalize, iconKind } = await mod('scheme.js');
+    const { normalize, iconKind, motionOn } = await mod('scheme.js');
     const { fontById } = await mod('fonts.js');
     const { fontMetrics } = await mod('render.js');
     const P = await mod('pictures.js');
@@ -243,37 +264,66 @@ export async function pictureOps(web) {
       const f = fontById(id);
       if (!fontCache.has(f.id)) {
         const bytes = new Uint8Array(await readFile(join(web, 'fonts', f.id, f.file)));
+        const license = await readFile(join(web, 'fonts', f.id, 'OFL.txt'), 'utf8');
         const family = 'musth-' + f.id;
         await rec.addFont(family, bytes);
-        fontCache.set(f.id, { family, bytes, metrics: fontMetrics(bytes) });
+        fontCache.set(f.id, { family, bytes, license, metrics: fontMetrics(bytes) });
       }
       return fontCache.get(f.id);
+    };
+    // The page's loaders (ui.js), with pictures stood in for.
+    const load = {
+      font: (t, which) => {
+        if ((which === 'charge' ? t.font.charge : t.font.id) === 'own' || t.font.id === 'own') throw new Error('picture-ops: a font of the theme\'s own is not recorded');
+        return loadFont(which === 'charge' ? t.font.charge || t.font.id : t.font.id);
+      },
+      wallpaper: (t) => {
+        if (t.wallpaper.mode !== 'image' || !t.wallpaper.image) return null;
+        const c = new rec.RecCanvas();
+        P.composeWallpaper(c, t, stubImage(t.wallpaper.image));
+        return c;
+      },
+      motion: (t) => {
+        if (motionOn(t)) throw new Error('picture-ops: a moving background is not recorded');
+        return {};
+      },
+      customIcons: (t) => new Map(Object.entries(t.icons.custom).map(([k, url]) => [k, { img: stubImage(url), kind: iconKind(url) }])),
+      menuImages: (t) => (t.launcher.layout === 'pictures' ? { own: Object.fromEntries(Object.entries(t.menu.own).map(([k, url]) => [k, stubImage(url)])), backdrop: t.menu.backdrop ? stubImage(t.menu.backdrop) : null } : null),
+      wallImages: (t) => Object.fromEntries(Object.entries(t.wallpaper.screens).filter(([, s]) => s.kind === 'image' && s.image).map(([k, s]) => [k, stubImage(s.image)])),
+      bootImages: (t) => Object.fromEntries(Object.entries(t.boot).filter(([, b]) => b.kind === 'image' && b.image).map(([k, b]) => [k, stubImage(b.image)])),
+      poster: () => {
+        throw new Error('picture-ops: a video poster is not recorded');
+      },
     };
     const preview = { showTitle: true, bluetooth: false, network: false };
     const out = {};
     for (const [name, raw] of await pictureThemes(web)) {
       const t = normalize(raw);
-      if (t.font.id === 'own' || (t.font.charge && t.font.charge === 'own')) throw new Error(`picture-ops: ${name} uses a font of its own`);
-      const font = await loadFont(t.font.id);
-      const chargeFont = t.font.charge ? await loadFont(t.font.charge) : null;
-      const customIcons = new Map(Object.entries(t.icons.custom).map(([k, url]) => [k, { img: stubImage(url), kind: iconKind(url) }]));
-      const menuImages = t.launcher.layout === 'pictures' ? { own: Object.fromEntries(Object.entries(t.menu.own).map(([k, url]) => [k, stubImage(url)])), backdrop: t.menu.backdrop ? stubImage(t.menu.backdrop) : null } : null;
-      const wallImages = Object.fromEntries(Object.entries(t.wallpaper.screens).filter(([, s]) => s.kind === 'image' && s.image).map(([k, s]) => [k, stubImage(s.image)]));
-      const bootImages = Object.fromEntries(Object.entries(t.boot).filter(([, b]) => b.kind === 'image' && b.image).map(([k, b]) => [k, stubImage(b.image)]));
+      const gathered = await P.exportMedia(t, load);
+      const { media } = gathered;
       const pics = {};
-      let wp = null;
-      if (t.wallpaper.mode === 'image' && t.wallpaper.image) {
-        wp = new rec.RecCanvas();
-        P.composeWallpaper(wp, t, stubImage(t.wallpaper.image));
-        pics.wallpaper = [...wp.ops];
+      const byHash = new Map();
+      const keep = (key, ops) => {
+        const h = sha(ops.join('\n')).slice(0, 16);
+        byHash.set(h, byHash.has(h) ? `${byHash.get(h)}|${key}` : key);
+      };
+      if (media.wp) {
+        pics.wallpaper = [...media.wp.ops];
+        keep('wallpaper', media.wp.ops);
       }
-      if (t.wallpaper.motion.kind === 'video') throw new Error(`picture-ops: ${name} has a video, whose first frame is not recorded`);
-      const media = { font, chargeFont, customIcons, menuImages, wp, wallImages, bootImages, poster: null };
       for (const p of P.exportPictures(t, media, preview)) {
         const c = new rec.RecCanvas();
         p.draw(c);
         pics[p.key] = [`size ${c.width}x${c.height}`, ...c.ops];
+        keep(p.key, c.ops);
       }
+      const entries = await P.exportEntries(t, gathered, preview, () => new rec.RecCanvas());
+      const text = new TextDecoder();
+      pics.archive = entries.map(({ path, data }) => {
+        const m = /^(image\/\S+) ([0-9a-f]{16})$/.exec(data.length < 64 ? text.decode(data) : '');
+        if (m) return `${path} = ${m[1]} ${byHash.get(m[2]) || `unknown ${m[2]}`}`;
+        return `${path} ${data.length} ${createHash('sha256').update(data).digest('hex').slice(0, 16)}`;
+      });
       out[name] = pics;
     }
     return out;

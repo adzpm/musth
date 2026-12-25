@@ -1,6 +1,6 @@
 {
-  "comment": "The PNG pictures main exports (tools/picture-exports.mjs on main at 10757c2), as SHA-256 per archive entry, for the bundled variants and edited themes covering every picture kind. Canvas text differs between browser builds, so the pictures are compared only in the browser named here; compose.js is held to main renderer in every run.",
-  "main": "10757c2",
+  "comment": "The PNG pictures main exports (tools/picture-exports.mjs on main at d6548a7), as SHA-256 per archive entry, for the bundled variants and edited themes covering every picture kind. Canvas text differs between browser builds, so the pictures are compared only in the browser named here; compose.js is held to main renderer in every run.",
+  "main": "d6548a7",
   "renderSha256": "4f9aae900c4c0ff47013743860f0dac051e89bcfe6e2431345b9d0a5a5c03095",
   "browser": "HeadlessChrome/161.0.8219.4",
   "themes": {
@@ -183,6 +183,22 @@
       "640x480/image/charge.png": "525dca0a4459058dceeb81e2c9940d5eedf4f82830ab2935c33fdc2a78db5192",
       "640x480/image/reboot.png": "daa5ff57eb06e190d3364a8f206d914fd02a6836a9c6880e246f1741dda14ef2",
       "640x480/image/shutdown.png": "c860f088547d5a576286c8c52a88978e3101e0359b11e1629072765230e8c368"
+    },
+    "marquee-own-icons": {
+      "640x480/preview.png": "aebd8c57cd4cbf6dff1211a732a2b2ea8fdd769e933823be86a686f504fc2599",
+      "640x480/image/wall/muxlaunch/explore.png": "b1cabfb7bb5b4fafa1c27522199cc3489326e94f4f80396de68dae5e039d1ee5",
+      "640x480/image/wall/muxlaunch/collection.png": "da9182dab3b64376b1426ab26f443b959a539ba7d49e1564a3f2a4fcd3a93467",
+      "640x480/image/wall/muxlaunch/history.png": "44968dd144c4e365305bb4e39559815cc0398d7eb834bb64d1966264a9674575",
+      "640x480/image/wall/muxlaunch/apps.png": "6cff72c1150b30a375013ee409df2c5b0c50de86ef3617a9ba86292fdd121107",
+      "640x480/image/wall/muxlaunch/info.png": "f7750f3105c4eaa5515e954b664b8eb0de0629228edd42f6be3f07bfc9b9533e",
+      "640x480/image/wall/muxlaunch/config.png": "22e21e7e7d2ea094788d6c2d72e1caf0e4feab7e6077a40a83f0815840a1a2f2",
+      "640x480/image/wall/muxlaunch/reboot.png": "1ddb192c086897be40c33b2f52fb7c719c34250846371ef6c4abb4a63f96ccd7",
+      "640x480/image/wall/muxlaunch/shutdown.png": "5db35dc71d49fdfbe7611bd1d4aee68640b1cc13a14f369281b4fb77f76404fe",
+      "glyph/muxlaunch/explore.png": "00d342bffc65c262f033f52764681eeec68f276226eae36f6a794f6938cae40b",
+      "640x480/image/bootlogo.png": "0cb06b45f394d19444c646f9d7c77d44886671ff122e40343028e6e79002bdec",
+      "640x480/image/charge.png": "1d33755887789f36dae78540b5d87366494ac71c68ca5d27f0806a4a317529f8",
+      "640x480/image/reboot.png": "a3aa29f18b5e77a444b454882ce5b0994025878b19cad3493038faac0f8ee8a3",
+      "640x480/image/shutdown.png": "d323e2080b9b114467d3625f58b0bb0f5ed80e073f1d9a16d279746693acc3dd"
     }
   }
 }

@@ -18,7 +18,7 @@ import { join, extname, normalize as normPath, sep, dirname, resolve } from 'nod
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { inflateRawSync, deflateSync } from 'node:zlib';
+import { inflateRawSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,9 +42,34 @@ export async function findBrowser() {
   return null;
 }
 
-// A 640x480 PNG data URL (a plain diagonal ramp), for the picture kinds.
-function rampPng() {
-  const W = 640, H = 480;
+// zlib data of `raw` in stored (uncompressed) blocks: the same bytes from
+// every zlib build, so a picture's data URL, and its hash in
+// tests/vectors/picture-ops/, does not depend on the Node it was made with.
+function storedZlib(raw) {
+  const parts = [Buffer.from([0x78, 0x01])];
+  for (let at = 0; at < raw.length || at === 0; at += 65535) {
+    const n = Math.min(65535, raw.length - at);
+    const head = Buffer.alloc(5);
+    head[0] = at + n >= raw.length ? 1 : 0;
+    head.writeUInt16LE(n, 1);
+    head.writeUInt16LE(~n & 0xffff, 3);
+    parts.push(head, raw.subarray(at, at + n));
+    if (n === 0) break;
+  }
+  let a = 1, b = 0;
+  for (const x of raw) {
+    a = (a + x) % 65521;
+    b = (b + a) % 65521;
+  }
+  const sum = Buffer.alloc(4);
+  sum.writeUInt32BE(((b << 16) | a) >>> 0);
+  parts.push(sum);
+  return Buffer.concat(parts);
+}
+
+// A W x H PNG data URL (a plain diagonal ramp), for the picture kinds and
+// icons of one's own.
+function rampPng(W = 640, H = 480) {
   const raw = Buffer.alloc((W * 3 + 1) * H);
   for (let y = 0; y < H; y++) {
     raw[y * (W * 3 + 1)] = 0;
@@ -57,14 +82,15 @@ function rampPng() {
   const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
-  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', storedZlib(raw)), chunk('IEND', Buffer.alloc(0))]);
   return `data:image/png;base64,${png.toString('base64')}`;
 }
 
 // The themes to export: every bundled variant, and edits of them that
 // cover each picture kind: a horizontal and a vertical gradient wallpaper
 // with decoration, every per-screen wallpaper kind, a picture wallpaper,
-// picture boot pictures, and the Pictures main menu with each backdrop.
+// picture boot pictures, the Pictures main menu with each backdrop, and
+// icons of one's own on it with a charging-screen font.
 export async function pictureThemes(web) {
   const files = JSON.parse(await readFile(join(web, 'variants', 'index.json'), 'utf8'));
   const v = {};
@@ -92,6 +118,13 @@ export async function pictureThemes(web) {
   edit('rail-picture-decor', '4-rail', (t) => Object.assign(wall(t), { mode: 'image', image: img, decor: true }));
   edit('frost-backdrop', '6-frost', (t) => {
     t.menu = { ...(t.menu || {}), backdrop: img };
+  });
+  // Icons of one's own on the menu pictures, a PNG and an SVG, and a font of
+  // its own for the charging screen.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#fff"/></svg>';
+  edit('marquee-own-icons', '5-marquee', (t) => {
+    t.font = { ...(t.font || {}), charge: 'atkinson' };
+    t.icons = { ...(t.icons || {}), custom: { 'muxlaunch/explore': rampPng(48, 48), 'muxlaunch/apps': `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` } };
   });
   return out;
 }

@@ -2551,3 +2551,103 @@ imageSmoothingEnabled=true
 imageSmoothingQuality="high"
 drawImage(canvas:312x81:[clearRect(0,0,312,81); scale(3,3); font="16px \"musth-atkinson-bold\""; fillStyle="#5f615a"; textBaseline="alphabetic"; fillText("Switching off",2,19)],54,389,104,27)
 restore()
+## archive
+version.txt 7 6ee31a9964202a8a
+name.txt 7 d68151d3765bff6b
+credits.txt 374 b72b138ad262d32b
+640x480/scheme/default.ini 8479 ee274d97d5689035
+640x480/scheme/muxlaunch.ini 975 85b65257f3e6d632
+640x480/scheme/muxplore.ini 67 d72193778458c763
+640x480/scheme/muxhistory.ini 67 d72193778458c763
+640x480/scheme/muxcollect.ini 67 d72193778458c763
+640x480/preview.png = image/png preview
+640x480/image/wall/default.png = image/png wall/all
+640x480/image/wall/muxcharge.png = image/png wall/charge
+640x480/image/wall/muxlaunch/explore.png = image/png menu/explore
+640x480/image/wall/muxlaunch/collection.png = image/png menu/collection
+640x480/image/wall/muxlaunch/history.png = image/png menu/history
+640x480/image/wall/muxlaunch/apps.png = image/png menu/apps
+640x480/image/wall/muxlaunch/info.png = image/png menu/info
+640x480/image/wall/muxlaunch/config.png = image/png menu/config
+640x480/image/wall/muxlaunch/reboot.png = image/png menu/reboot
+640x480/image/wall/muxlaunch/shutdown.png = image/png menu/shutdown
+glyph/muxlaunch/explore.svg 1646 a72325a16e899345
+glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxlaunch/history.svg 289 fb94681dd11462b9
+glyph/muxlaunch/apps.svg 829 c21e3151cc9a06ee
+glyph/muxlaunch/info.svg 438 1aaad844f35534fd
+glyph/muxlaunch/config.svg 1492 a0a4ddb2c7ad194a
+glyph/muxlaunch/reboot.svg 328 7db26502f1bb4290
+glyph/muxlaunch/shutdown.svg 245 39c3fd49d384b3d4
+glyph/muxconfig/general.svg 571 986d9ca33d589ac0
+glyph/muxconfig/custom.svg 771 82caaa8f7f662ef8
+glyph/muxconfig/connect.svg 896 c27d05a21f8a1577
+glyph/muxconfig/access.svg 346 1f90f4a7414b3060
+glyph/muxconfig/core.svg 861 50de01c61c4ee75e
+glyph/muxconfig/power.svg 351 d6e9f29d6a067b9c
+glyph/muxconfig/storage.svg 615 a71e784cbae74aa2
+glyph/muxconfig/backup.svg 364 72f3cd551c7e73e8
+glyph/muxplore/folder.svg 430 5ecdb4ae47c6e5fa
+glyph/muxplore/rom.svg 381 045c77205cee57ac
+glyph/muxplore/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxplore/history.svg 289 fb94681dd11462b9
+glyph/footer/a.svg 257 0076ea65b0b807c5
+glyph/footer/b.svg 501 c5288f651263c861
+glyph/footer/c.svg 449 b07aad85568bb594
+glyph/footer/x.svg 264 094b14095c392286
+glyph/footer/y.svg 234 f7e5f6a0a34c529a
+glyph/footer/z.svg 235 6c9aa2f81002126b
+glyph/footer/menu.svg 389 94184f49a0b6c0da
+glyph/footer/start.svg 227 fa83b028e77c9eeb
+glyph/footer/lr.svg 214 950046dc0609551a
+glyph/footer/ud.svg 214 3c4f9f9de812cea9
+glyph/header/network_active.svg 896 c27d05a21f8a1577
+glyph/header/network_normal.svg 457 241f5a755b05569d
+glyph/header/bluetooth_active.svg 697 df2e533c450176a7
+glyph/header/bluetooth_normal.svg 697 df2e533c450176a7
+glyph/header/capacity_0.svg 302 6aab49ba98305472
+glyph/header/capacity_charging_0.svg 735 41122399a0274cb0
+glyph/header/capacity_10.svg 339 437130ade406bff2
+glyph/header/capacity_charging_10.svg 735 41122399a0274cb0
+glyph/header/capacity_20.svg 339 4c8c819e6bb41c06
+glyph/header/capacity_charging_20.svg 735 41122399a0274cb0
+glyph/header/capacity_30.svg 339 e843ec22a3f90fe3
+glyph/header/capacity_charging_30.svg 735 41122399a0274cb0
+glyph/header/capacity_40.svg 339 d7538e6755c88ce1
+glyph/header/capacity_charging_40.svg 735 41122399a0274cb0
+glyph/header/capacity_50.svg 339 453cd76d97a5bf3d
+glyph/header/capacity_charging_50.svg 735 41122399a0274cb0
+glyph/header/capacity_60.svg 339 41d9a4362219bb07
+glyph/header/capacity_charging_60.svg 735 41122399a0274cb0
+glyph/header/capacity_70.svg 339 2345e67caa94e8b4
+glyph/header/capacity_charging_70.svg 735 41122399a0274cb0
+glyph/header/capacity_80.svg 339 3c8cc9eae2744597
+glyph/header/capacity_charging_80.svg 735 41122399a0274cb0
+glyph/header/capacity_90.svg 339 6c7fb7b51f2a831a
+glyph/header/capacity_charging_90.svg 735 41122399a0274cb0
+glyph/header/capacity_100.svg 340 dd15997f526c43dc
+glyph/header/capacity_charging_100.svg 735 41122399a0274cb0
+glyph/LICENSE-bootstrap-icons.txt 1093 0fb3e11bd57e896c
+font/default.ttf 55256 5a3b0c8cc8ca5451
+font/OFL.txt 4352 f32d22b3908fcad2
+640x480/image/bootlogo.png = image/png boot/bootlogo
+bootlogo.json 78 c678e405dad078c8
+640x480/image/charge.png = image/png boot/charge
+charge.json 78 c678e405dad078c8
+640x480/image/reboot.png = image/png boot/reboot
+reboot.json 78 c678e405dad078c8
+640x480/image/shutdown.png = image/png boot/shutdown
+shutdown.json 78 c678e405dad078c8
+sound/navigate.wav 1674 42c6f78343116bc2
+sound/confirm.wav 13526 6813c6ef967b470f
+sound/back.wav 13010 9bc8b4a2112a5ac1
+sound/option.wav 3418 c936ab5d6433de4e
+sound/error.wav 11504 ab0a3040ffeb2823
+sound/info_open.wav 14932 5b7187696ec0a092
+sound/info_close.wav 13196 835c5bbb97138be7
+sound/keypress.wav 1090 130170baaa244d58
+sound/muos.wav 25492 93ffcf849db9b9be
+sound/startup.wav 37558 715f24ec55876593
+sound/reboot.wav 40486 9153528ef144c7af
+sound/shutdown.wav 38750 a4f53c6af7fd1793
+musth.json 21438 0e55467215d471d2

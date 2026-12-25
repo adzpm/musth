@@ -1046,44 +1046,60 @@ export function glyphWork(info, g, scale) {
   if (!verts.length) return 0;
   const b = glyphBitmapBox(info, g, scale);
   const flat = 0.35 / scale;
-  let work = verts.length + (b.x1 - b.x0 + 2) * (b.y1 - b.y0 + 1);
+  const w = b.x1 - b.x0 + 1;
+  let work = verts.length + (w + 1) * (b.y1 - b.y0 + 1);
+  // An edge that reaches outside the glyph's declared box takes the
+  // rasteriser's full-width path on every scanline it crosses.
+  const outside = (...xs) => xs.some((px) => px * scale - b.x0 < 0 || px * scale - b.x0 >= w);
+  const wide = (rows) => (rows + 1) * w;
   let x = 0, y = 0;
   for (const v of verts) {
     if (v.type === VCURVE) {
       const mx = (x + 2 * v.cx + v.x) / 4, my = (y + 2 * v.cy + v.y) / 4;
       const dev = Math.hypot((x + v.x) / 2 - mx, (y + v.y) / 2 - my);
       const segs = Math.max(1, Math.min(1 << 17, 2 * Math.ceil(Math.sqrt(dev / flat))));
-      work += 2 * segs + (Math.abs(v.cy - y) + Math.abs(v.y - v.cy) + Math.abs(v.cx - x) + Math.abs(v.x - v.cx)) * scale;
+      const rows = (Math.abs(v.cy - y) + Math.abs(v.y - v.cy)) * scale;
+      work += 2 * segs + rows + (Math.abs(v.cx - x) + Math.abs(v.x - v.cx)) * scale;
+      if (outside(x, v.cx, v.x)) work += wide(rows + segs);
     } else if (v.type === VCUBIC) {
       // stb splits a cubic until its control polygon is about as long as
       // its chord.
       const poly = Math.hypot(v.cx - x, v.cy - y) + Math.hypot(v.cx1 - v.cx, v.cy1 - v.cy) + Math.hypot(v.x - v.cx1, v.y - v.cy1);
       const chord = Math.hypot(v.x - x, v.y - y);
       const segs = Math.max(1, Math.min(1 << 17, 2 * Math.ceil(Math.sqrt(Math.sqrt(Math.max(0, poly * poly - chord * chord)) / flat))));
-      work += 2 * segs + (Math.abs(v.cy - y) + Math.abs(v.cy1 - v.cy) + Math.abs(v.y - v.cy1) + Math.abs(v.cx - x) + Math.abs(v.cx1 - v.cx) + Math.abs(v.x - v.cx1)) * scale;
-    } else if (v.type === VLINE) work += 2 + (Math.abs(v.y - y) + Math.abs(v.x - x)) * scale;
+      const rows = (Math.abs(v.cy - y) + Math.abs(v.cy1 - v.cy) + Math.abs(v.y - v.cy1)) * scale;
+      work += 2 * segs + rows + (Math.abs(v.cx - x) + Math.abs(v.cx1 - v.cx) + Math.abs(v.x - v.cx1)) * scale;
+      if (outside(x, v.cx, v.cx1, v.x)) work += wide(rows + segs);
+    } else if (v.type === VLINE) {
+      const rows = Math.abs(v.y - y) * scale;
+      work += 2 + rows + Math.abs(v.x - x) * scale;
+      if (outside(x, v.x)) work += wide(rows);
+    }
     x = v.x; y = v.y;
   }
   return Math.ceil(work);
 }
 
 // The estimated work of drawing the page's characters in this font at
-// MAX_TEXT_PX: { glyph: the most one glyph costs, total: all of them, once
-// each }, stopping once past a limit. The font check (ttf.js) refuses a
-// font past GLYPH_WORK for one glyph or FONT_WORK in all; the bundled fonts
-// cost 1.2 to 2.4 million in all.
+// MAX_TEXT_PX: { glyph: the most one glyph costs, total: every character
+// (each is drawn on its own, even where several share a glyph) }, stopping
+// once past a limit. The font check (ttf.js) refuses a font past GLYPH_WORK
+// for one glyph or FONT_WORK in all; the bundled fonts cost 1.2 to 2.4
+// million in all. Per glyph the estimate is 0.97 to 2.4 times what the
+// rasteriser counts for the bundled and test fonts, and about 1.01 times
+// for outlines that run outside their declared box (the full-width path).
 export const FONT_WORK = 10000000;
 export function fontDrawWork(bytes) {
   const info = initFont(bytes);
   const scale = scaleForMappingEmToPixels(info, MAX_TEXT_PX);
-  const seen = new Set();
+  const seen = new Map();
   let glyph = 0, total = 0;
   for (const [a, z] of PAGE_CHARS) {
     for (let cp = a; cp <= z; cp++) {
       const g = findGlyphIndex(info, cp);
-      if (!g || seen.has(g)) continue;
-      seen.add(g);
-      const w = glyphWork(info, g, scale);
+      if (!g) continue;
+      let w = seen.get(g);
+      if (w === undefined) seen.set(g, (w = glyphWork(info, g, scale)));
       glyph = Math.max(glyph, w);
       total += w;
       if (glyph > GLYPH_WORK || total > FONT_WORK) return { glyph, total };

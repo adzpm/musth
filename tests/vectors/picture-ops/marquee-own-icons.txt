@@ -1,0 +1,2021 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#19132d"
+fillRect(0,0,640,480)
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+fillRect(0,0,640,480)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1500x204:[clearRect(0,0,1500,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Explore Content",2,53)],42,119,500,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1362x87:[clearRect(0,0,1362,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,21)],45,214,454,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(48,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(48,312,54,54,16)
+stroke()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(252,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:255x75:[clearRect(0,0,255,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("10:24 AM",2,18)],531,12,85,25)
+restore()
+save()
+font="16px \"musth-archivo-black\""
+restore()
+save()
+font="16px \"musth-archivo-black\""
+restore()
+save()
+translate(73.344,8)
+scale(2,2)
+fillStyle="#f5ecda"
+fill(path:d(M2 6h8v4H2z),"nonzero")
+fill(path:d#dd1382a943714b90,"nonzero")
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:126x75:[clearRect(0,0,126,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("86%",2,18)],26,12,42,25)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/explore
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1500x204:[clearRect(0,0,1500,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Explore Content",2,53)],42,119,500,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1362x87:[clearRect(0,0,1362,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,21)],45,214,454,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(48,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(48,312,54,54,16)
+stroke()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(252,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/collection
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:948x204:[clearRect(0,0,948,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Collection",2,53)],42,119,316,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1353x87:[clearRect(0,0,1353,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("The games you gathered into collections",2,21)],45,214,451,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(118,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(118,312,54,54,16)
+stroke()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#0a0616"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(268,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/history
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:687x204:[clearRect(0,0,687,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("History",2,53)],42,119,229,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:855x87:[clearRect(0,0,855,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Pick up where you left off",2,21)],45,214,285,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(188,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(188,312,54,54,16)
+stroke()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#0a0616"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(284,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/apps
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1161x204:[clearRect(0,0,1161,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Applications",2,53)],42,119,387,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1011x87:[clearRect(0,0,1011,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Tools and apps on the console",2,21)],45,214,337,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(258,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(258,312,54,54,16)
+stroke()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(300,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/info
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1080x204:[clearRect(0,0,1080,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Information",2,53)],42,119,360,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1113x87:[clearRect(0,0,1113,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("System details, activity and tests",2,21)],45,214,371,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(328,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(328,312,54,54,16)
+stroke()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#0a0616"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(316,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/config
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1254x204:[clearRect(0,0,1254,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Configuration",2,53)],42,119,418,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1278x87:[clearRect(0,0,1278,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Settings for the console and its menus",2,21)],45,214,426,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(398,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(398,312,54,54,16)
+stroke()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#0a0616"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(332,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(364,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/reboot
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:660x204:[clearRect(0,0,660,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Reboot",2,53)],42,119,220,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:663x87:[clearRect(0,0,663,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Restart the console",2,21)],45,214,221,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(468,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(468,312,54,54,16)
+stroke()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#0a0616"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(348,396,24,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(380,396,8,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/shutdown
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x75:[clearRect(0,0,330,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("MAIN MENU",2,18)],46,91,110,25)
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:924x204:[clearRect(0,0,924,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Shutdown",2,53)],42,119,308,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,200,96,4)
+save()
+font="20px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:750x87:[clearRect(0,0,750,87); scale(3,3); font="20px \"musth-archivo-black\""; fillStyle="#a59ec8"; textBaseline="alphabetic"; fillText("Switch the console off",2,21)],45,214,250,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(48,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(118,312,54,54,16)
+fill()
+restore()
+save()
+translate(129,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(188,312,54,54,16)
+fill()
+restore()
+save()
+translate(199,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(258,312,54,54,16)
+fill()
+restore()
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:a52ade079144511f:24x24,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],269,323)
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(328,312,54,54,16)
+fill()
+restore()
+save()
+translate(339,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(398,312,54,54,16)
+fill()
+restore()
+save()
+translate(409,323)
+scale(2,2)
+fillStyle="#a59ec8"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2849"
+beginPath()
+roundRect(468,312,54,54,16)
+fill()
+restore()
+save()
+translate(479,323)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#a59ec8"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(538,312,54,54,16)
+fill()
+restore()
+save()
+beginPath()
+roundRect(538,312,54,54,16)
+clip()
+fillStyle="#f5ecda"
+lineWidth=6
+strokeStyle="#f5ecda"
+beginPath()
+roundRect(538,312,54,54,16)
+stroke()
+restore()
+save()
+translate(549,323)
+scale(2,2)
+fillStyle="#0a0616"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(252,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(268,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(284,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(300,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(316,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(332,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#4b446b"
+beginPath()
+roundRect(348,396,8,8,4)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#fa8054"
+beginPath()
+roundRect(364,396,24,8,4)
+fill()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:810x204:[clearRect(0,0,810,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Marquee",2,53)],43,210,270,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,283,96,4)
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x75:[clearRect(0,0,417,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("NOW SHOWING",2,18)],45,186,139,25)
+restore()
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:810x204:[clearRect(0,0,810,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Marquee",2,53)],43,210,270,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,283,96,4)
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:303x75:[clearRect(0,0,303,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("CHARGING",2,18)],45,186,101,25)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:810x204:[clearRect(0,0,810,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Marquee",2,53)],43,210,270,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,283,96,4)
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:360x75:[clearRect(0,0,360,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("RESTARTING",2,18)],45,186,120,25)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #19132d;1 #0a0616]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="56px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:810x204:[clearRect(0,0,810,204); scale(3,3); font="56px \"musth-archivo-black\""; fillStyle="#f5ecda"; textBaseline="alphabetic"; fillText("Marquee",2,53)],43,210,270,68)
+restore()
+fillStyle="#fa8054"
+fillRect(48,283,96,4)
+save()
+font="16px \"musth-archivo-black\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:444x75:[clearRect(0,0,444,75); scale(3,3); font="16px \"musth-archivo-black\""; fillStyle="#fa8054"; textBaseline="alphabetic"; fillText("SWITCHING OFF",2,18)],45,186,148,25)
+restore()
+## archive
+version.txt 7 6ee31a9964202a8a
+name.txt 8 94a25b90a9ab0b2a
+credits.txt 480 2d7b8ffbfedb20a5
+640x480/scheme/default.ini 8491 ca714bfab5f8ef7a
+640x480/scheme/muxlaunch.ini 937 c012d15759e60251
+640x480/scheme/muxplore.ini 67 d72193778458c763
+640x480/scheme/muxhistory.ini 67 d72193778458c763
+640x480/scheme/muxcollect.ini 67 d72193778458c763
+640x480/preview.png = image/png preview
+640x480/image/wall/muxlaunch/explore.png = image/png menu/explore
+640x480/image/wall/muxlaunch/collection.png = image/png menu/collection
+640x480/image/wall/muxlaunch/history.png = image/png menu/history
+640x480/image/wall/muxlaunch/apps.png = image/png menu/apps
+640x480/image/wall/muxlaunch/info.png = image/png menu/info
+640x480/image/wall/muxlaunch/config.png = image/png menu/config
+640x480/image/wall/muxlaunch/reboot.png = image/png menu/reboot
+640x480/image/wall/muxlaunch/shutdown.png = image/png menu/shutdown
+glyph/muxlaunch/explore.png 7028 e380ad10ec316969
+glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxlaunch/history.svg 289 fb94681dd11462b9
+glyph/muxlaunch/apps.svg 132 9c208cb1b489489e
+glyph/muxlaunch/info.svg 438 1aaad844f35534fd
+glyph/muxlaunch/config.svg 1492 a0a4ddb2c7ad194a
+glyph/muxlaunch/reboot.svg 328 7db26502f1bb4290
+glyph/muxlaunch/shutdown.svg 245 39c3fd49d384b3d4
+glyph/muxconfig/general.svg 571 986d9ca33d589ac0
+glyph/muxconfig/custom.svg 771 82caaa8f7f662ef8
+glyph/muxconfig/connect.svg 896 c27d05a21f8a1577
+glyph/muxconfig/access.svg 346 1f90f4a7414b3060
+glyph/muxconfig/core.svg 861 50de01c61c4ee75e
+glyph/muxconfig/power.svg 351 d6e9f29d6a067b9c
+glyph/muxconfig/storage.svg 615 a71e784cbae74aa2
+glyph/muxconfig/backup.svg 364 72f3cd551c7e73e8
+glyph/muxplore/folder.svg 430 5ecdb4ae47c6e5fa
+glyph/muxplore/rom.svg 381 045c77205cee57ac
+glyph/muxplore/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxplore/history.svg 289 fb94681dd11462b9
+glyph/footer/a.svg 257 0076ea65b0b807c5
+glyph/footer/b.svg 501 c5288f651263c861
+glyph/footer/c.svg 449 b07aad85568bb594
+glyph/footer/x.svg 264 094b14095c392286
+glyph/footer/y.svg 234 f7e5f6a0a34c529a
+glyph/footer/z.svg 235 6c9aa2f81002126b
+glyph/footer/menu.svg 389 94184f49a0b6c0da
+glyph/footer/start.svg 227 fa83b028e77c9eeb
+glyph/footer/lr.svg 214 950046dc0609551a
+glyph/footer/ud.svg 214 3c4f9f9de812cea9
+glyph/header/network_active.svg 896 c27d05a21f8a1577
+glyph/header/network_normal.svg 457 241f5a755b05569d
+glyph/header/bluetooth_active.svg 697 df2e533c450176a7
+glyph/header/bluetooth_normal.svg 697 df2e533c450176a7
+glyph/header/capacity_0.svg 302 6aab49ba98305472
+glyph/header/capacity_charging_0.svg 735 41122399a0274cb0
+glyph/header/capacity_10.svg 339 437130ade406bff2
+glyph/header/capacity_charging_10.svg 735 41122399a0274cb0
+glyph/header/capacity_20.svg 339 4c8c819e6bb41c06
+glyph/header/capacity_charging_20.svg 735 41122399a0274cb0
+glyph/header/capacity_30.svg 339 e843ec22a3f90fe3
+glyph/header/capacity_charging_30.svg 735 41122399a0274cb0
+glyph/header/capacity_40.svg 339 d7538e6755c88ce1
+glyph/header/capacity_charging_40.svg 735 41122399a0274cb0
+glyph/header/capacity_50.svg 339 453cd76d97a5bf3d
+glyph/header/capacity_charging_50.svg 735 41122399a0274cb0
+glyph/header/capacity_60.svg 339 41d9a4362219bb07
+glyph/header/capacity_charging_60.svg 735 41122399a0274cb0
+glyph/header/capacity_70.svg 339 2345e67caa94e8b4
+glyph/header/capacity_charging_70.svg 735 41122399a0274cb0
+glyph/header/capacity_80.svg 339 3c8cc9eae2744597
+glyph/header/capacity_charging_80.svg 735 41122399a0274cb0
+glyph/header/capacity_90.svg 339 6c7fb7b51f2a831a
+glyph/header/capacity_charging_90.svg 735 41122399a0274cb0
+glyph/header/capacity_100.svg 340 dd15997f526c43dc
+glyph/header/capacity_charging_100.svg 735 41122399a0274cb0
+glyph/LICENSE-bootstrap-icons.txt 1093 0fb3e11bd57e896c
+font/default.ttf 90988 dd9a89a019b4849f
+font/OFL.txt 4399 4eb085b4f06e3c16
+font/muxcharge.ttf 54348 7fb917c89019896d
+font/muxcharge-OFL.txt 4352 f32d22b3908fcad2
+640x480/image/bootlogo.png = image/png boot/bootlogo
+bootlogo.json 78 88607eee1475bc15
+640x480/image/charge.png = image/png boot/charge
+charge.json 78 88607eee1475bc15
+640x480/image/reboot.png = image/png boot/reboot
+reboot.json 78 88607eee1475bc15
+640x480/image/shutdown.png = image/png boot/shutdown
+shutdown.json 78 88607eee1475bc15
+sound/navigate.wav 5146 54a3713473734b72
+sound/confirm.wav 12974 22fe1b4a201bf2d9
+sound/back.wav 11482 8e3b2d8331069d6b
+sound/option.wav 7334 e91b6be3d27d76db
+sound/error.wav 11400 649001bd315aad2e
+sound/info_open.wav 15178 9c6cc72c78574a91
+sound/info_close.wav 14116 2398cdb64210a763
+sound/keypress.wav 4274 19c05f24e683db7e
+sound/muos.wav 21736 7f099fdf88e14e83
+sound/startup.wav 43734 13bb00817e9d1ec7
+sound/reboot.wav 39188 bded681e7d606295
+sound/shutdown.wav 36908 8bd012b8183d2f4e
+musth.json 22845 725832b1423d29fa

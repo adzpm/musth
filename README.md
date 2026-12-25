@@ -948,7 +948,7 @@ guarantee, do not use on untrusted font files". So:
   estimated from the outlines, TrueType or CFF (`web/exact/stbtt.js`
   `fontDrawWork`), and a font past the limit for one letter or for all of
   them is refused (the console would take seconds per letter). The bundled
-  fonts come in at about a tenth of it;
+  fonts come in at a quarter of it or less;
 - a font picked in the page with the file chooser is taken after the check;
 - a font inside an opened theme file, or in the draft the browser kept, is
   not taken silently: the page asks, naming the font, and leaving it out is
@@ -1029,9 +1029,13 @@ the record of drawing operations: `tools/picture-ops.mjs` draws every
 exported picture of the same themes in Node with a canvas that only writes
 down each call and setting (`web/pictures.js` through `web/compose.js`),
 and the test compares that with `tests/vectors/picture-ops/`, one text file
-per theme. A change that moves anything in an exported picture regenerates
-those files in the same commit (`node tools/picture-ops.mjs web
-tests/vectors/picture-ops`), so its diff shows what moved.
+per theme. The same files hold the archive the export assembles from the
+pictures (`web/pictures.js` `exportMedia` and `exportEntries`, run as the
+page runs them): which file holds which picture and in which format, and
+every other file by size and hash. A change that moves anything in an
+exported picture or archive regenerates those files in the same commit
+(`node tools/picture-ops.mjs web tests/vectors/picture-ops`), so its diff
+shows what moved.
 
 `scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
 running image from outside: status, headers, MIME types, the ETag, `/healthz`,

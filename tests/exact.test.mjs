@@ -265,11 +265,14 @@ test('exported pictures are composed exactly as on main (compose.js is main rend
 });
 
 // The same pictures without a browser: every drawing operation of every
-// exported picture (tools/picture-ops.mjs, a recording canvas in Node),
+// exported picture, and the archive the export assembles from them (which
+// file holds which picture, in which format, with which fonts and icons),
+// recorded by tools/picture-ops.mjs with a recording canvas in Node,
 // against the log in tests/vectors/picture-ops/. A change that moves
-// anything in an exported picture regenerates that log in the same commit:
+// anything in an exported picture or archive regenerates that log in the
+// same commit:
 //   node tools/picture-ops.mjs web tests/vectors/picture-ops
-test('exported pictures draw the recorded operations (no browser needed)', async () => {
+test('exported pictures draw the recorded operations and land in the recorded files (no browser needed)', async () => {
   const { pictureOps, opsText } = await import('../tools/picture-ops.mjs');
   const dir = join(root, 'tests', 'vectors', 'picture-ops');
   const ops = await pictureOps(join(root, 'web'));
@@ -441,6 +444,70 @@ test('an icon can never hold the page: hostile SVGs are refused, quickly', () =>
   const t0 = performance.now();
   for (const c of cases) assert.equal(renderSvg(c, 34, 34), null);
   assert.ok(performance.now() - t0 < 5000, 'refused within the time limit');
+});
+
+// The load-time estimate is not below what the rasteriser counts: for every
+// glyph of the bundled fonts and the test fonts at 20 and 120 px, drawing
+// within the estimate (plus 5%) never runs out of work; and a glyph whose
+// outline runs outside its declared box, which costs the box's width on
+// every scanline, is estimated as such and refused.
+test('fonts: the drawing-work estimate holds, outlines outside their box included', async () => {
+  const S = await import('../web/exact/stbtt.js');
+  const { zigzagFont } = await import('../tools/exact/zigzag-font.mjs');
+  const { fontInfo } = await import('../web/ttf.js');
+  const files = ['lato/Lato-Regular.ttf', 'space-mono/SpaceMono-Regular.ttf', 'archivo-black/ArchivoBlack-Regular.ttf'].map((f) => join(root, 'web', 'fonts', f));
+  files.push(join(root, 'tests', 'fonts', 'arvo', 'Arvo-Regular.ttf'), join(root, 'tests', 'fonts', 'crimson-pro', 'CrimsonPro-Regular.otf'));
+  for (const file of files) {
+    const info = S.initFont(new Uint8Array(await readFile(file)));
+    for (const px of [20, 120]) {
+      const scale = S.scaleForMappingEmToPixels(info, px);
+      for (let cp = 0x21; cp < 0x7f; cp++) {
+        const g = S.findGlyphIndex(info, cp);
+        const b = S.glyphBitmapBox(info, g, scale);
+        S.makeGlyphBitmap(info, g, scale, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, Math.ceil(S.glyphWork(info, g, scale) * 1.05) + 10);
+      }
+    }
+  }
+  const lato = new Uint8Array(await readFile(files[0]));
+  const outside = zigzagFont(lato, { points: 2000, width: 2000, height: 2000, outside: true });
+  assert.throws(() => fontInfo(outside), /take far more work to draw/);
+  const info = S.initFont(outside);
+  for (const px of [12, 20]) {
+    const scale = S.scaleForMappingEmToPixels(info, px);
+    const g = S.findGlyphIndex(info, 0x41);
+    const b = S.glyphBitmapBox(info, g, scale);
+    const est = S.glyphWork(info, g, scale);
+    S.makeGlyphBitmap(info, g, scale, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, Math.ceil(est * 1.05));
+    assert.throws(() => S.makeGlyphBitmap(info, g, scale, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, Math.floor(est / 2)), S.TooMuchWork, `${px} px: the full-width work is real`);
+  }
+});
+
+// A few hundred bytes of nested <use> stand for a million elements, which
+// the browser (drawing an SVG the port refuses) takes many seconds over:
+// such an icon is refused before it reaches the browser, on upload, in an
+// opened file and in the kept draft (scheme.js svgIsClean via normalize).
+test('icons: an SVG whose <use> copies multiply is refused before the browser sees it', async () => {
+  const { svgIsClean, svgDrawnNodes, MAX_SVG_NODES, normalize } = await import('../web/scheme.js');
+  const nest = (fan, depth) => {
+    let s = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24"><defs><path id="p0" d="M0 0h1v1z"/>';
+    for (let d = 1; d <= depth; d++) s += `<g id="p${d}">${`<use xlink:href="#p${d - 1}"/>`.repeat(fan)}</g>`;
+    return s + `</defs><use xlink:href="#p${depth}"/></svg>`;
+  };
+  const url = (text) => 'data:image/svg+xml;base64,' + Buffer.from(text).toString('base64');
+  const bomb = nest(10, 6);
+  assert.ok(bomb.length < 1700);
+  const t0 = performance.now();
+  assert.equal(svgIsClean(url(bomb)), false);
+  assert.ok(performance.now() - t0 < 100, 'refused quickly');
+  assert.ok(svgDrawnNodes(bomb) > MAX_SVG_NODES);
+  assert.equal(svgDrawnNodes('<svg><g id="a"><use href="#a"/></g></svg>'), Infinity);
+  assert.equal(svgDrawnNodes('<svg>' + '<g>'.repeat(300) + '</g>'.repeat(300) + '</svg>'), Infinity);
+  // A few copies are fine.
+  assert.equal(svgIsClean(url(nest(2, 3))), true);
+  const t = normalize({ icons: { custom: { 'muxlaunch/explore': url(bomb), 'muxlaunch/apps': url(nest(2, 3)) } } });
+  assert.deepEqual(Object.keys(t.icons.custom), ['muxlaunch/apps']);
+  // Every built-in icon passes, as the export writes it.
+  for (const { name, svg } of iconSet()) assert.ok(svgIsClean(url(svg)), name);
 });
 
 // Stroked curves cost the stroker and the rasteriser's curve splitting even
