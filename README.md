@@ -90,6 +90,17 @@ only the design. The preview shows them as the console shows a PNG, placed
 as they are, with the console's live parts drawn over them. Checked against
 captures from a real console.
 
+The reference test (`tests/reference.test.mjs`) holds the whole frame to
+captures of muOS 2606.0 at 640×480: sixteen screens of each of the nine
+variants (the main menu at every focus, Configuration, a content folder,
+the help window, the keyboard and the volume overlay), drawn by the exact
+engine from the themes as they were exported and compared pixel by pixel.
+The console's clock, battery and help text are blanked in the captures and
+left out; the record of what each capture shows, what else is left out, and
+the stated bound on what may differ per kind of screen, with what that
+remainder is, are in `tests/reference/states.json`. `tools/reference.mjs`
+made the committed set from the captures and the exported archives.
+
 ## The page
 
 One window in three columns:

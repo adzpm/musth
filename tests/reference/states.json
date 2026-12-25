@@ -1,0 +1,177 @@
+{
+  "comment": "What each capture in captures/ shows, as the console showed it (muOS 2606.0, 640x480, the session settings of the theme's own sizes and fonts, screen titles and the clock on, no status icons, transitions off), and what the comparison leaves out. The themes in themes/ are the nine variants as they were exported for the captures; pictures/ holds the pictures the console showed from those archives. tests/reference.test.mjs draws each state with the exact engine and compares it with its capture.",
+  "variants": {
+    "1-paper": {
+      "volume": 100
+    },
+    "2-mustard": {
+      "volume": 100
+    },
+    "3-noir": {
+      "volume": 100
+    },
+    "4-rail": {
+      "volume": 44
+    },
+    "5-marquee": {
+      "volume": 44
+    },
+    "6-frost": {
+      "volume": 44
+    },
+    "7-orbit": {
+      "volume": 44
+    },
+    "8-ledger": {
+      "volume": 44
+    },
+    "9-amber": {
+      "volume": 44
+    }
+  },
+  "variantsComment": "volume: the level the volume overlay shows. Paper, Mustard and Noir were captured at 100 (the bar full), the others one volume-up press after 36.",
+  "screens": {
+    "main-0": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 0
+    },
+    "main-1": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 1
+    },
+    "main-2": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 2
+    },
+    "main-3": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 3
+    },
+    "main-4": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 4
+    },
+    "main-5": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 5
+    },
+    "main-6": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 6
+    },
+    "main-7": {
+      "kind": "main",
+      "screen": "main",
+      "focus": 7
+    },
+    "config-0": {
+      "kind": "config",
+      "screen": "settings",
+      "focus": 0
+    },
+    "config-7": {
+      "kind": "config",
+      "screen": "settings",
+      "focus": 7
+    },
+    "explore-amber": {
+      "kind": "explore",
+      "screen": "content",
+      "focus": 0,
+      "title": "Musth Reference"
+    },
+    "explore-delta": {
+      "kind": "explore",
+      "screen": "content",
+      "focus": 4,
+      "title": "Musth Reference"
+    },
+    "explore-quarry": {
+      "kind": "explore",
+      "screen": "content",
+      "focus": 17,
+      "title": "Musth Reference"
+    },
+    "help": {
+      "kind": "help",
+      "screen": "main",
+      "focus": 0,
+      "overlay": "help",
+      "blank": [
+        "ovHelpText"
+      ]
+    },
+    "keyboard": {
+      "kind": "keyboard",
+      "screen": "content",
+      "focus": 0,
+      "overlay": "keyboard",
+      "oskText": "",
+      "only": [
+        "ovKeyField",
+        "ovKeyPanel"
+      ],
+      "corners": "oskRadius"
+    },
+    "volume-single": {
+      "kind": "volume",
+      "screen": "main",
+      "focus": 0,
+      "overlay": "volume",
+      "skip": [
+        "ovBarIcon"
+      ]
+    }
+  },
+  "screensComment": "main-N: the main menu with the focus on item N. config-0, config-7: Configuration, first and last row. explore-*: a folder named Musth Reference holding the preview's invented titles, the focus on Amber Harbour, on Delta Orchard and the Long Road to the Lighthouse (the long, dotted name) and on Quarry Lights. help: the help window over the main menu. keyboard: the on-screen keyboard of Search, nothing typed. volume-single: the volume overlay over the main menu, captured once right after the press.",
+  "masks": {
+    "clock": "the console's clock, the time of the capture",
+    "battery": "the console's battery reading (between 95 and 100 %, charging or not)",
+    "ovHelpText": "the help window's text, which is the console's own writing; the preview shows a sample of the same length",
+    "ovBarIcon": "the console's own volume icon, which the preview draws only with a connected console",
+    "ovKeyField": "only the input field and the key panel are compared: the console opens the keyboard over its Search screen, which shows behind the veil and between the hints, and the preview draws it over the content list",
+    "ovKeyPanel": "only the input field and the key panel are compared: the console opens the keyboard over its Search screen, which shows behind the veil and between the hints, and the preview draws it over the content list",
+    "corner": "the rounded corners of the input field and the key panel, where the screen behind shows"
+  },
+  "masksComment": "Every box is worked out from the theme for each frame. clock and battery are blanked in the captures themselves, and so is the help text; the other boxes are only left out of the comparison.",
+  "bounds": {
+    "main": {
+      "any": 60,
+      "over": 8,
+      "remainder": "Pixels one level off at a few text and icon edges (the console rounds a blend one level differently there); on Mustard the four corners of the focused cell's rounded border, up to three levels off (60 pixels in all)."
+    },
+    "config": {
+      "any": 50,
+      "over": 11,
+      "remainder": "Pixels one level off at text and icon edges (most on Mustard's icons, 50); on Marquee a few pixels of row text blended over its dithered background gradient, up to 48 levels off (11)."
+    },
+    "explore": {
+      "any": 77,
+      "over": 22,
+      "remainder": "Pixels one level off at text and icon edges (most on Mustard's icons, 77); on Marquee the text of the row peeking at the top, blended over the dithered gradient (22 pixels more than two levels off); on Paper the hook of the J of Juniper Line, which the console cuts off at the start of its label and the preview draws (8)."
+    },
+    "help": {
+      "any": 213,
+      "over": 199,
+      "remainder": "Pixels one level off at edges; on Amber the glyph of the Close hint sits one pixel lower on the console than in the preview (213 pixels)."
+    },
+    "keyboard": {
+      "any": 33,
+      "over": 0,
+      "remainder": "Pixels one level off at the edges of the key labels."
+    },
+    "volume": {
+      "any": 1085,
+      "over": 1085,
+      "remainder": "The progress bar sits a pixel or two from where the console puts it, at its ends (up to 88 pixels), and on Amber the whole bar one pixel higher (1085): the console lays the bar out in a row with its own volume icon, whose size the preview knows only from a connected console."
+    }
+  },
+  "boundsComment": "For each kind of screen, the most pixels that may differ from the capture (any) and the most that may differ by more than two levels in a channel (over), across the nine variants, and what those pixels are."
+}
