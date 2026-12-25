@@ -11,7 +11,7 @@
 //   - nearDuplicates(t): named colours too close to tell apart.
 
 import { col, layout, effectiveWall, motionOn, SLOTS, slotState } from '../web/scheme.js';
-import { contrast, over, parse, format, toOklab } from './colour.mjs';
+import { contrast, over, parse, format, toOklab, luminance } from './colour.mjs';
 
 // Contrast floors (WCAG 2): body text 4.5, quiet text and text of 24 px or
 // more 3, icons and indicators (non-text) 3.
@@ -217,6 +217,35 @@ export function textPairs(t) {
     if (line.on) add('boot.line', `${role} picture: line`, 'boot.line', [bootAt(line.y + line.thick / 2)], 'graphic');
   }
   return pairs;
+}
+
+// An icon and the label beside it read as one hint only when both are on
+// the same side of what is behind them: both lighter or both darker. The
+// footer's hints (icon and text) and the keyboard's hints (the footer's
+// icon colours with the key text colour, on the veiled screen) are checked.
+// Returns [{ what, icon, label, bg }] where they part.
+export function pairingFaults(t) {
+  const out = [];
+  const side = (fg, bg) => Math.sign(luminance(fg) - luminance(bg));
+  const footBg = wallAt(t, 'content', [480 - t.footer.height / 2]).map((c) => over(col(t, 'footer.bar'), t.footer.barAlpha, c));
+  if (t.footer.hints !== 'hidden') {
+    for (const b of ['a', 'b', 'c', 'x', 'y', 'z', 'menu', 'lr', 'ud']) {
+      for (const bg of footBg) {
+        const icon = col(t, `hint.${b}.glyph`);
+        const label = col(t, `hint.${b}.text`);
+        if (side(icon, bg) !== side(label, bg)) out.push({ what: `footer: ${b} hint`, icon, label, bg });
+      }
+    }
+    const veiled = wallAt(t, 'content', [480 - t.footer.height - 30]).map((c) => over('#000000', 128, c));
+    for (const b of ['a', 'b', 'x', 'y']) {
+      for (const bg of veiled) {
+        const icon = col(t, `hint.${b}.glyph`);
+        const label = col(t, 'osk.text');
+        if (side(icon, bg) !== side(label, bg)) out.push({ what: `keyboard: ${b} hint`, icon, label, bg });
+      }
+    }
+  }
+  return out;
 }
 
 // Pairs under their floor.

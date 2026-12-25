@@ -1,5 +1,5 @@
 {
- "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures are composed: arrange is stack (the layers one under another in order, with gaps between ink in px, cap top to baseline for text), label (the caption set inside the line, which is a bar) or beside (the name and caption beside a vertical bar, cap top on its top and baseline on its bottom); anchored by the middle, top or bottom at `at`. exceptions name text pairs a firmware rule keeps under their contrast floor, with the reason (none at present).",
+ "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures are composed: arrange is stack (the layers one under another in order, with gaps between ink in px, cap top to baseline for text), label (the caption set inside the line, which is a bar; inset: how far the ink of a left-aligned caption sits inside the bar) or beside (the name and caption beside a vertical bar, cap top on its top and baseline on its bottom); anchored by the middle, top or bottom at `at`. exceptions name text pairs a firmware rule keeps under their contrast floor, with the reason (none at present); pairingExceptions name hints whose icon and label a firmware rule keeps on opposite sides of their background, with the reason.",
  "optical": {
   "bound": 0.5,
   "why": "Text moves in whole pixels, so the cap height can always be placed within half a pixel of the middle of its row, bar or label; the bound is that half pixel, for every font and size."
@@ -77,7 +77,8 @@
      "oklch": [0.66, 0.12, 75]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "2-mustard.json": {
    "unit": 4,
@@ -144,7 +145,8 @@
      "oklch": [0.64, 0.17, 33]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "3-noir.json": {
    "unit": 4,
@@ -196,7 +198,8 @@
      "oklch": [0.63, 0.17, 25]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "4-rail.json": {
    "unit": 4,
@@ -248,6 +251,11 @@
      "roles": ["text"],
      "oklch": [0.27, 0.022, 250]
     },
+    "keyboard-ink": {
+     "name": "Keyboard ink",
+     "roles": ["keyText"],
+     "oklch": [0, 0, 0]
+    },
     "line-violet": {
      "name": "Line violet",
      "roles": ["accent", "accentText", "focusFill"],
@@ -274,7 +282,8 @@
      "oklch": [0.52, 0.15, 28]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "5-marquee.json": {
    "unit": 4,
@@ -342,21 +351,22 @@
      "oklch": [0.62, 0.21, 22]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "6-frost.json": {
    "unit": 4,
    "type": [14, 18, 22, 26],
    "character": "A frosted panel on a cold sky, a cobalt tile for the chosen item; Lato.",
    "boot": {
-    "arrange": "stack",
-    "order": ["title", "line", "caption"],
+    "arrange": "label",
+    "order": ["title", "line"],
     "gaps": {
-     "title-line": 16,
-     "line-caption": 16
+     "title-line": 16
     },
-    "anchor": "bottom",
-    "at": 440
+    "anchor": "middle",
+    "at": 240,
+    "inset": 16
    },
    "colours": {
     "haze": {
@@ -420,7 +430,13 @@
      "oklch": [0.55, 0.17, 25]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {
+    "keyboard: a hint": "The keyboard's hint icons take the footer hints' colours (one setting for both in the format). On Frost's veiled haze black text reaches only 3.64:1, so the key text must be light (snow, 5.60:1); on the light footer the icons must be dark (deep slate, 11.27:1), and nothing light enough to match the labels shows there (white 1.66:1). So the keyboard pairs light labels with dark icons, both clearing their floors (icons 3.25:1 on the veil).",
+    "keyboard: b hint": "The keyboard's hint icons take the footer hints' colours (one setting for both in the format). On Frost's veiled haze black text reaches only 3.64:1, so the key text must be light (snow, 5.60:1); on the light footer the icons must be dark (deep slate, 11.27:1), and nothing light enough to match the labels shows there (white 1.66:1). So the keyboard pairs light labels with dark icons, both clearing their floors (icons 3.25:1 on the veil).",
+    "keyboard: x hint": "The keyboard's hint icons take the footer hints' colours (one setting for both in the format). On Frost's veiled haze black text reaches only 3.64:1, so the key text must be light (snow, 5.60:1); on the light footer the icons must be dark (deep slate, 11.27:1), and nothing light enough to match the labels shows there (white 1.66:1). So the keyboard pairs light labels with dark icons, both clearing their floors (icons 3.25:1 on the veil).",
+    "keyboard: y hint": "The keyboard's hint icons take the footer hints' colours (one setting for both in the format). On Frost's veiled haze black text reaches only 3.64:1, so the key text must be light (snow, 5.60:1); on the light footer the icons must be dark (deep slate, 11.27:1), and nothing light enough to match the labels shows there (white 1.66:1). So the keyboard pairs light labels with dark icons, both clearing their floors (icons 3.25:1 on the veil)."
+   }
   },
   "7-orbit.json": {
    "unit": 4,
@@ -483,7 +499,8 @@
      "oklch": [0.72, 0.15, 35]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "8-ledger.json": {
    "unit": 4,
@@ -505,12 +522,12 @@
     "paper": {
      "name": "Paper grey",
      "roles": ["bg"],
-     "oklch": [0.935, 0.008, 90]
+     "oklch": [0.95, 0.008, 90]
     },
     "card": {
      "name": "Card",
      "roles": ["surface", "raised", "focusFill", "onDark"],
-     "oklch": [0.995, 0.004, 90]
+     "oklch": [0.985, 0.006, 90]
     },
     "rule": {
      "name": "Rule",
@@ -526,6 +543,11 @@
      "name": "Ink",
      "roles": ["text"],
      "oklch": [0.25, 0.01, 130]
+    },
+    "keyboard-ink": {
+     "name": "Keyboard ink",
+     "roles": ["keyText"],
+     "oklch": [0, 0, 0]
     },
     "forest": {
      "name": "Forest",
@@ -543,7 +565,8 @@
      "oklch": [0.52, 0.15, 28]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   },
   "9-amber.json": {
    "unit": 4,
@@ -597,7 +620,8 @@
      "oklch": [0.65, 0.17, 35]
     }
    },
-   "exceptions": {}
+   "exceptions": {},
+   "pairingExceptions": {}
   }
  }
 }

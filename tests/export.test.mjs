@@ -2582,6 +2582,21 @@ test('variant windows: keys, the chosen option and passcode rows stand apart fro
     apart('focused key', overlay(col(t, 'osk.keyFocus'), col(t, 'osk.keyFocusAlpha'), keyFill), key);
     apart('chosen option', overlay(col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'), col(t, 'dlg.fill')), col(t, 'dlg.fill'));
     for (const bg of R.wallAt(t, null, [240])) apart('passcode chosen row', overlay(col(t, 'roll.fill'), col(t, 'roll.fillAlpha'), bg), bg, 1.08);
+    // A window has an edge over the veiled screen behind it: its fill stands
+    // apart, or a border shows. Without one, the icons and rows it covers
+    // look cut off rather than covered (the menu behind, in every state).
+    const veiled = (dim) => [...new Set([...R.wallAt(t, 'main', [160, 240, 320]), ...R.wallAt(t, 'content', [160, 320])].map((bg) => overlay('#000000', dim, bg)))];
+    for (const [what, fill, alpha, border, borderAlpha, dim] of [
+      ['confirm dialog', 'dlg.fill', 'dlg.fillAlpha', 'dlg.border', 'dlg.borderAlpha', col(t, 'dlg.dim')],
+      ['help window', 'help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', 155],
+      ['progress window', 'help.fill', 'help.fillAlpha', 'help.border', 'help.borderAlpha', col(t, 'dlg.dim')],
+    ]) {
+      for (const bg of veiled(dim)) {
+        const box = overlay(col(t, fill), col(t, alpha), bg);
+        const edge = col(t, borderAlpha) > 0 ? ratio(overlay(col(t, border), col(t, borderAlpha), bg), bg) : 1;
+        assert.ok(ratio(box, bg) >= 1.1 || edge >= 1.5, `${file}: the ${what} has no edge over ${bg} (fill ${ratio(box, bg).toFixed(2)}:1, border ${edge.toFixed(2)}:1)`);
+      }
+    }
   }
 });
 
@@ -2692,7 +2707,9 @@ test('variant boot, charge, reboot and shutdown pictures: drawn, composed as des
       } else {
         const edge = title.align === 'left' ? (o) => ink(o).left : (o) => ink(o).right;
         const column = B.arrange === 'beside' || !bar ? edge(texts[0]) : title.align === 'left' ? bar.x : bar.x + bar.w;
-        for (const o of texts) assert.ok(Math.abs(edge(o) - column) <= 1, `${file}: ${role} ${o.part} ink at ${edge(o).toFixed(1)}, column ${column}`);
+        // A caption set inside a bar keeps the bar's inset from its edge.
+        const columnOf = (o) => (B.arrange === 'label' && o.part === 'bootCaption' ? column + (title.align === 'left' ? B.inset : -B.inset) : column);
+        for (const o of texts) assert.ok(Math.abs(edge(o) - columnOf(o)) <= 1, `${file}: ${role} ${o.part} ink at ${edge(o).toFixed(1)}, column ${columnOf(o)}`);
       }
       for (const o of ops) assert.ok(o.y >= 0 && o.y + o.h <= 480 && o.x >= 0 && o.x + o.w <= 640, `${file}: ${role} ${o.part} on the screen`);
     }
@@ -2799,4 +2816,24 @@ test('variant charging and loading screens: no decoration meets a band the front
       assert.ok(!meets, `${file}: charging ${o.part} (${o.y}..${o.y + o.h}) meets the text band (${by}..${by + bh})`);
     }
   }
+});
+
+test('variant hints: each icon reads with its label, on the footer and on the keyboard', async () => {
+  // Contrast alone let a keyboard pair a light label with a dark icon (each
+  // clearing its floor against the veil); the pair must sit on the same side
+  // of what is behind it. Firmware-bound exceptions are named with the reason.
+  for (const { file, t, d } of await designed()) {
+    const faults = R.pairingFaults(t).filter((p) => !d.pairingExceptions[p.what]);
+    assert.deepEqual(faults.map((p) => `${p.what}: icon ${p.icon}, label ${p.label} on ${p.bg}`), [], file);
+    for (const what of Object.keys(d.pairingExceptions)) assert.ok(R.pairingFaults(t).some((p) => p.what === what), `${file}: stale pairing exception ${what}`);
+  }
+});
+
+test('picture text: an indent moves and narrows only left-aligned text', async () => {
+  const { textOpPlace } = await import('../web/render.js');
+  const o = { x: 40, w: 560 };
+  assert.deepEqual(textOpPlace({ ...o, align: 'left' }, 24), { x: 64, maxW: 536 });
+  assert.deepEqual(textOpPlace({ ...o, align: 'center' }, 24), { x: 320, maxW: 560 });
+  assert.deepEqual(textOpPlace({ ...o, align: 'right' }, 24), { x: 600, maxW: 560 });
+  assert.deepEqual(textOpPlace({ ...o, align: 'left' }), { x: 40, maxW: 560 });
 });
