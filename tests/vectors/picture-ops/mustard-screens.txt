@@ -218,7 +218,7 @@ fillRect(0,0,640,480)
 size 640x480
 fillStyle="#191b1d"
 fillRect(0,0,640,480)
-drawImage(image:eb17134e01089ffa:640x480,0,0,640,480)
+drawImage(image:ca3a5e47d96eb9a8:640x480,0,0,640,480)
 fillStyle="#4c5055"
 fillRect(0,40,640,2)
 fillStyle="#4c5055"

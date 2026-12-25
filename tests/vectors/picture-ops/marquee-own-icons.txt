@@ -51,7 +51,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 stroke()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -277,7 +277,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 stroke()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#0a0616"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -466,7 +466,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#fa8054"
@@ -666,7 +666,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -866,7 +866,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -1066,7 +1066,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -1266,7 +1266,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -1466,7 +1466,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -1666,7 +1666,7 @@ beginPath()
 roundRect(48,312,54,54,16)
 fill()
 restore()
-drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:0c03ef88c5e70be3:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
+drawImage(canvas:32x32:[clearRect(0,0,32,32); drawImage(image:295daa11fd29c0b0:48x48,0,0,32,32); globalCompositeOperation="source-in"; fillStyle="#a59ec8"; fillRect(0,0,32,32); globalCompositeOperation="source-over"],59,323)
 save()
 globalAlpha=1
 fillStyle="#2f2849"
@@ -1937,7 +1937,7 @@ credits.txt 480 2d7b8ffbfedb20a5
 640x480/image/wall/muxlaunch/config.png = image/png menu/config
 640x480/image/wall/muxlaunch/reboot.png = image/png menu/reboot
 640x480/image/wall/muxlaunch/shutdown.png = image/png menu/shutdown
-glyph/muxlaunch/explore.png 4194 4f12f668eb2af24d
+glyph/muxlaunch/explore.png 7028 e380ad10ec316969
 glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
 glyph/muxlaunch/history.svg 289 fb94681dd11462b9
 glyph/muxlaunch/apps.svg 132 9c208cb1b489489e
@@ -2018,4 +2018,4 @@ sound/muos.wav 21736 7f099fdf88e14e83
 sound/startup.wav 43734 13bb00817e9d1ec7
 sound/reboot.wav 39188 bded681e7d606295
 sound/shutdown.wav 36908 8bd012b8183d2f4e
-musth.json 19065 e4f2ba94c933a3ac
+musth.json 22845 725832b1423d29fa

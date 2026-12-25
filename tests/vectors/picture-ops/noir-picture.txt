@@ -1,5 +1,5 @@
 ## wallpaper
-drawImage(image:eb17134e01089ffa:640x480,0,0,640,480)
+drawImage(image:ca3a5e47d96eb9a8:640x480,0,0,640,480)
 fillStyle="rgba(0,0,0,0.1568627450980392)"
 fillRect(0,0,640,480)
 ## preview
@@ -8,7 +8,7 @@ setTransform(1,0,0,1,0,0)
 save()
 fillStyle="#000000"
 fillRect(0,0,640,480)
-drawImage(canvas:640x480:[drawImage(image:eb17134e01089ffa:640x480,0,0,640,480); fillStyle="rgba(0,0,0,0.1568627450980392)"; fillRect(0,0,640,480)],0,0,640,480)
+drawImage(canvas:640x480:[drawImage(image:ca3a5e47d96eb9a8:640x480,0,0,640,480); fillStyle="rgba(0,0,0,0.1568627450980392)"; fillRect(0,0,640,480)],0,0,640,480)
 save()
 translate(84,156)
 scale(4,4)
@@ -61,7 +61,7 @@ restore()
 setTransform(1,0,0,1,0,0)
 ## boot/bootlogo
 size 640x480
-drawImage(image:eb17134e01089ffa:640x480,0,0,640,480)
+drawImage(image:ca3a5e47d96eb9a8:640x480,0,0,640,480)
 ## boot/charge
 size 640x480
 save()
@@ -106,7 +106,7 @@ drawImage(canvas:306x93:[clearRect(0,0,306,93); scale(3,3); font="16px \"musth-s
 restore()
 ## boot/shutdown
 size 640x480
-drawImage(image:eb17134e01089ffa:640x480,0,0,640,480)
+drawImage(image:ca3a5e47d96eb9a8:640x480,0,0,640,480)
 ## archive
 version.txt 7 6ee31a9964202a8a
 name.txt 5 f5e205fee5cf5054

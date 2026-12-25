@@ -18,7 +18,7 @@ import { join, extname, normalize as normPath, sep, dirname, resolve } from 'nod
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { inflateRawSync, deflateSync } from 'node:zlib';
+import { inflateRawSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -42,6 +42,31 @@ export async function findBrowser() {
   return null;
 }
 
+// zlib data of `raw` in stored (uncompressed) blocks: the same bytes from
+// every zlib build, so a picture's data URL, and its hash in
+// tests/vectors/picture-ops/, does not depend on the Node it was made with.
+function storedZlib(raw) {
+  const parts = [Buffer.from([0x78, 0x01])];
+  for (let at = 0; at < raw.length || at === 0; at += 65535) {
+    const n = Math.min(65535, raw.length - at);
+    const head = Buffer.alloc(5);
+    head[0] = at + n >= raw.length ? 1 : 0;
+    head.writeUInt16LE(n, 1);
+    head.writeUInt16LE(~n & 0xffff, 3);
+    parts.push(head, raw.subarray(at, at + n));
+    if (n === 0) break;
+  }
+  let a = 1, b = 0;
+  for (const x of raw) {
+    a = (a + x) % 65521;
+    b = (b + a) % 65521;
+  }
+  const sum = Buffer.alloc(4);
+  sum.writeUInt32BE(((b << 16) | a) >>> 0);
+  parts.push(sum);
+  return Buffer.concat(parts);
+}
+
 // A W x H PNG data URL (a plain diagonal ramp), for the picture kinds and
 // icons of one's own.
 function rampPng(W = 640, H = 480) {
@@ -57,7 +82,7 @@ function rampPng(W = 640, H = 480) {
   const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
-  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', storedZlib(raw)), chunk('IEND', Buffer.alloc(0))]);
   return `data:image/png;base64,${png.toString('base64')}`;
 }
 
