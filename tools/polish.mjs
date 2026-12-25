@@ -141,10 +141,13 @@ const OFFLINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--
 export async function launch() {
   const bin = await findChrome();
   const profile = await mkdtemp(join(tmpdir(), 'musth-polish-'));
-  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   let ws = null;
   let closed = false;
   let failed = null;
+  // The browser's last words, for the message when it does not start.
+  let said = '';
+  proc.stderr.on('data', (d) => (said = (said + d).slice(-600)));
   proc.on('error', (e) => (failed = e));
   const close = async () => {
     if (closed) return;
@@ -160,18 +163,18 @@ export async function launch() {
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   try {
-    return await connect(proc, profile, close, (s) => (ws = s), bin, () => failed);
+    return await connect(proc, profile, close, (s) => (ws = s), bin, () => failed, () => said);
   } catch (e) {
     await close();
     throw e;
   }
 }
 
-async function connect(proc, profile, close, keep, bin, failed) {
+async function connect(proc, profile, close, keep, bin, failed, said) {
   const portFile = join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 200 && !existsSync(portFile) && !failed(); i++) await new Promise((r) => setTimeout(r, 50));
   if (failed()) throw new Error(`the browser did not start (${bin}): ${failed().message}`);
-  if (!existsSync(portFile)) throw new Error(`the browser did not start (${bin})`);
+  if (!existsSync(portFile)) throw new Error(`the browser did not start (${bin})${said().trim() ? `: ${said().trim()}` : ''}`);
   const [port] = (await readFile(portFile, 'utf8')).split('\n');
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const page = list.find((x) => x.type === 'page');

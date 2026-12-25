@@ -276,19 +276,20 @@ test('old theme files open as before: own WAVs kept, no built-in set', () => {
   assert.deepEqual(u.sound, { ...defaultSound(), level: -18, silent: ['back'] });
 });
 
-// Whole exports of themes without built-in sounds, recorded from the
-// commit before built-in sounds (89c2327): they must not change by a byte.
+// Every file of the exports of themes without built-in sounds, recorded at
+// the commit before built-in sounds (tests/vectors/no-sound-exports.json):
+// none may change by a byte. (Files rather than the zip, whose deflated
+// bytes may differ between zlib versions.)
 test('exports of themes without sounds are byte-identical to before', async () => {
+  const want = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'no-sound-exports.json'), 'utf8')).exports;
   const frozen = async (f) => JSON.parse(await readFile(join(root, 'tests', 'vectors', 'frozen-variants', f), 'utf8'));
-  const cases = {
-    empty: [{}, 'b378bfe751fc339e77ed39cf3c397369bd0b6d18b5a0c72042a4b67bdda60670'],
-    paper: [await frozen('1-paper.json'), 'b21b5bf591e1be2fd6acb41fa404979f85c707b31d144bb855f68d5dc7fee2e8'],
-    noir: [await frozen('3-noir.json'), 'f0c93248c7e87aa135d3f45588c372702a7a74e8747fb80ccce43e47c8690e37'],
-    ownSounds: [{ name: 'Old sounds', sounds: { navigate: toneUrl, back: toneUrl, shutdown: toneUrl } }, '0ee57e9ede2faec2b5e1033d183ae7ef9fa7aae290b417700e336b08db32e46e'],
-  };
-  for (const [k, [theme, want]] of Object.entries(cases)) assert.equal(sha(await exportTheme(theme)), want, k);
-  // Saving and opening again keeps it so.
-  for (const [k, [theme, want]] of Object.entries(cases)) assert.equal(sha(await exportTheme(JSON.parse(JSON.stringify(normalize(theme))))), want, `${k} after a round trip`);
+  const cases = { empty: {}, paper: await frozen('1-paper.json'), noir: await frozen('3-noir.json'), ownSounds: { name: 'Old sounds', sounds: { navigate: toneUrl, back: toneUrl, shutdown: toneUrl } } };
+  const files = (zip) => Object.fromEntries([...unzip(zip)].map(([n, f]) => [n, sha(f.data)]));
+  for (const [k, theme] of Object.entries(cases)) {
+    assert.deepEqual(files(await exportTheme(theme)), want[k], k);
+    // Saving and opening again keeps it so.
+    assert.deepEqual(files(await exportTheme(JSON.parse(JSON.stringify(normalize(theme))))), want[k], `${k} after a round trip`);
+  }
 });
 
 test('the archive gets the built-in sounds rendered, your own as they are, nothing for silent ones, nothing at all with sounds off', async () => {
