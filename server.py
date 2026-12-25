@@ -11,7 +11,7 @@ def main():
     ap = argparse.ArgumentParser(description="musth: theme builder for muOS 2606.0")
     ap.add_argument("--port", type=int, default=8686)
     ap.add_argument("--static", action="store_true",
-                    help="serve the page as plain files (no API), as GitHub Pages does: the page then uses WebUSB")
+                    help="serve the page as plain files (no API), as the published image does: the page then uses WebUSB")
     ap.add_argument("--no-console", action="store_true",
                     help="serve plain files with every console action switched off (a preview server)")
     args = ap.parse_args()

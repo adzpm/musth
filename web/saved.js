@@ -1,6 +1,6 @@
 // What the page keeps in localStorage between reloads, read back as
-// untrusted input: other pages on the same origin (any page on
-// adzpm.github.io) can write it. Every value is checked for its type and
+// untrusted input: other pages on the same origin (wherever a copy is
+// hosted) can write it. Every value is checked for its type and
 // range here and the theme goes through normalize(), so a tampered value
 // can neither break the page nor reach a console command (theme names
 // become slugs, folders are checked again by the console rules).

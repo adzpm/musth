@@ -44,8 +44,8 @@ function buildTop() {
     const keys = el('div', 'menu-note');
     keys.textContent = 'Keys: 1–4 screens, 5 icons, arrows move the focus, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
     m.append(keys);
-    // The classic page only works with the local server (and is not
-    // published on GitHub Pages).
+    // The classic page only works with the local server (and is not in the
+    // published image).
     if (K.transport.kind === 'server') {
       const classic = el('a', 'menu-item', 'Open the classic page');
       classic.href = 'classic/';

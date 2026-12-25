@@ -22,7 +22,7 @@ console line says which):
   `adb` (Android platform-tools). The server looks for adb in `$MUSTH_ADB`,
   then `PATH`, then the usual Android SDK locations.
 - **Straight from the browser over WebUSB** (the page served as plain files,
-  for example from GitHub Pages, or `python3 server.py --static --port 8687`):
+  as at https://musth.adz.pm/, or by `python3 server.py --static --port 8687`):
   needs desktop Chrome, Edge, Opera or another Chromium browser (Firefox and
   Safari have no WebUSB) and no desktop adb server holding the console (run
   `adb kill-server` first). Press **Connect…** and pick the console in the
@@ -34,26 +34,33 @@ Either way the console needs ADB over USB enabled. `python3 server.py --no-conso
 serves the page as a preview with every console action switched off.
 
 The page is plain files with relative paths, so it works from any folder and
-any host, at `/musth/` on GitHub Pages or at `/` on a domain of its own.
-`.github/workflows/pages.yml` runs the tests and then publishes `web/`
-(without `web/classic/`, which needs the local server) on every push to
-`main` (Pages must be enabled in the repository settings, source "GitHub
-Actions"); `.github/workflows/ci.yml` runs the tests, lints the workflows
-with actionlint and zizmor, and scans for secrets with Trivy.
+any host, at a sub-path or at `/` of a domain of its own.
+
+It is published at https://musth.adz.pm/. Each version tag `vX.Y.Z` becomes a
+container image, `registry.adz.pm/adzpm/musth:X.Y.Z`: a small Go server
+(standard library only, `docker/server/`) on a distroless base serves `web/`
+without `web/classic/`, which needs the local server (`docker/Dockerfile`).
+The owner's cluster runs the image. `scripts/release.sh X.Y.Z` builds, scans
+and pushes it from a machine logged in to the registry (`--dry-run` does
+everything but the push); `.github/workflows/release.yml` does the same on
+the tag wherever the repository's Actions run. `.github/workflows/ci.yml` runs
+the tests, builds the image and checks it as a running container, lints the
+workflows with actionlint and zizmor, and scans for secrets with Trivy.
 
 ## The page
 
 One window in three columns:
 
-- **Left**: `Start from` is a list of the four variants. Picking one when
+- **Left**: `Start from` is a list of the nine variants. Picking one when
   the theme has changes (since it was last loaded, opened or saved) asks
   first, in the page, and Cancel or Esc keeps everything; `Open…` asks the
   same way. Undo goes back across the switch. `Screens` the main menu,
   content list, settings and passcode screens as live thumbnails plus the
   icon library, `Over the screen` every window muOS draws over a screen
   (click again to hide; a window the console never shows over the current
-  screen, such as the keyboard over the passcode screen, is greyed out), and `Parts on this screen` a list of the parts the
-  current screen draws, so a part can be found without hunting for it.
+  screen, such as the keyboard over the passcode screen, is greyed out), and
+  `Parts on this screen` a list of the parts the current screen draws, so a
+  part can be found without hunting for it.
   Each section folds and remembers whether it is open; the column scrolls on
   its own.
 - **Middle**: the preview, drawn at the console's 640×480 and then scaled.
@@ -77,15 +84,15 @@ Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
 controls, `web/defs.js` says which control edits which part, `web/zoom.js`
 and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
 resets a part, `web/console.js` is the only place that talks to a console
-(a transport with status, send, capture, put back and remove; the local
-server's is the one there is). The classic page lives in `web/classic/` and only shares the
-model, renderer and definitions; removing it is deleting that folder and the
-link in the page menu.
+(a transport with status, send, capture, put back and remove: the local
+server's, or WebUSB from the browser). The classic page lives in
+`web/classic/` and only shares the model, renderer and definitions; removing
+it is deleting that folder and the link in the page menu.
 
 Everything loads by relative paths and the variants are plain files in
 `web/variants/`, so `web/` also works from any static host or sub-path:
-editing, variants, open, save and export work there, and the console line
-says that sending needs the local server.
+editing, variants, open, save and export work there, and sending goes over
+WebUSB (see Start).
 
 The page remembers the theme, the screen, the overlay, the zoom and which
 sections are open between reloads (browser storage; a theme too big for it,
@@ -162,9 +169,11 @@ that on the console). Undo history starts afresh on reload.
   `Remove musth-… from the console` item per theme sent from this machine
   (never the active one; each is removed only when you pick it) and `Check
   again`.
-- **Variants**: four starting points in `web/variants/`, one per main menu
-  layout (Paper: list, Mustard: grid, Noir: row, Rail: icon rail with the
-  name beside it).
+- **Variants**: nine starting points in `web/variants/`, each with its own
+  main menu layout: Paper (list), Mustard (grid), Noir (row), Rail (icon rail
+  with the name beside it), and five picture menus: Marquee (title and icon
+  strip), Frost (4×2), Orbit (carousel), Ledger (3 + 5) and Amber (prompt
+  list).
 
 ## The console
 
@@ -249,35 +258,36 @@ The rules:
 - **Reserved entries are not themes**: `active` and `override` in the theme
   folder are refused wherever a theme name is taken. (The stock theme,
   MustardOS, can be put back.)
+- **The local server listens on 127.0.0.1 only** and every request needs the
+  token in the page it serves. Anyone who can log in to this computer can read
+  that page, and with it control the console as root over adb; keep that in
+  mind on a shared machine.
 
 ### The browser's USB permission
 
 WebUSB permission belongs to the page's *origin*: the scheme and host,
-without the path. Published as `https://adzpm.github.io/musth/`, the origin is
-`https://adzpm.github.io`, which every other GitHub Pages project of the same
-account shares. While the browser keeps the permission, any page on that
-origin could reach the console (root over adb) without asking, and every page
-on it can read and write the browser storage the page uses. So:
+without the path. https://musth.adz.pm/ is an origin of its own, but a copy
+hosted elsewhere may share its origin with other pages (a sub-path of a
+shared host, for example). While the browser keeps the permission, any page
+on that origin could reach the console (root over adb) without asking, and
+every page on it can read and write the browser storage the page uses. So:
 
 - **The page forgets the console by default** (`USBDevice.forget()`, Chrome
   101 and later): when it is unplugged, when the page is closed, after ten
   minutes without console actions, and on "Forget this console now". The next
-  session asks through Connect and the browser's chooser again.
+  session asks through Connect and the browser's chooser again. A permission
+  that is not kept cannot be misused, wherever the page is hosted.
 - **"Remember this console in this browser"** (the console menu, off by
-  default) keeps the permission between sessions; while it is on, other pages
-  on the origin could reach the console. In a browser without `forget()`, the
-  page says so and how to remove the permission in the site settings.
+  default) keeps the permission between sessions; while it is on, any other
+  page on the same origin could reach the console. In a browser without
+  `forget()`, the page says so and how to remove the permission in the site
+  settings.
 - **Everything read from storage is treated as untrusted**: the theme draft
   goes through the same checks as an opened file, the page state is checked
   key by key (`web/saved.js`), and what to put back is checked again before
   any command; a tampered value is refused, never run.
 - Someone who hosts their own copy should give it an origin of its own (its
-  own domain, or a Pages site with nothing else on it).
-
-- The local server listens on 127.0.0.1 only and every request needs the token
-  in the page it serves. Anyone who can log in to this computer can read that
-  page, and with it control the console as root over adb; keep that in mind on
-  a shared machine.
+  own domain or subdomain, with nothing else on it).
 
 ## What goes into the archive
 
@@ -304,8 +314,8 @@ glyph/{muxlaunch,muxconfig,muxplore,footer,header}/*.svg     line icons (.png fo
 sound/<name>.wav                     only for the sounds you added
 ```
 
-Screens other than those three use the system's own glyphs (muOS falls back
-to its internal icon set) with the theme's colours.
+Screens other than these use the system's own glyphs (muOS falls back to
+its internal icon set) with the theme's colours.
 
 ## Limits
 
@@ -577,8 +587,8 @@ that are:
 
 Not set by musth, so nothing in the builder changes them: a grid view for
 content lists (a theme turns it on with `[grid]` keys for those screens;
-musth keeps lists), the shutdown, reboot and install splash pictures
-(`image/shutdown.png` and the like), screensaver pictures and slideshows,
+musth keeps lists), the install splash picture, screensaver pictures and
+slideshows,
 the "no box art" picture, per-item static pictures, and the terminal's own
 font or background picture.
 
@@ -730,7 +740,11 @@ License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
 ```sh
 node --test tests/
 python3 -m unittest tests.test_server
+(cd docker/server && go vet ./... && go test ./...)
 ```
+
+`scripts/check-image.sh http://127.0.0.1:8080` checks a running image from
+outside: status, headers, MIME types, `/healthz`, a 404 and a 405.
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
 preview image). It cannot draw or re-encode pictures, so it refuses a theme

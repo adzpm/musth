@@ -318,7 +318,7 @@ def load_variants():
 
 
 def make_server(port=8686, console=None, state=None, token=None, static=False, console_off=False):
-    """static: serve the page as plain files, the way GitHub Pages does: no
+    """static: serve the page as plain files, the way the published image does: no
     API and no token in the page, so the page talks to the console over
     WebUSB itself."""
     token = token or secrets.token_urlsafe(24)

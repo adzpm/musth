@@ -708,7 +708,7 @@ class SharedDecisions(unittest.TestCase):
 
 
 class StaticMode(unittest.TestCase):
-    """--static serves the page as GitHub Pages would: files only, no API,
+    """--static serves the page as the published image does: files only, no API,
     no token, so the page uses WebUSB."""
 
     def setUp(self):

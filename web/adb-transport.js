@@ -1,6 +1,6 @@
 // The console over WebUSB, straight from the browser: the page talks adb to
 // the console itself (web/adb.js), so it works as plain static files (for
-// example from GitHub Pages) with no local server. Same interface as the
+// example from https://musth.adz.pm/) with no local server. Same interface as the
 // local server's transport (console.js), and the same rules:
 //
 //   - the scripts, patterns and exit codes come from console-rules.json and
@@ -17,8 +17,8 @@
 //     browser's storage.
 //
 // The browser asks for a device only when Connect is clicked. The USB grant
-// belongs to the page's origin, which other pages may share (any page on
-// adzpm.github.io), so by default the page forgets the console when it is
+// belongs to the page's origin, which other pages may share wherever a copy
+// is hosted, so by default the page forgets the console when it is
 // done with it (USBDevice.forget): when it is unplugged, when the page is
 // closed, and after a while without console actions. "Remember this console
 // in this browser" keeps the grant; it is off unless the user turns it on.

@@ -1,5 +1,5 @@
 {
- "comment": "SHA-256 of every file the command-line export writes for the four original variants, taken from adzpm/picture-menu (be2d438) before per-screen wallpapers. Untouched variants must export exactly these files.",
+ "comment": "SHA-256 of every file the command-line export writes for the four original variants, recorded before per-screen wallpapers were added. Untouched variants must export exactly these files.",
  "variants": {
   "1-paper.json": {
    "640x480/scheme/default.ini": "ed8e2a051a6cdfda74aed7dfdc9e7778a79b3a8b828d5ff7ba3dc3e34e6f0def",
