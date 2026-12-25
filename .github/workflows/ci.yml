@@ -34,7 +34,7 @@ jobs:
       - name: unzip is present
         run: command -v unzip
       - name: Node tests
-        run: node --test tests/
+        run: node --test 'tests/*.test.mjs'
       - name: Python tests
         run: python3 -m unittest -v tests.test_server
 

@@ -219,12 +219,17 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   // unzip that can be told to take its time (to pull the cable mid-install).
   await writeFile(p('bin', 'unzip'), `#!/bin/sh\n[ -f '${p('slow')}' ] && sleep 0.6\nexec ${spawnSync('sh', ['-c', 'command -v unzip'], { encoding: 'utf8' }).stdout.trim() || 'unzip'} "$@"\n`);
   await chmod(p('bin', 'unzip'), 0o755);
-  const map = (s) => s
-    .replaceAll(RULES.themeDir, p('theme'))
-    .replaceAll(RULES.activeFile, p('active'))
-    .replaceAll('/opt/muos/script/var/service.sh', p('service.sh'))
-    .replaceAll('/opt/muos/frontend/mufbset', p('mufbset'))
-    .replaceAll('/tmp/musth-', p('tmp', 'musth-'));
+  // One pass: a path already pointed here is not mapped again (where the
+  // temporary folder is /tmp, dir itself starts with /tmp/musth-).
+  const paths = new Map([
+    [RULES.themeDir, p('theme')],
+    [RULES.activeFile, p('active')],
+    ['/opt/muos/script/var/service.sh', p('service.sh')],
+    ['/opt/muos/frontend/mufbset', p('mufbset')],
+    ['/tmp/musth-', p('tmp', 'musth-')],
+  ]);
+  const anyPath = new RegExp([...paths.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  const map = (s) => s.replace(anyPath, (m) => paths.get(m));
   const procs = new Set();
   const fake = new FakeAdbd({
     serial: 'CONSOLE42',

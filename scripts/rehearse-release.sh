@@ -47,7 +47,7 @@ cd "$work"
 echo "== rehearsing $short from tracked files"
 
 echo "== tests"
-node --test tests/
+node --test 'tests/*.test.mjs'
 python3 -m unittest tests.test_server
 (cd docker/server && go vet ./... && go test -race ./...)
 
