@@ -25,6 +25,7 @@ import { createHistory } from './history.js';
 import { partReset } from './reset.js';
 import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { rebuildSvg, svgDataUrl, SvgRefused } from './svg-rebuild.js';
+import { consoleAssetStore, pngIconFit } from './console-assets.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
 import { memoRetry, checkPictures, fontHash, draftFontDecision, rememberFontAnswer } from './media.js';
@@ -1877,25 +1878,18 @@ export async function checkConsole() {
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
   emit('console');
-  if (next.connected && next.state === 'ok') readConsoleAssets(next);
-  else if (!next.connected && consoleAssets.key) {
-    forgetConsoleAssets();
-    emit('preview');
-  }
+  consoleStore.update(next);
 }
 
 // ---------------------------------------------------------------- the console's own files
 
 // The console's own fonts and icons (assets in console-rules.json), for the
-// preview only: kept in this object, in memory. They are never put in the
-// theme, the draft, an export or a saved file, and never sent anywhere;
-// they are dropped when the console goes away.
-export const consoleAssets = { key: '', fonts: {}, icons: {}, read: [], refused: [] };
-let assetRun = null;
-
-function forgetConsoleAssets() {
-  Object.assign(consoleAssets, { key: '', fonts: {}, icons: {}, read: [], refused: [] });
-}
+// preview only: kept in memory by console-assets.js, tied to the connection
+// they were read on. They are never put in the theme, the draft, an export
+// or a saved file, and never sent anywhere; they are dropped when the
+// console goes away, is forgotten or is replaced.
+const consoleStore = consoleAssetStore({ transport, wanted: (s) => wantedAssets(s), accept: (...a) => acceptAsset(...a), changed: () => emit('preview') });
+export const consoleAssets = consoleStore.assets;
 
 // The level of the preview's volume and brightness bars (60 %), as the
 // frontend names its icons (common/ui/common.c, progress_glyph).
@@ -1910,7 +1904,8 @@ export function wantedAssets(s) {
 }
 
 // A pulled file as the page accepts it, or an Error: a font as an own font
-// is checked, an SVG is rebuilt as an own icon is; a PNG must decode.
+// is checked, an SVG is rebuilt as an own icon is; a PNG must be no larger
+// than the screen by its header, and is kept redrawn at the size used.
 export async function acceptAsset(name, kind, bytes) {
   try {
     if (name.startsWith('font-')) {
@@ -1923,46 +1918,22 @@ export async function acceptAsset(name, kind, bytes) {
       // rebuilt form is kept and drawn.
       return { kind, svg: rebuildSvg(new TextDecoder('utf-8', { fatal: true }).decode(bytes)).svg };
     }
-    return { kind, img: await createImageBitmap(new Blob([bytes], { type: 'image/png' })) };
+    // A PNG: its size read from the header before anything is decoded
+    // (console-assets.js pngIconFit), and kept at the size the preview uses.
+    const fit = pngIconFit(bytes, SCREEN);
+    if (fit instanceof Error) throw fit;
+    const blob = new Blob([bytes], { type: 'image/png' });
+    const img = fit.scaled ? await createImageBitmap(blob, { resizeWidth: fit.w, resizeHeight: fit.h, resizeQuality: 'high' }) : await createImageBitmap(blob);
+    return { kind, img };
   } catch (e) {
     return e instanceof Error ? e : new Error(String(e));
   }
 }
 
-async function readConsoleAssets(s) {
-  const key = JSON.stringify([s.serial || '', s.active, s.font, (s.settings && s.settings.fontName) || '']);
-  if (key === consoleAssets.key || assetRun || !transport.asset) return;
-  assetRun = (async () => {
-    const next = { key, fonts: {}, icons: {}, read: [], refused: [] };
-    for (const name of wantedAssets(s)) {
-      let got;
-      try {
-        const { kind, bytes } = await transport.asset(name);
-        got = await acceptAsset(name, kind, bytes);
-      } catch (e) {
-        got = e instanceof Error ? e : new Error(String(e));
-      }
-      if (got instanceof Error) next.refused.push(name);
-      else {
-        (name.startsWith('font-') ? next.fonts : next.icons)[name] = got;
-        next.read.push(name);
-      }
-    }
-    Object.assign(consoleAssets, next);
-  })();
-  try {
-    await assetRun;
-  } finally {
-    assetRun = null;
-  }
-  emit('preview');
-}
-
 // What the frame needs from the console, or null when none is connected:
 // its further settings, font mode and the files read from it.
 export function consoleView(s = consoleState.status) {
-  if (!s || !s.connected || !consoleAssets.key) return null;
-  return { settings: s.settings || {}, font: s.font, fonts: consoleAssets.fonts, icons: consoleAssets.icons, read: consoleAssets.read, refused: consoleAssets.refused };
+  return consoleStore.view(s);
 }
 
 export function consoleLine(s = consoleState.status) {

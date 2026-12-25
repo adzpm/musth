@@ -171,8 +171,11 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
                 # One of the console's own fonts or icons, for the preview
                 # only: sent to this page, never stored.
                 name = (parse_qs(url.query).get("name") or [""])[0]
+                link = getattr(console, "link", 0)
                 kind, data = console.asset(name)
-                return self._send(HTTPStatus.OK, data, "application/octet-stream", {"X-Musth-Asset-Kind": kind})
+                if getattr(console, "link", 0) != link:
+                    raise ConsoleError("the console changed while it was read")
+                return self._send(HTTPStatus.OK, data, "application/octet-stream", {"X-Musth-Asset-Kind": kind, "X-Musth-Link": str(link)})
             if url.path == "/api/console/remove":
                 return self._console_remove(json.loads(body or b"{}"))
             return self._error(HTTPStatus.NOT_FOUND, "no such endpoint")

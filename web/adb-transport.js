@@ -89,6 +89,12 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   let last = null;
   let releaseWhenIdle = false;
   let idleTimer = null;
+  // Which plugging-in of which console the cable is on: a new number when a
+  // different device is opened, or the same one again after it was
+  // unplugged. Status answers and assets carry it, so the page can drop
+  // what it read from a console that has since gone.
+  let link = 0;
+  let linkDevice = null;
 
   const remembered = () => {
     try {
@@ -108,6 +114,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     if (forget && d) {
       device = null;
       preferred = null;
+      linkDevice = null;
       if (canForget(d)) {
         try {
           await d.forget();
@@ -132,6 +139,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       if (e.device !== device && e.device !== preferred) return;
       if (conn) conn.fail(new AdbError('closed', 'the console was unplugged'));
       conn = null;
+      linkDevice = null;
       if (!remembered() && canForget(e.device)) e.device.forget().catch(() => {});
       device = null;
     });
@@ -204,6 +212,11 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       const io = await openUsb(d);
       const c = new AdbConnection(io, { timeouts, clock });
       await c.connect();
+      if (d !== linkDevice) {
+        linkDevice = d;
+        link++;
+      }
+      c.link = link;
       device = d;
       conn = c;
       return c;
@@ -245,7 +258,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   }
 
   async function readStatus(c) {
-    return { connected: true, serial: serialOf(device), ...R.parseStatus(await run(c, 'status', {}, T.status)) };
+    return { connected: true, serial: serialOf(device), link: c.link, ...R.parseStatus(await run(c, 'status', {}, T.status)) };
   }
 
   async function exists(c, folder) {
@@ -442,7 +455,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
         const sync = await c.sync();
         try {
-          return { kind, bytes: await sync.pull(path, { maxBytes: R.assetLimit(name) }) };
+          return { kind, bytes: await sync.pull(path, { maxBytes: R.assetLimit(name) }), link: c.link };
         } finally {
           await sync.close();
         }

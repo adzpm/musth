@@ -1138,14 +1138,15 @@ test('assets: only the listed names, only /tmp/musth- files, the same limits as 
 for (const shellV2 of [true, false]) test(`assets: the console's own font and icon come into memory and nothing is left behind (${shellV2 ? 'shell protocol' : 'old adbd, plain shell'})`, async () => {
   const con = await scratchConsole({ shellV2 });
   try {
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     const ttf = new Uint8Array([0, 1, 0, 0, ...new Array(60).fill(7)]);
     await writeFile(con.p('fonts', 'Noto Sans.ttf'), ttf);
     await writeFile(con.p('fonts', 'Inter.ttf'), new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 1, 2, 3]));
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
     await writeFile(con.p('stock', 'glyph', 'bar', 'volume_2.svg'), svg);
-    assert.deepEqual(await t.asset('font-default'), { kind: 'ttf', bytes: ttf });
-    assert.deepEqual(await t.asset('font-system'), { kind: 'ttf', bytes: ttf }, 'no name set: Noto Sans');
+    const plain = ({ kind, bytes }) => ({ kind, bytes });
+    assert.deepEqual(plain(await t.asset('font-default')), { kind: 'ttf', bytes: ttf });
+    assert.deepEqual(plain(await t.asset('font-system')), { kind: 'ttf', bytes: ttf }, 'no name set: Noto Sans');
     await writeFile(con.p('fontname'), 'Inter');
     assert.equal((await t.asset('font-system')).bytes[0], 0x4f);
     const icon = await t.asset('bar-volume-2');
@@ -1179,4 +1180,121 @@ test('nothing read from a console goes into an export: exported pictures are com
   assert.doesNotMatch(pictures, /console(View|Assets)|applyConsole|from '\.\/(ui|render|console)\.js'/);
   // The files read stay in one in-memory object that saving never touches.
   for (const fn of ['function save()', 'function saveSoon()', 'export function saveJson()']) assert.doesNotMatch(body(fn), /consoleAssets/, fn);
+});
+
+// What is read from a console belongs to the connection it was read on
+// (web/console-assets.js): a read that answers after the console was
+// unplugged keeps nothing, and a console plugged in later (here with the
+// same serial) never sees the first one's files.
+test('assets: a read that answers after an unplug or a swap keeps nothing from the console that went', async () => {
+  const { consoleAssetStore, pngIconFit, BAR_ICON_PX } = await import('../web/console-assets.js');
+  const a = await scratchConsole();
+  const b = await scratchConsole();
+  try {
+    const fontA = new Uint8Array([0, 1, 0, 0, ...new Array(40).fill(0xaa)]);
+    const fontB = new Uint8Array([0, 1, 0, 0, ...new Array(40).fill(0xbb)]);
+    await writeFile(a.p('fonts', 'Noto Sans.ttf'), fontA);
+    await writeFile(b.p('fonts', 'Noto Sans.ttf'), fontB);
+    const usb = fakeUsb([a.fake.device]);
+    const t = usbTransport({ usb, storage: memoryStorage(), rules: RULES });
+    // The page's checks are held at a gate, so the read can be made to
+    // answer at the worst moment.
+    let gate = null;
+    const accept = async (name, kind, bytes) => {
+      if (gate) {
+        gate.reached = true;
+        await gate.promise;
+      }
+      return { kind, bytes };
+    };
+    // Waits on a condition, not on the clock.
+    const reached = async () => {
+      while (!(gate && gate.reached)) await new Promise((r) => setImmediate(r));
+    };
+    const hold = () => {
+      let open;
+      gate = { promise: new Promise((r) => (open = r)) };
+      gate.open = () => {
+        const g = gate;
+        gate = null;
+        open();
+        return g;
+      };
+    };
+    let changes = 0;
+    const store = consoleAssetStore({ transport: t, wanted: () => ['font-default'], accept, changed: () => changes++ });
+
+    // 1. Unplugged while the read is still being checked.
+    hold();
+    const s1 = await t.status();
+    assert.equal(s1.state, 'ok');
+    assert.ok(Number.isInteger(s1.link));
+    const reading = store.update(s1);
+    await reached();
+    a.fake.unplug();
+    usb.fire('disconnect', a.fake.device);
+    const gone = await t.status();
+    assert.equal(gone.connected, false);
+    store.update(gone);
+    gate.open();
+    await reading;
+    assert.equal(store.assets.key, '', 'the late answer is dropped');
+    assert.deepEqual(store.assets.fonts, {});
+    assert.equal(store.view(gone), null);
+
+    // 2. Read in full, then swapped for another console with the same
+    // serial: dropped at once, and the new one's own font comes in.
+    a.fake.unplugged = false;
+    a.fake.device.gone = false;
+    const s2 = await t.status();
+    assert.notEqual(s2.link, s1.link, 'plugged in again: a new link');
+    await store.update(s2);
+    assert.deepEqual(store.view(s2).fonts['font-default'].bytes, fontA);
+    a.fake.unplug();
+    usb.fire('disconnect', a.fake.device);
+    usb.allowed = [b.fake.device];
+    hold();
+    const s3 = await t.status();
+    assert.equal(s3.state, 'ok');
+    assert.equal(s3.serial, s2.serial);
+    assert.notEqual(s3.link, s2.link, 'another console: a new link');
+    const swap = store.update(s3);
+    assert.equal(store.view(s3), null, 'the first console\'s files are gone before the second one is read');
+    assert.deepEqual(store.assets.fonts, {});
+    gate.open();
+    await swap;
+    assert.deepEqual(store.view(s3).fonts['font-default'].bytes, fontB);
+
+    // 3. A late answer from the old connection, after a new one began, is
+    // discarded too.
+    hold();
+    const pending = store.update({ ...s3, active: 'Other' });
+    await reached();
+    store.update({ ...s3, link: s3.link + 1, active: 'Other' });
+    gate.open();
+    await pending;
+    assert.equal(store.view({ ...s3, link: s3.link + 1, active: 'Other' }), null);
+    assert.ok(changes > 0);
+    assert.deepEqual([...a.fake.violations, ...b.fake.violations], []);
+    t.close();
+
+    // A PNG icon is judged by its header before it is decoded: larger than
+    // the console's screen is refused, the rest is kept at the size used.
+    const png = (w, h) => {
+      const head = new Uint8Array(24);
+      head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      new DataView(head.buffer).setUint32(16, w);
+      new DataView(head.buffer).setUint32(20, h);
+      return head;
+    };
+    assert.ok(pngIconFit(png(16000, 16000)) instanceof Error);
+    assert.ok(pngIconFit(png(641, 10)) instanceof Error);
+    assert.ok(pngIconFit(png(0, 10)) instanceof Error);
+    assert.ok(pngIconFit(new Uint8Array([1, 2, 3])) instanceof Error);
+    assert.deepEqual(pngIconFit(png(24, 24)), { w: 24, h: 24, scaled: false });
+    assert.deepEqual(pngIconFit(png(640, 320)), { w: BAR_ICON_PX, h: BAR_ICON_PX / 2, scaled: true });
+  } finally {
+    await a.cleanup();
+    await b.cleanup();
+  }
 });
