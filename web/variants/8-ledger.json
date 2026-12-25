@@ -756,7 +756,7 @@
     "tint": true,
     "custom": {},
     "set": "bootstrap",
-    "buttons": "ring"
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 380
@@ -928,14 +928,14 @@
     "headerTextPadTop": 1,
     "headerTextPadBottom": 0,
     "hintSpacing": 12,
-    "hintIconSize": 16,
+    "hintIconSize": 24,
     "footerTextPadTop": 1,
     "footerTextPadBottom": 0,
     "listTop": 0,
     "listTextPadTop": 1,
     "listTextPadRight": 8,
     "listAlign": "left",
-    "glyphGap": 12,
+    "glyphGap": 8,
     "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,

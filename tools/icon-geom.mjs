@@ -215,8 +215,10 @@ export function coverage(icon, size, ss = 4) {
   const n = size * ss;
   const scale = n / icon.box;
   const hit = new Uint8Array(n * n);
+  // A centring offset (icons.js CENTRING) moves the drawing, in units.
+  const [sx, sy] = icon.shift || [0, 0];
   for (const part of icon.parts) {
-    const edges = edgesOf(flat(part.d), scale);
+    const edges = edgesOf(flat(part.d), scale).map(([x0, y0, x1, y1]) => [x0 + sx * scale, y0 + sy * scale, x1 + sx * scale, y1 + sy * scale]);
     const evenodd = part.rule === 'evenodd';
     for (let r = 0; r < n; r++) {
       const sy = r + 0.5;

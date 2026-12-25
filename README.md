@@ -698,10 +698,15 @@ Two built-in icon sets, a theme choice (`Icons` › `Icon set`):
   regenerate, fetch the release once (`curl -LO` the tarball URL in the list)
   and run `node tools/bootstrap-icons.mjs bootstrap-icons-1.13.2.tgz`; it works
   offline, checks every sum, and refuses SVG features it does not convert.
-  Bootstrap Icons letter only C, H, P and R in circles, so the A, B, X, Y, Z,
-  Menu and D-pad button marks are drawn for musth (`web/icons.js`
-  `BUTTON_MARKS`) on Bootstrap's own circle, to the weight of its letters.
-  Which icon fills which slot is `BOOTSTRAP_MAP` in `web/icons.js`.
+  Drawn for musth on Bootstrap's shapes, and credited as such: the A, B, X,
+  Y, Z, Menu and D-pad button marks (`BUTTON_MARKS`; Bootstrap letters only
+  C, H, P and R in circles) on its own circle, to the weight of its letters;
+  the Bluetooth rune as a 1-unit line (`BLUETOOTH_RUNE`; Bootstrap's only
+  Bluetooth icon is a solid lozenge); and the battery levels between empty,
+  half and full, `battery-full`'s outline with a bar like its own. Which
+  icon fills which slot is `BOOTSTRAP_MAP` in `web/icons.js`; `CENTRING`
+  holds the measured offset that centres an icon whose ink is not centred
+  (Reboot's `arrow-clockwise`), applied to its placement, not its paths.
 - **musth line icons**, drawn for this project (`web/icons.js`), stroked at
   the theme's line width. A theme file without an icon set (every file saved
   before there was a choice) uses these and exports exactly as before.
@@ -795,12 +800,15 @@ and sizes, paddings and radii are on its unit; text sits on the optical
 middle of its row and bars; the counter clears the box art; the eight
 picture-menu states differ only where the focus is. Icons: one set
 (Bootstrap Icons) for every slot of every variant; sizes on its 16-unit grid
-(whole pixels per unit; half units only for solid button discs); each icon's
-ink centred on its label's cap height within a pixel; equal weight within a
-row (stroke width of outlines, or the share of the box a solid disc fills,
-at most 1.3 apart); and no detail that fades at the size drawn (every piece
-of an icon reaches 60 % coverage somewhere). `tools/icon-geom.mjs` measures
-the paths without a browser.
+(whole pixels per unit; half units only for solid button discs); no icon
+larger than the box the layout gives it (row, cell or tile); each icon's ink
+centred on its label's cap height within a pixel, and each drawn button
+mark centred in its circle within a quarter unit; equal weight within every
+row, the status row included (stroke width of outlines, or the share of the
+box a solid disc fills, at most 1.35 apart); and no detail that fades at the
+size drawn (every piece of an icon reaches 60 % coverage somewhere). The
+shipped path data is checked against hashes pinned beside the source files.
+`tools/icon-geom.mjs` measures the paths without a browser.
 
 `node tools/polish.mjs --out DIR` draws every screen and window of every
 variant with the page's renderer at 640×480 and writes the PNGs, 1× and 3×

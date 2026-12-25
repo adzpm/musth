@@ -412,13 +412,13 @@
   },
   "list": {
     "items": 8,
-    "padLeft": 9,
+    "padLeft": 21,
     "radius": 12,
     "focusFill": 255,
     "mark": "none",
     "markWidth": 3,
     "panelAlpha": 0,
-    "glyphs": true,
+    "glyphs": false,
     "margin": 15,
     "longNames": "scroll",
     "counterHide": 0
@@ -752,7 +752,7 @@
     "custom": {},
     "set": "bootstrap",
     "buttons": "disc",
-    "focusFill": true
+    "focusFill": false
   },
   "boxart": {
     "listWidth": 380
@@ -928,7 +928,7 @@
     "listTextPadTop": 2,
     "listTextPadRight": 8,
     "listAlign": "left",
-    "glyphGap": 12,
+    "glyphGap": 16,
     "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,

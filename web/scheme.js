@@ -1635,7 +1635,7 @@ export function themeEntries(input, assets = {}) {
         : '') +
       (charge ? `Charging screen font (font/muxcharge.ttf): ${licence(charge)}${charge.own ? '' : charge.font === font ? ' (font/OFL.txt)' : ' (font/muxcharge-OFL.txt)'}.\n` : '') +
       (t.icons.set === 'bootstrap'
-        ? `Icons: Bootstrap Icons ${BOOTSTRAP_VERSION} by The Bootstrap Authors, MIT licence (glyph/LICENSE-bootstrap-icons.txt); the A, B, X, Y, Z, Menu and D-pad button marks drawn for musth on Bootstrap's circle.\n`
+        ? `Icons: Bootstrap Icons ${BOOTSTRAP_VERSION} by The Bootstrap Authors, MIT licence (glyph/LICENSE-bootstrap-icons.txt); drawn for musth on its shapes: the A, B, X, Y, Z, Menu and D-pad button marks (on its circle), the Bluetooth rune and the battery's level bars (in its battery outline).\n`
         : 'Icons: drawn for musth.\n'),
   );
 

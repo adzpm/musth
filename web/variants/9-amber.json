@@ -741,7 +741,7 @@
     "tint": true,
     "custom": {},
     "set": "bootstrap",
-    "buttons": "ring"
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 380
@@ -913,7 +913,7 @@
     "headerTextPadTop": 1,
     "headerTextPadBottom": 0,
     "hintSpacing": 4,
-    "hintIconSize": 16,
+    "hintIconSize": 24,
     "footerTextPadTop": 1,
     "footerTextPadBottom": 0,
     "listTop": 0,

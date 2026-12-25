@@ -2132,7 +2132,7 @@ export function iconLibrary() {
     if (now === sig) return;
     sig = now;
     const setName = t.icons.set === 'bootstrap' ? 'Bootstrap Icons' : 'musth';
-    note.textContent = `Click an icon to replace it with an SVG or PNG. The built-in ones are the theme’s icon set (${t.icons.set === 'bootstrap' ? 'Bootstrap Icons, MIT; the A, B, X, Y, Z, Menu and D-pad button marks are drawn for musth on its circle' : 'line icons drawn for musth'}); “system” ones come from the console unless you supply a file.`;
+    note.textContent = `Click an icon to replace it with an SVG or PNG. The built-in ones are the theme’s icon set (${t.icons.set === 'bootstrap' ? 'Bootstrap Icons, MIT; the button marks, the Bluetooth rune and the battery levels between empty, half and full are drawn for musth on its shapes' : 'line icons drawn for musth'}); “system” ones come from the console unless you supply a file.`;
     const custom = await customIconMap(t);
     for (const e of tiles) {
       const ctx = e.c.getContext('2d');
@@ -2165,7 +2165,7 @@ export function iconLibrary() {
         // Bootstrap Icons at 4 px a unit, musth's at their usual 56.
         const px = builtIn.box === 16 ? 64 : 56;
         drawIcon(ctx, builtIn, (80 - px) / 2, (80 - px) / 2, px, tint ? colour : col(t, 'listIcon.normal'), t.icons.stroke);
-        e.st.textContent = setName === 'musth' ? 'musth' : builtIn.drawn ? 'musth mark' : 'Bootstrap';
+        e.st.textContent = setName === 'musth' ? 'musth' : builtIn.drawn ? 'musth on Bootstrap' : 'Bootstrap';
       } else {
         ctx.strokeStyle = colour;
         ctx.globalAlpha = 0.5;
@@ -2181,7 +2181,7 @@ export function iconLibrary() {
       }
       e.tile.classList.toggle('replaced', Boolean(user));
       e.back.hidden = !user;
-      e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? (setName === 'musth' ? 'drawn by musth' : builtIn.drawn ? 'drawn for musth on Bootstrap’s circle' : 'Bootstrap Icons') : "the console's system icon"}${e.key === 'header/battery' ? ' (all battery levels)' : ''}. Click to replace.`;
+      e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? (setName === 'musth' ? 'drawn by musth' : builtIn.drawn ? 'drawn for musth on a Bootstrap shape' : 'Bootstrap Icons') : "the console's system icon"}${e.key === 'header/battery' ? ' (all battery levels)' : ''}. Click to replace.`;
     }
   };
   return track(wrap, () => {

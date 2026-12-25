@@ -445,7 +445,9 @@ export function inkSpan(bytes, text, size, x, align) {
 
 // The rows of built-in icons a theme shows, as the renderer places them:
 // { id, size, form, label, icons: [{ key, icon, top, size }], h }. `top` is
-// the icon box's top inside the row (its height `h`); `label` names the
+// the icon box's top inside the row (its height `h`: the list row, footer,
+// header or menu cell; picture-menu tiles give each icon its `tile` and
+// place instead); `label` names the
 // opticalOffsets entry of the text the icons line up with, if any. `form`:
 // 'line' (musth), 'outline' or 'fill' (Bootstrap: a 1-unit outline, or a
 // solid shape with its mark cut out).
@@ -468,18 +470,22 @@ export function iconRows(t) {
   }
   if (t.header.battery) {
     row('battery', L.header.glyph, L.header.h, [['header', 'capacity_80']], 'header');
-    row('status', Math.floor((L.header.glyph * 75) / 100), L.header.h, [['header', 'network_active'], ['header', 'bluetooth_active']], 'header', 'mixed');
+    row('status', Math.floor((L.header.glyph * 75) / 100), L.header.h, [['header', 'network_active'], ['header', 'bluetooth_active']], 'header');
   }
-  if (L.grid) row('menu cells', L.grid.iconPx, L.grid.iconPx, Object.keys(ICONS.muxlaunch).map((n) => ['muxlaunch', n]), null);
+  if (L.grid) row('menu cells', L.grid.iconPx, L.grid.cell, Object.keys(ICONS.muxlaunch).map((n) => ['muxlaunch', n]), null);
   if (t.launcher.layout === 'pictures') {
     // Every icon of every focus state of the picture menu.
     const rest = new Map();
     const focus = [];
     MENU_ITEMS.forEach((item, f) => {
-      for (const o of sceneOps(t, f, (slot) => col(t, slot))) {
+      const ops = sceneOps(t, f, (slot) => col(t, slot));
+      for (const o of ops) {
         if (o.op !== 'icon') continue;
-        if (o.focused) focus.push({ key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name, true), top: 0, size: o.size });
-        else if (!rest.has(o.name)) rest.set(o.name, { key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name), top: 0, size: o.size });
+        // The tile it sits on: the rect drawn for the same item.
+        const tile = ops.find((r) => r.op === 'rect' && r.name === o.name);
+        const at = { x: o.x, y: o.y, tile: tile && { x: tile.x, y: tile.y, w: tile.w, h: tile.h } };
+        if (o.focused) focus.push({ key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name, true), top: 0, size: o.size, ...at });
+        else if (!rest.has(o.name)) rest.set(o.name, { key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name), top: 0, size: o.size, ...at });
       }
     });
     if (rest.size) rows.push({ id: 'menu tiles', size: Math.max(...[...rest.values()].map((i) => i.size)), h: 0, label: null, form: outline, icons: [...rest.values()] });

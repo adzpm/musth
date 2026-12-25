@@ -81,13 +81,13 @@
   },
   "list": {
     "items": 8,
-    "padLeft": 9,
+    "padLeft": 21,
     "radius": 12,
     "focusFill": 255,
     "mark": "none",
     "markWidth": 3,
     "panelAlpha": 0,
-    "glyphs": true,
+    "glyphs": false,
     "margin": 15
   },
   "launcher": {

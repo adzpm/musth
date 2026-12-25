@@ -65,7 +65,7 @@
     "columns": 3,
     "labels": "current",
     "cellRadius": 0,
-    "iconSize": 96,
+    "iconSize": 64,
     "cellAlpha": 0
   },
   "header": {
@@ -82,7 +82,7 @@
   "icons": {
     "stroke": 1.1,
     "set": "bootstrap",
-    "buttons": "ring"
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 360
@@ -281,7 +281,7 @@
     "counterPad": 4,
     "footerTextPadTop": 1,
     "listIconSize": 32,
-    "hintIconSize": 16,
+    "hintIconSize": 24,
     "headerIconSize": 32
   },
   "boot": {

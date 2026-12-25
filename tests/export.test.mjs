@@ -135,7 +135,7 @@ for (const { file, theme } of await variants()) {
       for (const name of Object.keys(icons)) {
         const svg = files.get(`glyph/${group}/${name}.svg`);
         assert.ok(svg, `glyph/${group}/${name}.svg`);
-        assert.match(svg.toString(), normalize(theme).icons.set === 'bootstrap' ? /^<svg [^>]*viewBox="0 0 16 16"/ : /^<svg [^>]*viewBox="0 0 24 24"/);
+        assert.match(svg.toString(), normalize(theme).icons.set === 'bootstrap' ? /^<svg [^>]*viewBox="-?[\d.]+ -?[\d.]+ 16 16"/ : /^<svg [^>]*viewBox="0 0 24 24"/);
       }
     }
     const grid = !['list', 'pictures'].includes(normalize(theme).launcher.layout);
@@ -2863,7 +2863,12 @@ test('Bootstrap Icons: the generated file is the pinned release, its licence bes
   assert.equal(await readFile(join(root, 'web', 'icons', 'LICENSE-bootstrap-icons.txt'), 'utf8'), BS.BOOTSTRAP_LICENSE);
   assert.match(BS.BOOTSTRAP_LICENSE, /^The MIT License \(MIT\)\n\nCopyright \(c\) 2019-2024 The Bootstrap Authors/);
   assert.deepEqual(Object.keys(BI).sort(), PINS.icons.map((i) => i.name).sort());
-  for (const { name, sha256 } of PINS.icons) assert.equal(BI[name].sha256, sha256, name);
+  for (const { name, sha256, parts } of PINS.icons) {
+    assert.equal(BI[name].sha256, sha256, name);
+    // The path data actually shipped, against what the generator makes from
+    // the pinned file: an edit by hand to bootstrap.js shows here.
+    assert.equal(GEN.partsHash(BI[name].parts), parts, `${name}: the path data in web/icons/bootstrap.js is not what the pinned file generates`);
+  }
   assert.deepEqual([...bootstrapUsed()].sort(), Object.keys(BI).sort(), 'every mapped icon is shipped and every shipped icon is used');
   // Every slot musth supplies has a Bootstrap icon.
   for (const [group, icons] of Object.entries(ICONS)) for (const name of Object.keys(icons)) assert.ok(BS.bootstrapIcon(group, name), `${group}/${name}`);
@@ -2881,7 +2886,10 @@ test('Bootstrap Icons generator: runs offline from a package folder, checks ever
     const good = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-dot" viewBox="0 0 16 16">\n  <path fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8"/>\n  <circle cx="8" cy="8" r="2"/>\n</svg>';
     await write(join(dir, 'LICENSE'), lic);
     await write(join(dir, 'icons', 'dot.svg'), good);
-    const pins = { version: '0.0.0', license: sha(lic), icons: [{ name: 'dot', sha256: sha(good) }] };
+    const pins = { version: '0.0.0', license: sha(lic), icons: [{ name: 'dot', sha256: sha(good), parts: null }] };
+    // The output is pinned too: without its hash, or with another, it stops.
+    assert.throws(() => GEN.generate(dir, pins), /dot: path data SHA-256 \w+ is not the pinned \(none/);
+    pins.icons[0].parts = GEN.partsHash([{ d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' }, { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z' }]);
     const { js } = GEN.generate(dir, pins);
     const mod = await import('data:text/javascript,' + encodeURIComponent(js));
     assert.deepEqual(mod.BI.dot.parts, [
@@ -2903,10 +2911,12 @@ test('Bootstrap Icons generator: runs offline from a package folder, checks ever
   assert.throws(() => GEN.svgParts('r', svg('<rect width="2" height="2"/>')), /<rect> is not converted/);
   assert.throws(() => GEN.svgParts('v', svg('<path d="M0 0h1v1z"/>', 'viewBox="0 0 24 24"')), /viewBox/);
   assert.throws(() => GEN.svgParts('x', svg('<path d="M0 0 Q"/>')), /number expected/);
+  assert.throws(() => GEN.svgParts('q', svg('<path d="M0 0h1v1z" onload=\'x\'/>')), /cannot read "onload='x'"/);
+  assert.throws(() => GEN.svgParts('q', svg('<path d="M0 0h1v1z"/>', 'viewBox="0 0 16 16" style=\'x\'')), /cannot read/);
 });
 
 test('exported Bootstrap glyphs hold only what the console draws: paths in one hex colour, with their fill rules', async () => {
-  const strict = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="0 0 16 16">(<path d="[0-9MmLlHhVvCcSsQqTtAaZz .,eE+-]+" fill="#[0-9a-f]{6}"( fill-rule="evenodd")?\/>)*<\/svg>\n$/;
+  const strict = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="-?[\d.]+ -?[\d.]+ 16 16">(<path d="[0-9MmLlHhVvCcSsQqTtAaZz .,eE+-]+" fill="#[0-9a-f]{6}"( fill-rule="evenodd")?\/>)*<\/svg>\n$/;
   for (const tint of [true, false]) {
     const theme = { icons: { set: 'bootstrap', tint }, launcher: { layout: 'grid' } };
     const files = unzip(await exportAny(theme));
@@ -3051,6 +3061,47 @@ test('variant icons: no detail fades at the size the variant draws it (every pie
         const k = `${JSON.stringify(i.icon.parts)}@${i.size}`;
         if (!seen.has(k)) seen.set(k, R.faintestDetail(i.icon, i.size));
         assert.ok(seen.get(k) >= floor, `${file}: ${row.id} ${i.key} at ${i.size} px: a detail reaches only ${seen.get(k).toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('Bootstrap Icons: each drawn button mark is centred in its circle by its ink, as Bootstrap centres its C', async () => {
+  const { ink } = await import('../tools/icon-geom.mjs');
+  const bound = DESIGN_FILE.icons.markBound;
+  const c = ink({ box: 16, parts: [{ d: BI['c-circle-fill'].parts[0].d.replace(/^M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0/, '') }] }, 256);
+  assert.ok(Math.abs(c.centre[0] - 8) <= bound && Math.abs(c.centre[1] - 8) <= bound, `Bootstrap's own C: ${c.centre}`);
+  for (const [name, d] of Object.entries(BS.BUTTON_MARKS)) {
+    const k = ink({ box: 16, parts: [{ d, rule: 'evenodd' }] }, 256);
+    for (const [axis, v] of [['across', k.centre[0]], ['down', k.centre[1]]]) {
+      assert.ok(Math.abs(v - 8) <= bound, `${name}: ink centre ${v.toFixed(2)} units ${axis}, more than ${bound} from the circle's centre`);
+    }
+  }
+});
+
+test('Bootstrap Icons: an icon placed by a measured offset is centred by it, and only such an icon has one', async () => {
+  const { ink } = await import('../tools/icon-geom.mjs');
+  for (const [name, [dx, dy]] of Object.entries(BS.CENTRING)) {
+    const raw = ink({ box: 16, parts: BI[name].parts }, 512);
+    assert.ok(Math.abs(raw.centre[1] - 8) > 0.5, `${name} needs no offset`);
+    const placed = ink({ box: 16, parts: BI[name].parts, shift: [dx, dy] }, 512);
+    assert.ok(Math.abs(placed.centre[0] - 8) <= 0.05 && Math.abs(placed.centre[1] - 8) <= 0.05, `${name}: ${placed.centre}`);
+  }
+  // The exported SVG moves its viewBox by the same offset; the paths stay Bootstrap's.
+  const icon = BS.bootstrapIcon('muxlaunch', 'reboot');
+  assert.deepEqual(icon.shift, BS.CENTRING['arrow-clockwise']);
+  assert.match(BS.filledSvg(icon), /viewBox="0 -0\.845 16 16"/);
+  assert.equal(icon.parts, BI['arrow-clockwise'].parts);
+});
+
+test('variant icons: no icon is larger than the box the layout gives it, on any screen', async () => {
+  for (const { file, t } of await designed()) {
+    for (const row of R.iconRows(t)) {
+      for (const i of row.icons) {
+        if (i.tile) {
+          const { x, y, w, h } = i.tile;
+          assert.ok(i.x >= x && i.y >= y && i.x + i.size <= x + w && i.y + i.size <= y + h, `${file}: ${row.id} ${i.key} at ${i.size} px leaves its ${w}×${h} tile`);
+        } else assert.ok(i.size <= row.h, `${file}: ${row.id} ${i.key} at ${i.size} px in a ${row.h} px ${row.id === 'menu cells' ? 'cell' : 'row'}`);
       }
     }
   }

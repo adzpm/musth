@@ -453,7 +453,7 @@
     "listTextPadTop": 1,
     "listTextPadRight": 8,
     "listAlign": "left",
-    "glyphGap": 12,
+    "glyphGap": 20,
     "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,

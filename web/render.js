@@ -230,6 +230,7 @@ export function drawIcon(ctx, icon, x, y, size, color, stroke) {
   ctx.translate(x, y);
   ctx.scale(size / box, size / box);
   if (!Array.isArray(icon) && icon.filled) {
+    if (icon.shift) ctx.translate(icon.shift[0], icon.shift[1]);
     ctx.fillStyle = color;
     for (const part of parts) ctx.fill(path2d(part.d), part.rule === 'evenodd' ? 'evenodd' : 'nonzero');
     ctx.restore();
@@ -494,8 +495,9 @@ function drawHeader(ctx, t, L, env, screen) {
 // when the clock is on the right; the order stays the same either way.
 // Bluetooth and Wi-Fi show only when the console's settings show them and
 // the radio is on, so they are preview switches (`status`: { bluetooth,
-// network }). Measured on the console: each is drawn in a box 3/4 of the battery's ([glyph] HEADER, else the
-// header tall, 6 px after what comes before it, and the percentage follows
+// network }). Measured on the console: each is drawn in a square box 3/4
+// the size of the battery icon (which is [glyph] HEADER, else the header
+// height), 6 px after what comes before it, and the percentage follows
 // 4 px after the last; with the row on the right the battery icon stays put
 // and the rest grows to the left, with the row on the left it all moves right.
 export function statusPositions(t, L, tw, status = {}) {

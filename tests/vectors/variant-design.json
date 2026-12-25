@@ -6,8 +6,10 @@
   "unitWhy": "Bootstrap Icons sit on a 16-unit grid: at a multiple of 16 px every unit is a whole number of pixels and 1-unit strokes stay crisp. Solid button discs have no 1-unit stroke and may sit on half units (24 px, so the letter matches the label cap height); Bluetooth and Wi-Fi are 3/4 of the battery, fixed by the console.",
   "opticalBound": 1,
   "opticalWhy": "Each icon box is centred in its row with floor() (half a pixel at most), the chosen icons have their ink centred in the box (folder2 and sliders2 rather than folder and sliders, which sit half a unit off), and the label is within half a pixel of the middle: one pixel holds icon and label, and so every icon of a row with its neighbours.",
-  "weightRatio": 1.3,
-  "weightWhy": "Outline icons all draw a 1-unit line, but corners, dots and small solid parts make some read heavier; within a row the heaviest is at most 1.3 times the lightest. Solid discs are compared by how much of the box they fill.",
+  "markBound": 0.25,
+  "markWhy": "A button mark drawn for musth sits in its circle as Bootstrap sets its own C (ink centre within 0.06 units): within a quarter unit across and down, a quarter pixel at 16 px.",
+  "weightRatio": 1.35,
+  "weightWhy": "Outline icons all draw a 1-unit line, but corners, dots and small solid parts make some read heavier; within a row the heaviest is at most 1.35 times the lightest. The heaviest outline is the game file (file-play: a page with a solid play mark, 1.32 times the clock); every row is checked, the status row included. Solid discs are compared by how much of the box they fill.",
   "detailFloor": 0.6,
   "detailWhy": "The console renders each icon straight at its size; a detail whose best pixel stays under 60 % coverage reads as a smudge. The four buttons of the game controller are the smallest pieces."
  },
