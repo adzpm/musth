@@ -745,7 +745,7 @@ License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
 ## Tests
 
 ```sh
-node --test tests/
+node --test 'tests/*.test.mjs'
 python3 -m unittest tests.test_server
 (cd docker/server && go vet ./... && go test ./...)
 ```
