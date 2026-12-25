@@ -95,7 +95,9 @@
     "hints": "left"
   },
   "icons": {
-    "stroke": 1.5
+    "stroke": 1.5,
+    "set": "bootstrap",
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 380
@@ -279,7 +281,10 @@
     "barHeight": 40,
     "barY": 388,
     "barProgressWidth": 518,
-    "counterTop": 58
+    "counterTop": 58,
+    "listIconSize": 32,
+    "hintIconSize": 24,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

@@ -5,7 +5,7 @@
 // what it draws uses the same numbers the console gets. It runs in the
 // browser and under Node (tests and tools/export.mjs).
 
-import { ICONS, iconSvg, replaceableIcons } from './icons.js';
+import { ICONS, iconSvg, filledSvg, builtInIcon, replaceableIcons, BOOTSTRAP_VERSION, BOOTSTRAP_LICENSE } from './icons.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
@@ -214,7 +214,11 @@ export const DEFAULT_THEME = {
   menu: defaultMenu(),
   header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
   footer: { height: 44, barAlpha: 0, hints: 'left' },
-  icons: { stroke: 1.75, tint: true, custom: {} },
+  // set: 'musth' (line icons, the line width applies) or 'bootstrap'
+  // (Bootstrap Icons, filled shapes); buttons: the button glyphs as filled
+  // discs or rings; focusFill: picture menus draw the focused tile's icon in
+  // its fill form. A file without them is a musth-icon theme.
+  icons: { stroke: 1.75, tint: true, custom: {}, set: 'musth', buttons: 'disc', focusFill: false },
   boxart: { listWidth: 380 },
   // Boot logo, charge, reboot and shutdown pictures, and theme sounds.
   boot: defaultBoot(),
@@ -228,7 +232,7 @@ export const DEFAULT_THEME = {
   geo: {
     counterRadius: null, counterPad: 4, counterAlign: 'right', counterSide: 16, counterTop: null, counterBorder: 0,
     clockPadLeft: 12, clockPadRight: 12, statusPadLeft: 12, statusPadRight: 12, titleAlign: 'center', titlePadLeft: 12, titlePadRight: 12, headerTextPadTop: 0, headerTextPadBottom: 0,
-    hintSpacing: 6, hintIconSize: 0, footerTextPadTop: 0, footerTextPadBottom: 0,
+    hintSpacing: 6, hintIconSize: 0, footerTextPadTop: 0, footerTextPadBottom: 0, headerIconSize: 0,
     listTop: 0, listTextPadTop: 0, listTextPadRight: 8, listAlign: 'left', glyphGap: 10, listIconSize: 0, itemMarkWidth: null,
     boxartRadius: null,
     cellSize: null, cellGap: null, cellBorder: null, gridOffsetX: 0, gridOffsetY: 0, cellIconTop: null, cellTextPadBottom: 8, cellTextPadSide: 4,
@@ -246,7 +250,7 @@ const GEO_RANGES = {
   counterRadius: [0, 40], counterPad: [0, 24], counterSide: [0, 200], counterTop: [0, 440], counterBorder: [0, 8],
   clockPadLeft: [0, 200], clockPadRight: [0, 200], statusPadLeft: [0, 200], statusPadRight: [0, 200], titlePadLeft: [0, 300], titlePadRight: [0, 300],
   headerTextPadTop: [0, 20], headerTextPadBottom: [0, 20],
-  hintSpacing: [0, 40], hintIconSize: [0, 64], footerTextPadTop: [0, 20], footerTextPadBottom: [0, 20],
+  hintSpacing: [0, 40], hintIconSize: [0, 64], headerIconSize: [0, 72], footerTextPadTop: [0, 20], footerTextPadBottom: [0, 20],
   listTop: [-40, 120], listTextPadTop: [0, 20], listTextPadRight: [0, 120], glyphGap: [0, 40], listIconSize: [0, 64], itemMarkWidth: [0, 10],
   boxartRadius: [0, 60],
   cellSize: [32, 300], cellGap: [0, 60], cellBorder: [0, 10], gridOffsetX: [-320, 320], gridOffsetY: [-240, 240], cellIconTop: [0, 200],
@@ -279,6 +283,8 @@ const ENUMS = {
   'launcher.labels': ['current', 'below', 'none'],
   'header.clock': ['left', 'center', 'right', 'hidden'],
   'footer.hints': ['left', 'center', 'right', 'around', 'between', 'evenly', 'hidden'],
+  'icons.set': ['musth', 'bootstrap'],
+  'icons.buttons': ['disc', 'ring'],
 };
 
 const RANGES = {
@@ -867,7 +873,7 @@ export function slug(name) {
 // preview draws it. The console's own Glyph Sizes setting overrides them
 // unless it is left at Default.
 export function themeGlyphSizes(t, L = layout(t)) {
-  return { list: t.geo.listIconSize, footer: t.geo.hintIconSize, header: 0, grid: L.grid ? L.grid.iconPx : 0 };
+  return { list: t.geo.listIconSize, footer: t.geo.hintIconSize, header: t.geo.headerIconSize, grid: L.grid ? L.grid.iconPx : 0 };
 }
 
 // ---------------------------------------------------------------- layout
@@ -890,7 +896,10 @@ export function layout(t) {
 
   const L = {
     W, H,
-    header: { h: hh, iconPx: Math.floor((hh * 3) / 4) },
+    // glyph: the battery's SVG size ([glyph] HEADER, else the header
+    // height); glyphPng: a PNG battery's (else 3/4 of the header). The
+    // Bluetooth and Wi-Fi icons are 75 % of either (common/ui/common.c).
+    header: { h: hh, iconPx: Math.floor((hh * 3) / 4), glyph: G.headerIconSize > 0 ? G.headerIconSize : hh, glyphPng: G.headerIconSize > 0 ? G.headerIconSize : Math.floor((hh * 3) / 4) },
     footer: { h: fh, iconPx: Math.floor((fh * 3) / 4) },
     content: { y: hh + 2 + G.listTop, height: contentHeight, count, panel, itemH, rowGap: 2 },
     list: {
@@ -1580,6 +1589,12 @@ function trimLater(saved) {
     else for (const b of Object.values(saved.boot)) b.image = '';
   }
   if (saved.sounds && !Object.keys(saved.sounds).length) delete saved.sounds;
+  // The icon set and its switches, and the header icon size, came later too.
+  if (saved.icons) {
+    const d = DEFAULT_THEME.icons;
+    for (const k of ['set', 'buttons', 'focusFill']) if (saved.icons[k] === d[k]) delete saved.icons[k];
+  }
+  if (saved.geo && saved.geo.headerIconSize === 0) delete saved.geo.headerIconSize;
   if (saved.font) {
     if (saved.font.own === '') delete saved.font.own;
     if (saved.font.charge === '') delete saved.font.charge;
@@ -1619,7 +1634,9 @@ export function themeEntries(input, assets = {}) {
         ? `List font (font/panel/default.ttf): a modified copy of ${main.name} (em size changed for the list text size), renamed "${panelFamily(font)}", under the same licence.\n`
         : '') +
       (charge ? `Charging screen font (font/muxcharge.ttf): ${licence(charge)}${charge.own ? '' : charge.font === font ? ' (font/OFL.txt)' : ' (font/muxcharge-OFL.txt)'}.\n` : '') +
-      'Icons: drawn for musth.\n',
+      (t.icons.set === 'bootstrap'
+        ? `Icons: Bootstrap Icons ${BOOTSTRAP_VERSION} by The Bootstrap Authors, MIT licence (glyph/LICENSE-bootstrap-icons.txt); drawn for musth on its shapes: the A, B, X, Y, Z, Menu and D-pad button marks (on its circle), the Bluetooth rune and the battery's level bars (in its battery outline).\n`
+        : 'Icons: drawn for musth.\n'),
   );
 
   // The moving background needs the encoded video; without it (command-line
@@ -1682,23 +1699,27 @@ export function themeEntries(input, assets = {}) {
     if (group === 'footer') return col(t, `hint.${name === 'start' ? 'menu' : name}.glyph`);
     return dir.includes('/grid/') ? col(t, 'menuIcon.normal') : col(t, 'listIcon.normal');
   };
-  const iconFile = (dir, group, name, parts) => {
+  const iconFile = (dir, group, name) => {
     const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
     const hidden = group === 'header' && !t.header.battery;
     if (custom[key] && !hidden) {
       add(`${dir}/${name}.${iconKind(custom[key])}`, dataBytes(custom[key]));
-    } else {
-      // Glyph alpha keys only stop the recolouring, so a hidden battery or
-      // network icon has to be an empty picture.
-      add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : parts, stroke, builtInColour(group, name, dir)));
+      return;
     }
+    // Glyph alpha keys only stop the recolouring, so a hidden battery or
+    // network icon has to be an empty picture.
+    const icon = builtInIcon(t.icons, group, name);
+    const colour = builtInColour(group, name, dir);
+    if (icon.filled) add(`${dir}/${name}.svg`, filledSvg(hidden ? { ...icon, parts: [] } : icon, colour));
+    else add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : icon.parts, stroke, colour));
   };
   for (const [group, icons] of Object.entries(ICONS)) {
-    for (const [name, parts] of Object.entries(icons)) iconFile(`glyph/${group}`, group, name, parts);
+    for (const name of Object.keys(icons)) iconFile(`glyph/${group}`, group, name);
   }
   if (L.grid) {
-    for (const [name, parts] of Object.entries(ICONS.muxlaunch)) iconFile(`${RES}/image/grid/muxlaunch`, 'muxlaunch', name, parts);
+    for (const name of Object.keys(ICONS.muxlaunch)) iconFile(`${RES}/image/grid/muxlaunch`, 'muxlaunch', name);
   }
+  if (t.icons.set === 'bootstrap') add('glyph/LICENSE-bootstrap-icons.txt', BOOTSTRAP_LICENSE);
   // Icons musth does not draw: the console uses its system icon unless the
   // user supplied one, which is shipped under the name the frontend looks up.
   for (const [key, url] of Object.entries(custom)) {

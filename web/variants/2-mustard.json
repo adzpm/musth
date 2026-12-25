@@ -79,7 +79,7 @@
     "layout": "grid",
     "labels": "current",
     "cellRadius": 12,
-    "iconSize": 60,
+    "iconSize": 64,
     "cellAlpha": 255
   },
   "header": {
@@ -94,7 +94,9 @@
     "hints": "left"
   },
   "icons": {
-    "stroke": 1.6
+    "stroke": 1.6,
+    "set": "bootstrap",
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 372
@@ -122,8 +124,8 @@
     "focusItem.fill": "lifted",
     "focusItem.text": "white",
     "focusItem.mark": "mustard",
-    "listIcon.normal": "ash",
-    "listIcon.focus": "mustard",
+    "listIcon.normal": "mustard",
+    "listIcon.focus": "white",
     "counter.text": "chalk",
     "counter.fill": "card",
     "counter.border": "mustard",
@@ -260,7 +262,7 @@
     "oskRadius": 12,
     "oskKeyRadius": 8,
     "headerTextPadTop": 0,
-    "glyphGap": 12,
+    "glyphGap": 16,
     "clockPadLeft": 24,
     "clockPadRight": 24,
     "statusPadLeft": 24,
@@ -278,7 +280,10 @@
     "rollRadius": 8,
     "rollSelectRadius": 8,
     "rollBorderRadius": 12,
-    "labelPadTop": 4
+    "labelPadTop": 4,
+    "listIconSize": 32,
+    "hintIconSize": 24,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

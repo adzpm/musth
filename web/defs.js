@@ -7,6 +7,8 @@ import { FONTS } from './fonts.js';
 import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
+const lineIcons = (t) => t.icons.set !== 'bootstrap';
+const bootstrapIcons = (t) => t.icons.set === 'bootstrap';
 const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
 
 // Each control edits one path of the theme model.
@@ -100,7 +102,13 @@ export const GROUPS = [
     ['footer.hints', 'select', 'Button hints', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['around', 'Spread, space around'], ['between', 'Spread, space between'], ['evenly', 'Spread, even space'], ['hidden', 'Off']]],
   ]],
   ['Icons', [
-    ['icons.stroke', 'range', 'Line width', [1, 3, 0.05]],
+    ['icons.set', 'seg', 'Icon set', [['bootstrap', 'Bootstrap'], ['musth', 'musth lines']], null,
+      'Bootstrap Icons (MIT) are filled shapes on a 16-unit grid, sharpest at 16, 32, 48 or 64 px; they have no line width. Bootstrap has no A, B, X, Y, Z, Menu or D-pad button icons, no outline Bluetooth and no battery levels between empty, half and full, so those are drawn for musth on its shapes. musth line icons are drawn for this builder and take a line width.'],
+    ['icons.stroke', 'range', 'Line width', [1, 3, 0.05], lineIcons],
+    ['icons.buttons', 'seg', 'Button icons', [['disc', 'Filled'], ['ring', 'Outline']], bootstrapIcons,
+      'The button hints in the footer, the help window and dialogs: the letter cut out of a disc, or drawn in a ring.'],
+    ['icons.focusFill', 'check', 'Focused tile filled', null, (t) => bootstrapIcons(t) && pics(t),
+      'The picture menu draws the focused item\'s icon in its filled form, where Bootstrap Icons has one (Explore, Reboot and Shut down have none, so those keep their outline when focused). Lists and grids on the console use one file per icon for every row, so they keep the outline.'],
     ['icons.tint', 'check', 'Tint with theme colours', null, null,
       'Off: your own icons keep their colours, built-in ones use the Icons colour, and focus no longer changes an icon\'s colour. Battery icons are always tinted.'],
     ['icons.custom', 'resetIcons', 'Your icons', null, null, 'Click an icon in the preview to replace it with an SVG or PNG.'],
@@ -134,17 +142,17 @@ export const EDITORS = {
   header: ['Header bar', ['header.barAlpha', 'header.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
   clock: ['Clock', ['font.header', 'font.id']],
-  battery: ['Battery', ['header.battery', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
-    'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header.'],
+  battery: ['Battery', ['header.battery', 'geo.headerIconSize', 'geo.statusPadLeft', 'geo.statusPadRight', 'geo.headerTextPadTop', 'geo.headerTextPadBottom'],
+    'The percentage takes the battery colour too. Wi-Fi and Bluetooth icons show only when the console\'s settings show them. The icon is as tall as the header unless its size is set.'],
   footer: ['Footer bar', ['footer.barAlpha', 'footer.height'],
     'The bar always spans the screen with square corners; 2606.0 has no radius, border or margin for it.'],
-  hint: ['Button hints', ['font.footer', 'geo.hintIconSize'],
+  hint: ['Button hints', ['font.footer', 'geo.hintIconSize', 'icons.buttons'],
     'The same hints appear in the help window and dialogs.'],
   item: ['List items', ['font.list', 'list.panelAlpha', 'list.radius', 'list.items', 'list.margin', 'geo.listTop', 'geo.itemMarkWidth', 'font.id'],
     'Corner radius is one key for focused and other rows (LIST_DEFAULT_RADIUS). Row height comes from items per screen; rows are 2 px apart, fixed.'],
   focusItem: ['Focused item', ['list.focusFill', 'list.mark', 'list.markWidth', 'list.radius', 'list.longNames'],
     'Corner radius is shared with the other rows (LIST_DEFAULT_RADIUS). The mark width moves the text right by the same amount.'],
-  icon: ['List icons', ['list.glyphs', 'icons.stroke', 'geo.listIconSize', 'list.padLeft', 'geo.glyphGap'],
+  icon: ['List icons', ['list.glyphs', 'icons.set', 'icons.stroke', 'geo.listIconSize', 'list.padLeft', 'geo.glyphGap'],
     'Left padding also sets where text starts when icons are off (LIST_DEFAULT_GLYPH_PAD_LEFT).'],
   counter: ['Counter', ['font.list', 'list.counterHide', 'geo.counterRadius', 'geo.counterBorder'],
     'The badge uses the list font and is as big as its text plus padding and border.'],
@@ -153,7 +161,7 @@ export const EDITORS = {
     'Radius, size and frame width are shared by focused and other cells (CELL_RADIUS, CELL_WIDTH/HEIGHT, CELL_BORDER_WIDTH).'],
   cellFocus: ['Focused cell', ['launcher.cellRadius', 'geo.cellSize', 'geo.cellBorder'],
     'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
-  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.stroke', 'geo.cellIconTop']],
+  cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.set', 'icons.stroke', 'geo.cellIconTop']],
   nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelRadius', 'geo.labelBorder']],
   ovMessage: ['Message box', ['geo.msgRadius', 'font.list'],
     'Notices and toasts, and the "saved" kind of message. The border takes the success, warning or error colour for notices of that level. Width (screen minus 25 px), place (5 px above the footer) and border width (2 px) are fixed in 2606.0; it uses the list font.'],
@@ -262,6 +270,7 @@ export const GEO_SPECS = [
   ['geo.hintSpacing', 'range', 'Spacing', [0, 40, 1], null,
     'Navigation SPACING goes before each button icon and after each text, so it also moves the first hint from the edge: 2606.0 has no separate edge key (the bar adds a fixed 12 px). Icon to text is a fixed 6 px.'],
   ['geo.hintIconSize', 'range', 'Icon size (0 = auto)', [0, 64, 1]],
+  ['geo.headerIconSize', 'range', 'Icon size (0 = header height)', [0, 72, 1], null, 'The battery icon\'s size ([glyph] HEADER); the Bluetooth and Wi-Fi icons are 3/4 of it.'],
   ['geo.listTop', 'range', 'Top offset', [-40, 120, 1], null, 'Moves the whole list down from under the header (CONTENT_PADDING_TOP).'],
   ['geo.listAlign', 'seg', 'Content list rows', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]],
   ['geo.listTextPadTop', 'range', 'Text padding top', [0, 20, 1]],

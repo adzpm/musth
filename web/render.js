@@ -2,7 +2,7 @@
 // the exporter writes (scheme.js layout()). Approximates what the muOS
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
-import { ICONS } from './icons.js';
+import { builtInIcon } from './icons.js';
 import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
@@ -219,11 +219,23 @@ function path2d(d) {
   return p;
 }
 
-export function drawIcon(ctx, parts, x, y, size, color, stroke) {
-  if (!parts) return;
+// `icon`: { box, parts, filled } (icons.js builtInIcon), or a musth line
+// icon's parts (24-unit box). Filled icons fill each part by its rule; line
+// icons stroke at `stroke` units.
+export function drawIcon(ctx, icon, x, y, size, color, stroke) {
+  if (!icon) return;
+  const box = Array.isArray(icon) ? 24 : icon.box;
+  const parts = Array.isArray(icon) ? icon : icon.parts;
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(size / 24, size / 24);
+  ctx.scale(size / box, size / box);
+  if (!Array.isArray(icon) && icon.filled) {
+    if (icon.shift) ctx.translate(icon.shift[0], icon.shift[1]);
+    ctx.fillStyle = color;
+    for (const part of parts) ctx.fill(path2d(part.d), part.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+    ctx.restore();
+    return;
+  }
   ctx.lineWidth = stroke;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -244,13 +256,13 @@ export function drawIcon(ctx, parts, x, y, size, color, stroke) {
 let iconEnv = null;
 let tintCanvas = null;
 // `plain` is the colour of a built-in icon when tinting is off.
-function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour) {
+function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour, focused = false) {
   // Every battery level is one replaceable icon; Bluetooth and Wi-Fi are their own.
   const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
-    drawIcon(ctx, ICONS[group] && ICONS[group][name], x, y, slot, tint ? colour : plain, t.icons.stroke);
+    drawIcon(ctx, builtInIcon(t.icons, group, name, focused), x, y, slot, tint ? colour : plain, t.icons.stroke);
     return;
   }
   const size = user.kind === 'png' ? pngSlot : slot;
@@ -461,7 +473,7 @@ function drawHeader(ctx, t, L, env, screen) {
     label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
   }
   if (t.header.battery) {
-    const px = L.header.h;
+    const px = L.header.glyph;
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
     const p = statusPositions(t, L, tw, env.status);
@@ -470,7 +482,7 @@ function drawHeader(ctx, t, L, env, screen) {
       drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
       hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
     }
-    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
+    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), L.header.glyphPng);
     hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
@@ -483,13 +495,14 @@ function drawHeader(ctx, t, L, env, screen) {
 // when the clock is on the right; the order stays the same either way.
 // Bluetooth and Wi-Fi show only when the console's settings show them and
 // the radio is on, so they are preview switches (`status`: { bluetooth,
-// network }). Measured on the console: each is drawn in a box 3/4 of the
-// header tall, 6 px after what comes before it, and the percentage follows
+// network }). Measured on the console: each is drawn in a square box 3/4
+// the size of the battery icon (which is [glyph] HEADER, else the header
+// height), 6 px after what comes before it, and the percentage follows
 // 4 px after the last; with the row on the right the battery icon stays put
 // and the rest grows to the left, with the row on the left it all moves right.
 export function statusPositions(t, L, tw, status = {}) {
-  const px = L.header.h;
-  const s = Math.floor((px * 3) / 4);
+  const px = L.header.glyph;
+  const s = Math.floor((px * 75) / 100);
   const icons = [status.bluetooth && 'bluetooth', status.network && 'network'].filter(Boolean);
   const run = icons.length * (6 + s);
   if (t.header.clock !== 'right') {
@@ -931,7 +944,7 @@ function drawVideo(ctx, t, L, env) {
   fillBox(ctx, bx, by, bw, bh, 4, '#000000', 140);
   const custom = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get('muxmedia/playtime');
   if (custom) drawGlyph(ctx, t, 'muxmedia', 'playtime', bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'));
-  else drawIcon(ctx, ICONS.muxlaunch.history, bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'), t.icons.stroke);
+  else drawIcon(ctx, builtInIcon(t.icons, 'muxlaunch', 'history'), bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'), t.icons.stroke);
   label(ctx, env, label0, size, bx + 4 + px + 4, by, bh, text, 'left');
   // Timeline: W - 8 wide, 58 + 2 * 5 tall, 4 px above the badge.
   const padX = 8;
@@ -1451,7 +1464,7 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
       const at = textOpPlace(o, o.indent ? textWidth(ctx, env, o.indent, o.size) : 0);
       label(ctx, env, o.text, o.size, at.x, o.y, o.h, o.colour, o.align, at.maxW);
     } else if (o.op === 'icon') {
-      drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour);
+      drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour, o.size, o.colour, o.focused);
     } else if (o.op === 'image' && imgs.backdrop) {
       ctx.save();
       ctx.globalAlpha = alpha(o.alpha);

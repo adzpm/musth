@@ -739,7 +739,9 @@
   "icons": {
     "stroke": 1.75,
     "tint": true,
-    "custom": {}
+    "custom": {},
+    "set": "bootstrap",
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 380
@@ -911,7 +913,7 @@
     "headerTextPadTop": 1,
     "headerTextPadBottom": 0,
     "hintSpacing": 4,
-    "hintIconSize": 0,
+    "hintIconSize": 24,
     "footerTextPadTop": 1,
     "footerTextPadBottom": 0,
     "listTop": 0,
@@ -919,7 +921,7 @@
     "listTextPadRight": 8,
     "listAlign": "left",
     "glyphGap": 12,
-    "listIconSize": 0,
+    "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,
     "cellSize": null,
@@ -961,7 +963,8 @@
     "rollRadius": 0,
     "rollSelectRadius": 0,
     "rollBorderRadius": 0,
-    "terminalSize": 15
+    "terminalSize": 15,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

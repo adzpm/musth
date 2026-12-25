@@ -65,7 +65,7 @@
     "columns": 3,
     "labels": "current",
     "cellRadius": 0,
-    "iconSize": 132,
+    "iconSize": 64,
     "cellAlpha": 0
   },
   "header": {
@@ -80,7 +80,9 @@
     "hints": "hidden"
   },
   "icons": {
-    "stroke": 1.1
+    "stroke": 1.1,
+    "set": "bootstrap",
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 360
@@ -277,7 +279,10 @@
     "labelPadTop": 2,
     "counterAlign": "left",
     "counterPad": 4,
-    "footerTextPadTop": 1
+    "footerTextPadTop": 1,
+    "listIconSize": 32,
+    "hintIconSize": 24,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

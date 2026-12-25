@@ -1,5 +1,18 @@
 {
  "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures are composed: arrange is stack (the layers one under another in order, with gaps between ink in px, cap top to baseline for text), label (the caption set inside the line, which is a bar; inset: how far the ink of a left-aligned caption sits inside the bar) or beside (the name and caption beside a vertical bar, cap top on its top and baseline on its bottom); anchored by the middle, top or bottom at `at`. exceptions name text pairs a firmware rule keeps under their contrast floor, with the reason (none at present); pairingExceptions name hints whose icon and label a firmware rule keeps on opposite sides of their background, with the reason.",
+ "icons": {
+  "set": "Bootstrap Icons, one set for every variant (the owner asked for it): character comes from size, outline or solid button discs, the focused tile filled or not, colour and placement, never from other drawings.",
+  "unit": 16,
+  "unitWhy": "Bootstrap Icons sit on a 16-unit grid: at a multiple of 16 px every unit is a whole number of pixels and 1-unit strokes stay crisp. Solid button discs have no 1-unit stroke and may sit on half units (24 px, so the letter matches the label cap height); Bluetooth and Wi-Fi are 3/4 of the battery, fixed by the console.",
+  "opticalBound": 1,
+  "opticalWhy": "Each icon box is centred in its row with floor() (half a pixel at most), the chosen icons have their ink centred in the box (folder2 and sliders2 rather than folder and sliders, which sit half a unit off), and the label is within half a pixel of the middle: one pixel holds icon and label, and so every icon of a row with its neighbours.",
+  "markBound": 0.25,
+  "markWhy": "A button mark drawn for musth sits in its circle as Bootstrap sets its own C (ink centre within 0.06 units): within a quarter unit across and down, a quarter pixel at 16 px.",
+  "weightRatio": 1.35,
+  "weightWhy": "Outline icons all draw a 1-unit line, but corners, dots and small solid parts make some read heavier; within a row the heaviest is at most 1.35 times the lightest. The heaviest outline is the game file (file-play: a page with a solid play mark, 1.32 times the clock); every row is checked, the status row included. Solid discs are compared by how much of the box they fill.",
+  "detailFloor": 0.6,
+  "detailWhy": "The console renders each icon straight at its size; a detail whose best pixel stays under 60 % coverage reads as a smudge, and a counter or a mark cut out of a disc that never opens to 60 % reads as filled. The four buttons of the game controller are the smallest ink pieces; the button letters cut out of their discs are the cut-outs."
+ },
  "optical": {
   "bound": 0.5,
   "why": "Text moves in whole pixels, so the cap height can always be placed within half a pixel of the middle of its row, bar or label; the bound is that half pixel, for every font and size."

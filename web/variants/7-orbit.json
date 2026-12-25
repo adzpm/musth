@@ -412,13 +412,13 @@
   },
   "list": {
     "items": 8,
-    "padLeft": 9,
+    "padLeft": 21,
     "radius": 12,
     "focusFill": 255,
     "mark": "none",
     "markWidth": 3,
     "panelAlpha": 0,
-    "glyphs": true,
+    "glyphs": false,
     "margin": 15,
     "longNames": "scroll",
     "counterHide": 0
@@ -613,7 +613,7 @@
           "gap": 24,
           "radius": 20,
           "border": 0,
-          "icon": 72,
+          "icon": 64,
           "x": 0,
           "y": 144,
           "fillAlpha": 255,
@@ -749,7 +749,10 @@
   "icons": {
     "stroke": 1.75,
     "tint": true,
-    "custom": {}
+    "custom": {},
+    "set": "bootstrap",
+    "buttons": "disc",
+    "focusFill": false
   },
   "boxart": {
     "listWidth": 380
@@ -918,15 +921,15 @@
     "headerTextPadTop": 2,
     "headerTextPadBottom": 0,
     "hintSpacing": 12,
-    "hintIconSize": 0,
+    "hintIconSize": 24,
     "footerTextPadTop": 2,
     "footerTextPadBottom": 0,
     "listTop": 0,
     "listTextPadTop": 2,
     "listTextPadRight": 8,
     "listAlign": "left",
-    "glyphGap": 12,
-    "listIconSize": 0,
+    "glyphGap": 16,
+    "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,
     "cellSize": null,
@@ -968,7 +971,8 @@
     "rollRadius": 12,
     "rollSelectRadius": 12,
     "rollBorderRadius": 20,
-    "terminalSize": 15
+    "terminalSize": 15,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

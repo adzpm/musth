@@ -387,14 +387,23 @@ const TILE_PAD = 3;
 const ICON_LABEL_GAP = 2;
 const MIN_ICON = 8;
 const MIN_LABEL_W = 16;
-export function tileContent(p, x, y, w, h, grow, hasName) {
+// `unit`: icons drawn on a grid of that many units (16 for Bootstrap Icons)
+// take the multiple of it nearest the size asked for that fits, so every
+// unit is whole pixels; 0 leaves sizes as they come.
+export function tileContent(p, x, y, w, h, grow, hasName, unit = 0) {
   const wanted = p.icon + Math.round(grow / 2);
+  const fit = (limit) => {
+    const s = Math.min(wanted, limit);
+    if (!unit || s < unit) return s;
+    const near = Math.round(wanted / unit) * unit;
+    return near <= limit ? near : Math.floor(limit / unit) * unit;
+  };
   if (p.rule === 'column') {
     // A row of a list: the icon at the left, the name after it; the name's
     // size is cut to the row height.
     const labelSize = Math.max(1, Math.min(p.labelSize, Math.floor(h / 1.35)));
     const labelH = Math.round(labelSize * 1.35);
-    let iconSize = Math.min(wanted, h - 2 * TILE_PAD, w - 2 * TILE_PAD);
+    let iconSize = fit(Math.min(h - 2 * TILE_PAD, w - 2 * TILE_PAD));
     let showIcon = p.icon >= 14 && iconSize >= MIN_ICON;
     const pad = Math.round((h - iconSize) / 2);
     let tx = x + (showIcon ? pad * 2 + iconSize : 12);
@@ -414,7 +423,7 @@ export function tileContent(p, x, y, w, h, grow, hasName) {
   let showLabel = p.labels && hasName && w - 8 >= MIN_LABEL_W && labelY >= y + TILE_PAD;
   if (showLabel && labelY - ICON_LABEL_GAP - (y + TILE_PAD) < MIN_ICON) showLabel = false;
   const roomH = showLabel ? labelY - ICON_LABEL_GAP - (y + TILE_PAD) : h - 2 * TILE_PAD;
-  const iconSize = Math.min(wanted, roomH, w - 2 * TILE_PAD);
+  const iconSize = fit(Math.min(roomH, w - 2 * TILE_PAD));
   let icon = null;
   if (iconSize >= MIN_ICON) {
     let iy = showLabel ? y + Math.round((h - labelH - iconSize) / 2) : y + Math.round((h - iconSize) / 2);
@@ -425,6 +434,16 @@ export function tileContent(p, x, y, w, h, grow, hasName) {
     icon,
     label: showLabel ? { x: x + 4, y: labelY, w: w - 8, h: labelH, size: p.labelSize, align: 'center' } : null,
   };
+}
+
+// An icon box brought down to a whole number of pixels per unit of a
+// `unit`-unit icon, about the same centre (whole pixels). Boxes smaller than
+// one pixel per unit stay as they are.
+export function onUnit(icon, unit) {
+  if (icon.size < unit) return icon;
+  const size = Math.floor(icon.size / unit) * unit;
+  const d = Math.floor((icon.size - size) / 2);
+  return { x: icon.x + d, y: icon.y + d, size };
 }
 
 // The scene for the item at `focus` as drawing operations. `col(slot)` gives
@@ -481,11 +500,12 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
         // of an icon or of a word reads as a mistake. The focused card is
         // never plain, wherever the strip is moved.
         const cut = p.rule === 'carousel' && !on && (x < 0 || x + w > W);
-        let box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name));
+        const unit = t.icons && t.icons.set === 'bootstrap' ? 16 : 0;
+        let box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name), unit);
         // The carousel's names share one line: the focused card grows, but
         // its name stays where its neighbours' names are.
         if (p.rule === 'carousel' && on && grow && box.label) {
-          const line = tileContent(p, pos.x, pos.y, pos.w, pos.h, 0, true).label;
+          const line = tileContent(p, pos.x, pos.y, pos.w, pos.h, 0, true, unit).label;
           // The icon moves up, or shrinks, to stay clear of the name; where it
           // cannot, the name keeps its own place.
           const room = line ? line.y - 2 - (y + 3) : 0;
@@ -498,7 +518,10 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
             box = { icon, label: { ...box.label, y: line.y } };
           }
         }
-        if (box.icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...box.icon, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
+        // Bootstrap Icons sit on a 16-unit grid: the icon keeps its centre
+        // and comes down to whole pixels per unit, so its edges stay crisp.
+        const icon = box.icon && unit ? onUnit(box.icon, unit) : box.icon;
+        if (icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...icon, focused: on, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
         if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, ...(indent ? { indent } : {}), colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
     } else if (l.kind === 'dots') {

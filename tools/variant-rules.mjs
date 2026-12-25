@@ -8,10 +8,15 @@
 //   - stray(t): colours used anywhere that are not one of the theme's named
 //     colours;
 //   - listFill(t): whether rows times count fill the list area;
-//   - nearDuplicates(t): named colours too close to tell apart.
+//   - nearDuplicates(t): named colours too close to tell apart;
+//   - iconRows(t): every row of built-in icons the preview draws, with its
+//     size, where each icon sits and the label it lines up with.
 
 import { col, layout, effectiveWall, motionOn, SLOTS, slotState } from '../web/scheme.js';
 import { contrast, over, parse, format, toOklab, luminance } from './colour.mjs';
+import { ICONS, builtInIcon } from '../web/icons.js';
+import { sceneOps, MENU_ITEMS } from '../web/scene.js';
+import { ink, pieceStrength } from './icon-geom.mjs';
 
 // Contrast floors (WCAG 2): body text 4.5, quiet text and text of 24 px or
 // more 3, icons and indicators (non-text) 3.
@@ -434,4 +439,78 @@ export function inkSpan(bytes, text, size, x, align) {
   const last = glyphs[glyphs.length - 1];
   const lastBox = f.box(last) || { xMax: f.advance(last) };
   return { left: origin + first.xMin * s, right: origin + adv - (f.advance(last) - lastBox.xMax) * s };
+}
+
+// ---------------------------------------------------------------- icons
+
+// The rows of built-in icons a theme shows, as the renderer places them:
+// { id, size, form, label, icons: [{ key, icon, top, size }], h }. `top` is
+// the icon box's top inside the row (its height `h`: the list row, footer,
+// header or menu cell; picture-menu tiles give each icon its `tile` and
+// place instead); `label` names the
+// opticalOffsets entry of the text the icons line up with, if any. `form`:
+// 'line' (musth), 'outline' or 'fill' (Bootstrap: a 1-unit outline, or a
+// solid shape with its mark cut out).
+export function iconRows(t) {
+  const L = layout(t);
+  const rows = [];
+  const get = (g, n, focused = false) => builtInIcon(t.icons, g, n, focused);
+  const outline = t.icons.set === 'bootstrap' ? 'outline' : 'line';
+  const row = (id, size, h, names, label, form = outline) => rows.push({
+    id, size, h, label, form,
+    icons: names.map(([g, n, focused]) => ({ key: `${g}/${n}`, icon: get(g, n, focused), top: Math.floor((h - size) / 2), size })),
+  });
+  if (t.list.glyphs) {
+    const groups = ['muxconfig', 'muxplore', ...(t.launcher.layout === 'list' ? ['muxlaunch'] : [])];
+    for (const g of groups) row(`list ${g}`, L.list.glyphSize, L.content.itemH, Object.keys(ICONS[g]).map((n) => [g, n]), 'list');
+  }
+  if (t.footer.hints !== 'hidden') {
+    const form = t.icons.set === 'bootstrap' ? (t.icons.buttons === 'ring' ? 'outline' : 'fill') : 'line';
+    row('hints', L.hint.iconPx, L.footer.h, Object.keys(ICONS.footer).map((n) => ['footer', n]), 'footer', form);
+  }
+  if (t.header.battery) {
+    row('battery', L.header.glyph, L.header.h, [['header', 'capacity_80']], 'header');
+    row('status', Math.floor((L.header.glyph * 75) / 100), L.header.h, [['header', 'network_active'], ['header', 'bluetooth_active']], 'header');
+  }
+  if (L.grid) row('menu cells', L.grid.iconPx, L.grid.cell, Object.keys(ICONS.muxlaunch).map((n) => ['muxlaunch', n]), null);
+  if (t.launcher.layout === 'pictures') {
+    // Every icon of every focus state of the picture menu.
+    const rest = new Map();
+    const focus = [];
+    MENU_ITEMS.forEach((item, f) => {
+      const ops = sceneOps(t, f, (slot) => col(t, slot));
+      for (const o of ops) {
+        if (o.op !== 'icon') continue;
+        // The tile it sits on: the rect drawn for the same item.
+        const tile = ops.find((r) => r.op === 'rect' && r.name === o.name);
+        const at = { x: o.x, y: o.y, tile: tile && { x: tile.x, y: tile.y, w: tile.w, h: tile.h } };
+        if (o.focused) focus.push({ key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name, true), top: 0, size: o.size, ...at });
+        else if (!rest.has(o.name)) rest.set(o.name, { key: `muxlaunch/${o.name}`, icon: get('muxlaunch', o.name), top: 0, size: o.size, ...at });
+      }
+    });
+    if (rest.size) rows.push({ id: 'menu tiles', size: Math.max(...[...rest.values()].map((i) => i.size)), h: 0, label: null, form: outline, icons: [...rest.values()] });
+    if (focus.length) rows.push({ id: 'focused tile', size: Math.max(...focus.map((i) => i.size)), h: 0, label: null, form: t.icons.focusFill ? 'focus' : outline, icons: focus });
+  }
+  return rows;
+}
+
+// How heavy an icon looks: the stroke width of an outline (area over half
+// the outline length, in units), or the share of its box a solid shape
+// covers.
+export function iconWeight(icon, form) {
+  const k = ink(icon, 256);
+  return form === 'fill' ? k.area / (icon.box * icon.box) : k.weight;
+}
+
+// The faintest detail of an icon drawn at `size` px: the lowest, over its
+// connected ink pieces, of the strongest coverage each reaches, and over the
+// holes it encloses (counters, marks cut out of a disc), of how open each
+// stays at its most open pixel.
+export function faintestDetail(icon, size) {
+  return Math.min(...pieceStrength(icon, size).map((p) => p.best));
+}
+
+// The icon's ink centre (vertical) in its box, in pixels from the box top.
+export function inkCentreY(icon, size) {
+  return (ink(icon, 256).centre[1] * size) / icon.box;
 }

@@ -135,7 +135,7 @@ for (const { file, theme } of await variants()) {
       for (const name of Object.keys(icons)) {
         const svg = files.get(`glyph/${group}/${name}.svg`);
         assert.ok(svg, `glyph/${group}/${name}.svg`);
-        assert.match(svg.toString(), /^<svg [^>]*viewBox="0 0 24 24"/);
+        assert.match(svg.toString(), normalize(theme).icons.set === 'bootstrap' ? /^<svg [^>]*viewBox="-?[\d.]+ -?[\d.]+ 16 16"/ : /^<svg [^>]*viewBox="0 0 24 24"/);
       }
     }
     const grid = !['list', 'pictures'].includes(normalize(theme).launcher.layout);
@@ -1141,7 +1141,7 @@ test('the console draws every exported icon at the size the preview draws', asyn
       'footer/a': PNG_1PX,
     } },
   };
-  const cases = [...(await variants()).map((v) => [v.file, v.theme]), ['own icons', own], ['explicit sizes', { geo: { listIconSize: 20, hintIconSize: 18 } }]];
+  const cases = [...(await variants()).map((v) => [v.file, v.theme]), ['own icons', own], ['explicit sizes', { geo: { listIconSize: 20, hintIconSize: 18, headerIconSize: 28 } }], ['Bootstrap Icons', { icons: { set: 'bootstrap' }, geo: { headerIconSize: 32 } }]];
   for (const [name, theme] of cases) {
     const t = normalize(theme);
     const L = layout(t);
@@ -1149,7 +1149,7 @@ test('the console draws every exported icon at the size the preview draws', asyn
     const px = consoleGlyphPx(files);
     if (t.list.glyphs) assert.equal(px.list, L.list.glyphSize, `${name}: list and main menu icons`);
     assert.equal(px.footer, L.hint.iconPx, `${name}: footer icons`);
-    assert.equal(px.header, L.header.h, `${name}: header icons`);
+    assert.equal(px.header, L.header.glyph, `${name}: header icons`);
     if (L.grid) assert.equal(px.grid, L.grid.iconPx, `${name}: grid icons`);
     // Every SVG glyph must scale: a viewBox, or a width and height the
     // frontend can scale from.
@@ -2836,4 +2836,273 @@ test('picture text: an indent moves and narrows only left-aligned text', async (
   assert.deepEqual(textOpPlace({ ...o, align: 'center' }, 24), { x: 320, maxW: 560 });
   assert.deepEqual(textOpPlace({ ...o, align: 'right' }, 24), { x: 600, maxW: 560 });
   assert.deepEqual(textOpPlace({ ...o, align: 'left' }), { x: 40, maxW: 560 });
+});
+
+// ---------------------------------------------------------------- Bootstrap Icons
+
+const BS = await import('../web/icons.js');
+const { BI } = await import('../web/icons/bootstrap.js');
+const GEN = await import('../tools/bootstrap-icons.mjs');
+const PINS = GEN.readPins(await readFile(join(root, 'tools', 'bootstrap-icons.txt'), 'utf8'));
+
+// Every Bootstrap icon a slot can show, with its fill forms and the circles
+// the drawn button marks sit on.
+function bootstrapUsed() {
+  const used = new Set();
+  for (const [group, icons] of Object.entries(ICONS)) for (const name of Object.keys(icons)) for (const n of BS.bootstrapNames(group, name)) used.add(n);
+  return used;
+}
+
+test('Bootstrap Icons: the generated file is the pinned release, its licence beside it, and only the icons used', async () => {
+  const { createHash } = await import('node:crypto');
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  assert.equal(BS.BOOTSTRAP_VERSION, PINS.version);
+  assert.match(PINS.tarball, /^https:\/\/registry\.npmjs\.org\/bootstrap-icons\/-\/bootstrap-icons-[\d.]+\.tgz$/);
+  assert.match(PINS.tarballSha256, /^[0-9a-f]{64}$/);
+  assert.equal(sha(BS.BOOTSTRAP_LICENSE), PINS.license);
+  assert.equal(await readFile(join(root, 'web', 'icons', 'LICENSE-bootstrap-icons.txt'), 'utf8'), BS.BOOTSTRAP_LICENSE);
+  assert.match(BS.BOOTSTRAP_LICENSE, /^The MIT License \(MIT\)\n\nCopyright \(c\) 2019-2024 The Bootstrap Authors/);
+  assert.deepEqual(Object.keys(BI).sort(), PINS.icons.map((i) => i.name).sort());
+  for (const { name, sha256, parts } of PINS.icons) {
+    assert.equal(BI[name].sha256, sha256, name);
+    // The path data actually shipped, against what the generator makes from
+    // the pinned file: an edit by hand to bootstrap.js shows here.
+    assert.equal(GEN.partsHash(BI[name].parts), parts, `${name}: the path data in web/icons/bootstrap.js is not what the pinned file generates`);
+  }
+  assert.deepEqual([...bootstrapUsed()].sort(), Object.keys(BI).sort(), 'every mapped icon is shipped and every shipped icon is used');
+  // Every slot musth supplies has a Bootstrap icon.
+  for (const [group, icons] of Object.entries(ICONS)) for (const name of Object.keys(icons)) assert.ok(BS.bootstrapIcon(group, name), `${group}/${name}`);
+});
+
+test('Bootstrap Icons generator: runs offline from a package folder, checks every sum, refuses what it does not convert', async () => {
+  const { mkdtemp, writeFile: write, mkdir, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { createHash } = await import('node:crypto');
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  const dir = await mkdtemp(join(tmpdir(), 'bi-'));
+  try {
+    await mkdir(join(dir, 'icons'));
+    const lic = 'licence text\n';
+    const good = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-dot" viewBox="0 0 16 16">\n  <path fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8"/>\n  <circle cx="8" cy="8" r="2"/>\n</svg>';
+    await write(join(dir, 'LICENSE'), lic);
+    await write(join(dir, 'icons', 'dot.svg'), good);
+    const pins = { version: '0.0.0', license: sha(lic), icons: [{ name: 'dot', sha256: sha(good), parts: null }] };
+    // The output is pinned too: without its hash, or with another, it stops.
+    assert.throws(() => GEN.generate(dir, pins), /dot: path data SHA-256 \w+ is not the pinned \(none/);
+    pins.icons[0].parts = GEN.partsHash([{ d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' }, { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z' }]);
+    const { js } = GEN.generate(dir, pins);
+    const mod = await import('data:text/javascript,' + encodeURIComponent(js));
+    assert.deepEqual(mod.BI.dot.parts, [
+      { d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' },
+      { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z' },
+    ]);
+    assert.equal(mod.BOOTSTRAP_LICENSE, lic);
+    await write(join(dir, 'icons', 'dot.svg'), good.replace('r="2"', 'r="3"'));
+    assert.throws(() => GEN.generate(dir, pins), /dot\.svg: SHA-256 .* is not the pinned/);
+    await write(join(dir, 'LICENSE'), 'other');
+    assert.throws(() => GEN.generate(dir, pins), /LICENSE: SHA-256/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const svg = (body, top = 'viewBox="0 0 16 16"') => `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi" ${top}>${body}</svg>`;
+  assert.throws(() => GEN.svgParts('g', svg('<g><path d="M0 0h1v1z"/></g>')), /unexpected content|<g>/);
+  assert.throws(() => GEN.svgParts('t', svg('<path transform="scale(2)" d="M0 0h1v1z"/>')), /attribute transform/);
+  assert.throws(() => GEN.svgParts('o', svg('<path opacity=".5" d="M0 0h1v1z"/>')), /attribute opacity/);
+  assert.throws(() => GEN.svgParts('r', svg('<rect width="2" height="2"/>')), /<rect> is not converted/);
+  assert.throws(() => GEN.svgParts('v', svg('<path d="M0 0h1v1z"/>', 'viewBox="0 0 24 24"')), /viewBox/);
+  assert.throws(() => GEN.svgParts('x', svg('<path d="M0 0 Q"/>')), /number expected/);
+  assert.throws(() => GEN.svgParts('q', svg('<path d="M0 0h1v1z" onload=\'x\'/>')), /cannot read "onload='x'"/);
+  assert.throws(() => GEN.svgParts('q', svg('<path d="M0 0h1v1z"/>', 'viewBox="0 0 16 16" style=\'x\'')), /cannot read/);
+});
+
+test('exported Bootstrap glyphs hold only what the console draws: paths in one hex colour, with their fill rules', async () => {
+  const strict = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="16" height="16" viewBox="-?[\d.]+ -?[\d.]+ 16 16">(<path d="[0-9MmLlHhVvCcSsQqTtAaZz .,eE+-]+" fill="#[0-9a-f]{6}"( fill-rule="evenodd")?\/>)*<\/svg>\n$/;
+  for (const tint of [true, false]) {
+    const theme = { icons: { set: 'bootstrap', tint }, launcher: { layout: 'grid' } };
+    const files = unzip(await exportAny(theme));
+    let n = 0;
+    for (const [path, data] of files) {
+      if (!/^glyph\/.*\.svg$|^640x480\/image\/grid\/.*\.svg$/.test(path)) continue;
+      const text = data.toString('utf8');
+      assert.match(text, strict, path);
+      // One colour per icon, so recolouring keeps nothing but its alpha.
+      const fills = new Set([...text.matchAll(/fill="(#[0-9a-f]{6})"/g)].map((m) => m[1]));
+      assert.ok(fills.size <= 1, `${path}: ${[...fills]}`);
+      if (tint) assert.deepEqual([...fills], text.includes('<path') ? ['#ffffff'] : [], path);
+      n++;
+    }
+    assert.ok(n > 60);
+    assert.equal(files.get('glyph/LICENSE-bootstrap-icons.txt').toString(), BS.BOOTSTRAP_LICENSE);
+    assert.match(files.get('credits.txt').toString(), new RegExp(`Icons: Bootstrap Icons ${BS.BOOTSTRAP_VERSION.replace(/\./g, '\\.')} by The Bootstrap Authors, MIT licence \\(glyph/LICENSE-bootstrap-icons\\.txt\\)`));
+  }
+  // The preview draws the exported paths: the SVG and builtInIcon agree.
+  const t = normalize({ icons: { set: 'bootstrap', buttons: 'ring' } });
+  const files = unzip(await exportAny(t));
+  for (const [group, icons] of Object.entries(ICONS)) {
+    for (const name of Object.keys(icons)) {
+      const icon = BS.builtInIcon(t.icons, group, name);
+      assert.equal(files.get(`glyph/${group}/${name}.svg`).toString(), BS.filledSvg(icon), `${group}/${name}`);
+    }
+  }
+  // musth icons: no Bootstrap licence, the credits as before.
+  const plain = unzip(await exportAny({}));
+  assert.ok(!plain.has('glyph/LICENSE-bootstrap-icons.txt'));
+  assert.match(plain.get('credits.txt').toString(), /Icons: drawn for musth\.\n$/);
+});
+
+test('icon set: a file without one is a musth-icon theme and saves without one; a Bootstrap theme saves and reopens as one', async () => {
+  assert.equal(normalize({}).icons.set, 'musth');
+  assert.equal(normalize({ icons: { set: 'fancy' } }).icons.set, 'musth');
+  assert.equal(normalize({ icons: { buttons: 'square' } }).icons.buttons, 'disc');
+  const plain = JSON.parse(unzip(await exportAny({})).get('musth.json').toString());
+  assert.deepEqual(Object.keys(plain.icons).sort(), ['custom', 'stroke', 'tint']);
+  assert.ok(!('headerIconSize' in plain.geo));
+  const theme = { icons: { set: 'bootstrap', buttons: 'ring', focusFill: true }, geo: { headerIconSize: 32 } };
+  const saved = JSON.parse(unzip(await exportAny(theme)).get('musth.json').toString());
+  assert.equal(saved.icons.set, 'bootstrap');
+  assert.equal(saved.icons.buttons, 'ring');
+  assert.equal(saved.icons.focusFill, true);
+  assert.equal(saved.geo.headerIconSize, 32);
+  const again = normalize(saved);
+  assert.deepEqual([again.icons.set, again.icons.buttons, again.icons.focusFill, again.geo.headerIconSize], ['bootstrap', 'ring', true, 32]);
+  // Every bundled variant written and opened again keeps every icon setting.
+  for (const { file, t } of await designed()) {
+    const back = normalize(JSON.parse(unzip(await exportAny(t)).get('musth.json').toString()));
+    assert.deepEqual(back.icons, t.icons, file);
+    assert.equal(back.geo.headerIconSize, t.geo.headerIconSize, file);
+  }
+});
+
+test('builder: the line width shows only for musth icons, the button form only for Bootstrap, focused fill only on picture menus', async () => {
+  const { specsFor } = await import('../web/defs.js');
+  const when = (path) => specsFor(path).find((s) => s[4] !== undefined)[4];
+  const th = (icons, launcher = {}) => normalize({ icons, launcher });
+  assert.equal(when('icons.stroke')(th({ set: 'musth' })), true);
+  assert.equal(when('icons.stroke')(th({ set: 'bootstrap' })), false);
+  assert.equal(when('icons.buttons')(th({ set: 'bootstrap' })), true);
+  assert.equal(when('icons.buttons')(th({ set: 'musth' })), false);
+  assert.equal(when('icons.focusFill')(th({ set: 'bootstrap' }, { layout: 'pictures' })), true);
+  assert.equal(when('icons.focusFill')(th({ set: 'bootstrap' }, { layout: 'list' })), false);
+  assert.match(specsFor('icons.set')[0][5], /no line width/);
+  // The header icon size is the [glyph] HEADER key, Bluetooth and Wi-Fi 3/4 of it.
+  const t = normalize({ geo: { headerIconSize: 32 } });
+  assert.equal(parseIni(schemeFiles(t)['640x480/scheme/default.ini']).glyph.HEADER, '32');
+  const { statusPositions } = await import('../web/render.js');
+  assert.equal(statusPositions(t, layout(t), 30, { network: true }).size, 24);
+  assert.equal(statusPositions(normalize({}), layout(normalize({})), 30, { network: true }).size, 33);
+});
+
+test('variant icons: one set, Bootstrap Icons, for every slot and every variant', async () => {
+  for (const { file, t } of await designed()) {
+    assert.equal(t.icons.set, 'bootstrap', file);
+    assert.deepEqual(t.icons.custom, {}, `${file}: no icon of another set or of its own`);
+    for (const row of R.iconRows(t)) for (const i of row.icons) assert.ok(i.icon && i.icon.box === 16 && i.icon.filled, `${file}: ${row.id} ${i.key}`);
+  }
+});
+
+test('variant icons: sizes on the 16-unit grid, whole pixels per unit (half units for solid button discs; Bluetooth and Wi-Fi at the console\'s 3/4 of the battery)', async () => {
+  const unit = DESIGN_FILE.icons.unit;
+  for (const { file, t } of await designed()) {
+    for (const row of R.iconRows(t)) {
+      for (const i of row.icons) {
+        // A solid disc has no 1-unit stroke to keep crisp; its marks sit off
+        // the grid anyway (Bootstrap's own letters do), so half units do.
+        const step = row.id === 'status' ? null : row.form === 'fill' && row.id === 'hints' ? unit / 2 : unit;
+        if (step) assert.equal(i.size % step, 0, `${file}: ${row.id} ${i.key} at ${i.size} px is not a multiple of ${step}`);
+        else assert.equal(i.size, Math.floor((layout(t).header.glyph * 75) / 100), `${file}: ${row.id}`);
+      }
+    }
+  }
+});
+
+test('variant icons: each icon\'s ink centre on its label\'s optical middle (cap height) and on its neighbours\'', async () => {
+  const bound = DESIGN_FILE.icons.opticalBound;
+  for (const { file, t } of await designed()) {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const text = R.opticalOffsets(t, lineBox, fontMetrics(bytes), R.capHeight(bytes));
+    for (const row of R.iconRows(t)) {
+      if (!row.label || row.id === 'status') continue;
+      for (const i of row.icons) {
+        // Signal bars stand on the full Wi-Fi icon's base, not centred.
+        if (i.key === 'header/network_normal') continue;
+        const off = i.top + R.inkCentreY(i.icon, i.size) - row.h / 2;
+        assert.ok(Math.abs(off - text[row.label]) <= bound + 1e-9, `${file}: ${row.id} ${i.key} ink centre ${off.toFixed(2)} px, label ${text[row.label].toFixed(2)} px from the middle`);
+      }
+    }
+    // Bluetooth and Wi-Fi, beside the percentage.
+    for (const row of R.iconRows(t).filter((r) => r.id === 'status')) {
+      for (const i of row.icons) {
+        const off = i.top + R.inkCentreY(i.icon, i.size) - row.h / 2;
+        assert.ok(Math.abs(off - text.header) <= bound + 1e-9, `${file}: ${i.key} ${off.toFixed(2)} px`);
+      }
+    }
+  }
+});
+
+test('variant icons: equal visual weight within a row (stroke width of outlines, share of the box for solid discs)', async () => {
+  const most = DESIGN_FILE.icons.weightRatio;
+  for (const { file, t } of await designed()) {
+    for (const row of R.iconRows(t)) {
+      if (!['outline', 'fill'].includes(row.form) || row.icons.length < 2) continue;
+      const w = row.icons.map((i) => R.iconWeight(i.icon, row.form));
+      const ratio = Math.max(...w) / Math.min(...w);
+      assert.ok(ratio <= most, `${file}: ${row.id} weights ${w.map((x) => x.toFixed(2)).join(' ')}, ${ratio.toFixed(2)} apart`);
+    }
+  }
+});
+
+test('variant icons: no detail fades at the size the variant draws it (every ink piece reaches 60 % somewhere, every counter and cut-out mark stays 60 % open somewhere)', async () => {
+  const floor = DESIGN_FILE.icons.detailFloor;
+  const seen = new Map();
+  for (const { file, t } of await designed()) {
+    for (const row of R.iconRows(t)) {
+      for (const i of row.icons) {
+        const k = `${JSON.stringify(i.icon.parts)}@${i.size}`;
+        if (!seen.has(k)) seen.set(k, R.faintestDetail(i.icon, i.size));
+        assert.ok(seen.get(k) >= floor, `${file}: ${row.id} ${i.key} at ${i.size} px: a detail (an ink piece, or a counter or cut-out mark) reaches only ${seen.get(k).toFixed(2)}`);
+      }
+    }
+  }
+});
+
+test('Bootstrap Icons: each drawn button mark is centred in its circle by its ink, as Bootstrap centres its C', async () => {
+  const { ink } = await import('../tools/icon-geom.mjs');
+  const bound = DESIGN_FILE.icons.markBound;
+  const c = ink({ box: 16, parts: [{ d: BI['c-circle-fill'].parts[0].d.replace(/^M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0/, '') }] }, 256);
+  assert.ok(Math.abs(c.centre[0] - 8) <= bound && Math.abs(c.centre[1] - 8) <= bound, `Bootstrap's own C: ${c.centre}`);
+  for (const [name, d] of Object.entries(BS.BUTTON_MARKS)) {
+    const k = ink({ box: 16, parts: [{ d, rule: 'evenodd' }] }, 256);
+    for (const [axis, v] of [['across', k.centre[0]], ['down', k.centre[1]]]) {
+      assert.ok(Math.abs(v - 8) <= bound, `${name}: ink centre ${v.toFixed(2)} units ${axis}, more than ${bound} from the circle's centre`);
+    }
+  }
+});
+
+test('Bootstrap Icons: an icon placed by a measured offset is centred by it, and only such an icon has one', async () => {
+  const { ink } = await import('../tools/icon-geom.mjs');
+  for (const [name, [dx, dy]] of Object.entries(BS.CENTRING)) {
+    const raw = ink({ box: 16, parts: BI[name].parts }, 512);
+    assert.ok(Math.abs(raw.centre[1] - 8) > 0.5, `${name} needs no offset`);
+    const placed = ink({ box: 16, parts: BI[name].parts, shift: [dx, dy] }, 512);
+    assert.ok(Math.abs(placed.centre[0] - 8) <= 0.05 && Math.abs(placed.centre[1] - 8) <= 0.05, `${name}: ${placed.centre}`);
+  }
+  // The exported SVG moves its viewBox by the same offset; the paths stay Bootstrap's.
+  const icon = BS.bootstrapIcon('muxlaunch', 'reboot');
+  assert.deepEqual(icon.shift, BS.CENTRING['arrow-clockwise']);
+  assert.match(BS.filledSvg(icon), /viewBox="0 -0\.845 16 16"/);
+  assert.equal(icon.parts, BI['arrow-clockwise'].parts);
+});
+
+test('variant icons: no icon is larger than the box the layout gives it, on any screen', async () => {
+  for (const { file, t } of await designed()) {
+    for (const row of R.iconRows(t)) {
+      for (const i of row.icons) {
+        if (i.tile) {
+          const { x, y, w, h } = i.tile;
+          assert.ok(i.x >= x && i.y >= y && i.x + i.size <= x + w && i.y + i.size <= y + h, `${file}: ${row.id} ${i.key} at ${i.size} px leaves its ${w}×${h} tile`);
+        } else assert.ok(i.size <= row.h, `${file}: ${row.id} ${i.key} at ${i.size} px in a ${row.h} px ${row.id === 'menu cells' ? 'cell' : 'row'}`);
+      }
+    }
+  }
 });

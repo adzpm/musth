@@ -1,7 +1,13 @@
-// Line icons drawn for musth. Each icon is a list of SVG path strings in a
-// 24x24 box. Paths are stroked; a path object with `fill: true` is filled.
+// The built-in icon sets. "musth": line icons drawn for musth, each a list of
+// SVG path strings in a 24x24 box, stroked at the theme's line width (a path
+// object with `fill: true` is filled). "bootstrap": Bootstrap Icons
+// (web/icons/bootstrap.js, generated; MIT), filled shapes in a 16-unit box.
 // The same data draws the page preview (canvas Path2D) and becomes the SVG
 // glyph files in the exported theme, so both always match.
+
+import { BI, BOOTSTRAP_VERSION, BOOTSTRAP_LICENSE } from './icons/bootstrap.js';
+
+export { BOOTSTRAP_VERSION, BOOTSTRAP_LICENSE };
 
 const RING = 'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z';
 
@@ -75,6 +81,155 @@ export const ICONS = {
   header: header(),
 };
 
+// ---------------------------------------------------------------- Bootstrap Icons
+
+export const ICON_SETS = [['bootstrap', 'Bootstrap Icons'], ['musth', 'musth line icons']];
+
+// Every slot musth supplies, by the Bootstrap icon that fills it: [outline,
+// fill]. The fill form is used where a layout draws an icon on its own (the
+// focused tile of a picture menu, when the theme asks for it); a slot
+// without one keeps its outline. One idea per meaning across screens: the
+// controller is the games (Explore), a page with a play mark is one game, a
+// bookmark is a collection, a clock is history, Wi-Fi is the network.
+export const BOOTSTRAP_MAP = {
+  muxlaunch: {
+    explore: ['controller'],
+    collection: ['bookmark', 'bookmark-fill'],
+    history: ['clock', 'clock-fill'],
+    apps: ['grid', 'grid-fill'],
+    info: ['info-circle', 'info-circle-fill'],
+    config: ['gear', 'gear-fill'],
+    reboot: ['arrow-clockwise'],
+    shutdown: ['power'],
+  },
+  muxconfig: {
+    general: ['sliders2'],
+    custom: ['palette'],
+    connect: ['wifi'],
+    access: ['person'],
+    core: ['cpu'],
+    power: ['lightning'],
+    storage: ['sd-card'],
+    backup: ['archive'],
+  },
+  muxplore: {
+    folder: ['folder2'],
+    rom: ['file-play'],
+    collection: ['bookmark'],
+    history: ['clock'],
+  },
+  footer: {
+    c: ['c-circle', 'c-circle-fill'],
+    start: ['play-circle', 'play-circle-fill'],
+  },
+  header: {
+    network_active: ['wifi'],
+    network_normal: ['wifi-1'],
+  },
+};
+
+// Where an icon's ink is not centred in its box, the measured offset that
+// centres it, in units, applied where it is placed (the preview moves it,
+// the exported SVG moves its viewBox); its path data stays Bootstrap's.
+// arrow-clockwise: ink from 0.31 to 14 units down, so 0.845 high.
+export const CENTRING = { 'arrow-clockwise': [0, 0.845] };
+
+// Button glyphs Bootstrap Icons does not have (it letters only C, H, P and
+// R): drawn for musth on Bootstrap's own circle, to the grid and weight of
+// its lettered icons (c-circle, h-circle, p-circle: cap height 4.002 to 12,
+// stems 1.3 units, bars 1.1), centred by ink as Bootstrap centres its C
+// (the B, like Bootstrap's P, a little right for its bowls). Each mark is
+// cut out of the disc or drawn in the ring with the even-odd rule, as one
+// path.
+export const BUTTON_MARKS = {
+  a: 'M5 12L7.35 4.002H8.65L11 12H9.62L9.194 10.55H6.806L6.38 12ZM8 6.486L8.856 9.4H7.144Z',
+  b: 'M5.35 4.002L8.25 4.002C9.75 4.002 10.65 4.8 10.65 6.05C10.65 6.95 10.1 7.6 9.3 7.8L9.3 7.85C10.3 8 10.95 8.75 10.95 9.8C10.95 11.15 9.95 12 8.35 12L5.35 12Z' +
+    'M6.68 5.1L6.68 7.35L8 7.35C8.83 7.35 9.32 6.93 9.32 6.22C9.32 5.52 8.83 5.1 8.05 5.1Z' +
+    'M6.68 8.4L6.68 10.9L8.2 10.9C9.12 10.9 9.62 10.47 9.62 9.65C9.62 8.83 9.07 8.4 8.1 8.4Z',
+  x: 'M5.1 4.002H6.6L8 6.606L9.4 4.002H10.9L8.75 8.001L10.9 12H9.4L8 9.396L6.6 12H5.1L7.25 8.001Z',
+  y: 'M5 4.002H6.5L8 6.785L9.5 4.002H11L8.665 8.334V12H7.335V8.334Z',
+  z: 'M5.3 4.002H10.7V5.17L6.9 10.83H10.7V12H5.3V10.83L9.1 5.17H5.3Z',
+  menu: 'M5.65 4.55H10.35A.65 .65 0 0 1 10.35 5.85H5.65A.65 .65 0 0 1 5.65 4.55Z' +
+    'M5.65 7.35H10.35A.65 .65 0 0 1 10.35 8.65H5.65A.65 .65 0 0 1 5.65 7.35Z' +
+    'M5.65 10.15H10.35A.65 .65 0 0 1 10.35 11.45H5.65A.65 .65 0 0 1 5.65 10.15Z',
+  lr: 'M4.5 8L7.2 5.3V10.7ZM11.5 8L8.8 5.3V10.7Z',
+  ud: 'M8 4.5L10.7 7.2H5.3ZM8 11.5L10.7 8.8H5.3Z',
+};
+
+// Bootstrap's only Bluetooth icon is the rune cut out of a solid lozenge,
+// twice as heavy as the outline Wi-Fi beside it. The rune alone, drawn for
+// musth on its grid as a 1-unit line with round joins and ends (as Wi-Fi's
+// arcs end), so the status row is one weight: segments and joints as
+// pieces wound the same way, one path, filled nonzero (their union).
+export const BLUETOOTH_RUNE = 'M5.104 4.396L11.604 10.896L10.896 11.604L4.396 5.104ZM11.604 11.604L8.354 14.854L7.646 14.146L10.896 10.896Z' +
+  'M7.5 14.5L7.5 1.5L8.5 1.5L8.5 14.5ZM8.354 1.146L11.604 4.396L10.896 5.104L7.646 1.854ZM11.604 5.104L5.104 11.604L4.396 10.896L10.896 4.396Z' +
+  'M5.25 4.75A.5 .5 0 1 1 4.25 4.75A.5 .5 0 1 1 5.25 4.75ZM11.75 11.25A.5 .5 0 1 1 10.75 11.25A.5 .5 0 1 1 11.75 11.25Z' +
+  'M8.5 14.5A.5 .5 0 1 1 7.5 14.5A.5 .5 0 1 1 8.5 14.5ZM8.5 1.5A.5 .5 0 1 1 7.5 1.5A.5 .5 0 1 1 8.5 1.5Z' +
+  'M11.75 4.75A.5 .5 0 1 1 10.75 4.75A.5 .5 0 1 1 11.75 4.75ZM5.25 11.25A.5 .5 0 1 1 4.25 11.25A.5 .5 0 1 1 5.25 11.25Z';
+
+const one = (name) => ({ box: 16, filled: true, parts: BI[name].parts, ...(CENTRING[name] ? { shift: CENTRING[name] } : {}) });
+
+// The battery at every level: empty, half and full are Bootstrap's battery,
+// battery-half and battery-full; the levels between are battery-full's
+// outline with a bar drawn for musth like Bootstrap's own (half draws it 5
+// units long, full 10), one unit per ten percent. Charging is
+// battery-charging at every level.
+function bootstrapBattery(level) {
+  if (level <= 0) return one('battery');
+  if (level === 50) return one('battery-half');
+  if (level >= 100) return one('battery-full');
+  const full = BI['battery-full'].parts;
+  return { box: 16, filled: true, drawn: true, parts: [{ d: `M2 6h${level / 10}v4H2z` }, full[1]] };
+}
+
+// The Bootstrap icon for group/name, or null when the set has no slot for
+// it. `fill`: the fill form where the slot has one. `buttons`: 'disc' (the
+// button glyphs filled, the mark cut out) or 'ring'. `drawn`: drawn for
+// musth on a Bootstrap shape (credited as such).
+export function bootstrapIcon(group, name, { fill = false, buttons = 'disc' } = {}) {
+  if (group === 'header' && name.startsWith('capacity_')) {
+    if (name.startsWith('capacity_charging_')) return one('battery-charging');
+    return bootstrapBattery(Number(name.slice('capacity_'.length)));
+  }
+  if (group === 'header' && name.startsWith('bluetooth_')) return { box: 16, filled: true, drawn: true, parts: [{ d: BLUETOOTH_RUNE }] };
+  if (group === 'footer') {
+    const disc = buttons !== 'ring';
+    if (BUTTON_MARKS[name]) {
+      const base = disc ? BI['circle-fill'].parts[0].d : BI.circle.parts[0].d;
+      return { box: 16, filled: true, drawn: true, parts: [{ d: base + BUTTON_MARKS[name], rule: 'evenodd' }] };
+    }
+  }
+  const names = BOOTSTRAP_MAP[group] && BOOTSTRAP_MAP[group][name];
+  if (!names) return null;
+  const wantFill = group === 'footer' ? buttons !== 'ring' : fill;
+  return one(wantFill && names[1] ? names[1] : names[0]);
+}
+
+// The Bootstrap names a slot can show (the mapping sheet and the tests);
+// [] for a drawing of musth's own on no Bootstrap shape.
+export function bootstrapNames(group, name) {
+  if (group === 'header' && name.startsWith('capacity_charging_')) return ['battery-charging'];
+  if (group === 'header' && name.startsWith('capacity_')) {
+    const n = Number(name.slice('capacity_'.length));
+    return n === 0 ? ['battery'] : n === 50 ? ['battery-half'] : ['battery-full'];
+  }
+  if (group === 'header' && name.startsWith('bluetooth_')) return [];
+  if (group === 'footer' && BUTTON_MARKS[name]) return ['circle', 'circle-fill'];
+  return (BOOTSTRAP_MAP[group] && BOOTSTRAP_MAP[group][name]) || [];
+}
+
+// The built-in icon of the theme's set for group/name, as { box, parts,
+// filled, shift, drawn }, or null. `icons` is the theme's icons section;
+// `focused` asks for the fill form where the theme wants focused tiles
+// filled.
+export function builtInIcon(icons, group, name, focused = false) {
+  if (icons && icons.set === 'bootstrap') {
+    return bootstrapIcon(group, name, { fill: Boolean(focused && icons.focusFill), buttons: icons.buttons });
+  }
+  const parts = ICONS[group] && ICONS[group][name];
+  return parts ? { box: 24, filled: false, parts } : null;
+}
+
 // Icons a user can replace, as "group/name". The battery is one entry for
 // every charge level.
 export function replaceableIcons() {
@@ -84,6 +239,15 @@ export function replaceableIcons() {
   }
   out.push('header/battery');
   return out;
+}
+
+// SVG text for one Bootstrap icon in one colour: its paths and fill rules
+// only, which plutosvg draws as a browser does (no class, no currentColor).
+export function filledSvg(icon, colour = '#ffffff') {
+  const els = icon.parts.map((p) => `<path d="${p.d}" fill="${colour}"${p.rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}/>`).join('');
+  // A centring offset moves the viewBox the other way.
+  const [dx, dy] = icon.shift || [0, 0];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${icon.box}" height="${icon.box}" viewBox="${-dx} ${-dy} ${icon.box} ${icon.box}">${els}</svg>\n`;
 }
 
 // SVG text for one icon, white strokes on transparent; the frontend
