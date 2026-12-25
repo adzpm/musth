@@ -66,8 +66,8 @@
   },
   "list": {
     "items": 8,
-    "padLeft": 20,
-    "radius": 3,
+    "padLeft": 22,
+    "radius": 4,
     "focusFill": 255,
     "mark": "left",
     "markWidth": 3,
@@ -257,7 +257,7 @@
     "barProgressRadius": 0,
     "oskRadius": 4,
     "oskKeyRadius": 2,
-    "listTextPadTop": 2,
+    "listTextPadTop": 1,
     "headerTextPadTop": 2,
     "footerTextPadTop": 2,
     "glyphGap": 12,
@@ -274,6 +274,6 @@
     "barHeight": 40,
     "barY": 388,
     "barProgressWidth": 518,
-    "counterTop": 59
+    "counterTop": 58
   }
 }
