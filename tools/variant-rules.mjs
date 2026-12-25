@@ -192,6 +192,16 @@ export function textPairs(t) {
   add('roll.selectText', 'passcode: chosen digit, focused column', 'roll.selectText', passBg.map((c) => over(col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'), c)), 'large');
   add('roll.border', 'passcode: focused column outline', 'roll.border', passBg, 'graphic');
   add('terminal.text', 'terminal: text', 'terminal.text', [col(t, 'terminal.background')]);
+  // Drawn boot, charge, reboot and shutdown pictures: text and line on the
+  // backdrop's gradient where each sits.
+  const bootAt = (y) => gradientAt(col(t, 'boot.background'), col(t, 'boot.gradient'), y);
+  for (const [role, b] of Object.entries(t.boot || {})) {
+    if (b.kind !== 'drawn') continue;
+    const { title, line, caption } = b.layers;
+    add('boot.title', `${role} picture: name`, 'boot.title', [bootAt(title.y + title.size * 0.7)], title.size >= 24 ? 'large' : 'body');
+    if (caption.text) add('boot.caption', `${role} picture: caption`, 'boot.caption', [bootAt(caption.y + caption.size * 0.7)], caption.size >= 24 ? 'large' : 'body');
+    if (line.on) add('boot.line', `${role} picture: line`, 'boot.line', [bootAt(line.y + line.thick / 2)], 'graphic');
+  }
   return pairs;
 }
 
@@ -280,4 +290,21 @@ export function opticalOffsets(t, lineBox, metrics, cap) {
     header: capOffset(lineBox, metrics, cap, t.font.header, L.header.h, L.headerText.shift),
     footer: capOffset(lineBox, metrics, cap, t.font.footer, L.footer.h, L.hint.textShift),
   };
+}
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown pictures
+
+// The drawn picture's group, by cap height and baseline (descenders hang
+// below, as type does): { top, bottom, items: [{ part, top, bottom }] }.
+// `splashOps` comes from scene.js, `lineBox` from render.js.
+export function splashGroup(t, role, { splashOps, lineBox, metrics, cap }) {
+  const ops = splashOps(t.boot[role].layers, (s) => col(t, s), t.name, { backdrop: false });
+  const items = ops.map((o) => {
+    if (o.op === 'line') return { part: o.part, top: o.y, bottom: o.y + o.h, x: o.x, w: o.w };
+    const box = lineBox(metrics, o.size);
+    const y0 = o.y + Math.floor((o.h - box.height) / 2) - 1;
+    const baseline = y0 + box.ascent;
+    return { part: o.part, top: baseline - (cap.cap * o.size) / cap.upm, bottom: baseline, size: o.size };
+  });
+  return { top: Math.min(...items.map((i) => i.top)), bottom: Math.max(...items.map((i) => i.bottom)), items };
 }

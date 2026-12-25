@@ -353,10 +353,11 @@ class ArchiveCrossCheck(unittest.TestCase):
         for name in sorted(n for n in os.listdir(vdir) if n != "index.json"):
             with open(os.path.join(vdir, name)) as f:
                 v = json.load(f)
-                pictures = v.get("launcher", {}).get("layout") == "pictures" or bool(v.get("wallpaper", {}).get("decor"))
+                drawn_boot = any((b or {}).get("kind", "console") != "console" for b in v.get("boot", {}).values())
+                pictures = v.get("launcher", {}).get("layout") == "pictures" or bool(v.get("wallpaper", {}).get("decor")) or drawn_boot
             if pictures:
-                # Drawn menu pictures need the page: the command line says so,
-                # and the scheme files still parse.
+                # Drawn menu, wallpaper and boot pictures need the page: the
+                # command line says so, and the scheme files still parse.
                 with tempfile.TemporaryDirectory() as tmp:
                     proc = subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), os.path.join(tmp, "t.muxthm")],
                                           capture_output=True, text=True)

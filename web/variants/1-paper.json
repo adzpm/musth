@@ -218,7 +218,7 @@
     "deco.frame": "rule",
     "deco.text": "pencil",
     "boot.background": "paper",
-    "boot.gradient": "pressed",
+    "boot.gradient": "paper",
     "boot.title": "ink",
     "boot.line": "brick",
     "boot.caption": "pencil",
@@ -275,5 +275,119 @@
     "barY": 388,
     "barProgressWidth": 518,
     "counterTop": 58
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 197
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 265
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Switching off"
+        }
+      }
+    }
   }
 }

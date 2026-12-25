@@ -89,8 +89,11 @@ async function exportAny(theme, extra = {}) {
   const walls = {};
   if (t.wallpaper.decor) walls.all = SCREEN_PNG;
   for (const [k, sl] of Object.entries(t.wallpaper.screens)) if (sl.kind !== 'same') walls[k] = SCREEN_PNG;
+  // Boot, charge, reboot and shutdown pictures the page draws.
+  const boot = {};
+  for (const [r, b] of Object.entries(t.boot)) if (b.kind !== 'console') boot[r] = SCREEN_PNG;
   // Stands in for the page, which draws own PNG icons again itself.
-  return exportTheme(theme, { ...pics, walls, ...extra }, { acceptOwnIcons: true });
+  return exportTheme(theme, { ...pics, walls, boot, ...extra }, { acceptOwnIcons: true });
 }
 
 test('bundled variants each have their own main menu layout', async () => {
@@ -1783,7 +1786,7 @@ test('boot pictures: each slot writes image/<role>.png and <role>.json only when
     for (const kind of ['drawn', 'image']) {
       const theme = { boot: { [r]: { kind, image: SCREEN_PNG_URL } } };
       // The command line cannot make or re-encode them: it refuses.
-      await assert.rejects(exportAny(theme), /picture is made by the page/);
+      await assert.rejects(exportTheme(theme), /picture is made by the page/);
       const red = screenPng([200, 0, 0]);
       const files = unzip(await exportAny(theme, { boot: { [r]: red } }));
       assert.deepEqual([...files.get(`640x480/image/${r}.png`)], [...red], `${r} ${kind}`);
@@ -2366,6 +2369,11 @@ test('variant type: every text size comes from the variant\'s scale', async () =
     for (const [slot, w] of [['all', t.wallpaper], ...Object.entries(t.wallpaper.screens)]) {
       if ((slot === 'all' || w.kind !== 'same') && w.decor && w.layers.text.on) sizes[`wallpaper.${slot}.text`] = w.layers.text.size;
     }
+    for (const [role, b] of Object.entries(t.boot)) {
+      if (b.kind !== 'drawn') continue;
+      sizes[`boot.${role}.title`] = b.layers.title.size;
+      if (b.layers.caption.text) sizes[`boot.${role}.caption`] = b.layers.caption.size;
+    }
     for (const [k, v] of Object.entries(sizes)) assert.ok(d.type.includes(v), `${file}: ${k} ${v} is not in ${d.type}`);
   }
 });
@@ -2567,6 +2575,41 @@ test('the counter separator reads as " / " on the console', () => {
 test('header titles are the frontend\'s module titles', () => {
   // common/display/language.c: muxplore.title is "Explore"; "Explore Content" is the main menu item.
   assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
+});
+
+test('variant boot, charge, reboot and shutdown pictures: drawn, stacked as designed, centred or anchored to the pixel, aligned', async () => {
+  const { splashOps, SPLASH_ROLES } = await import('../web/scene.js');
+  for (const { file, t, d } of await designed()) {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const env = { splashOps, lineBox, metrics: fontMetrics(bytes), cap: R.capHeight(bytes) };
+    const u = d.unit;
+    assert.ok(d.boot.at % u === 0, `${file}: anchor ${d.boot.at} on the unit`);
+    for (const [k, gap] of Object.entries(d.boot.gaps)) assert.ok(gap % u === 0, `${file}: gap ${k} ${gap} on the unit`);
+    for (const role of Object.keys(SPLASH_ROLES)) {
+      const b = t.boot[role];
+      assert.equal(b.kind, 'drawn', `${file}: ${role} is drawn from the theme`);
+      const { title, line, caption } = b.layers;
+      assert.ok(line.w % u === 0, `${file}: ${role} line length ${line.w} on the unit`);
+      // The line lines up the way the text does.
+      if (line.on) assert.equal(line.align, title.align, `${file}: ${role} line and name aligned alike`);
+      if (caption.text) assert.equal(caption.align, title.align, `${file}: ${role} caption and name aligned alike`);
+      // The stack: items in the designed order, the designed gaps between
+      // their ink (within the half pixel a whole-pixel place costs).
+      const g = R.splashGroup(t, role, env);
+      const kept = d.boot.order.filter((r) => (r === 'caption' ? Boolean(caption.text) : r === 'line' ? line.on : true));
+      const items = kept.map((r) => g.items.find((i) => i.part === { title: 'bootTitle', line: 'bootLine', caption: 'bootCaption' }[r]));
+      items.slice(1).forEach((it, i) => {
+        const want = d.boot.gaps[`${kept[i]}-${kept[i + 1]}`];
+        const got = it.top - items[i].bottom;
+        assert.ok(Math.abs(got - want) <= 1, `${file}: ${role} ${kept[i]} to ${kept[i + 1]} is ${got.toFixed(1)}, designed ${want}`);
+      });
+      const at = d.boot.anchor === 'middle' ? (g.top + g.bottom) / 2 : d.boot.anchor === 'top' ? g.top : g.bottom;
+      assert.ok(Math.abs(at - d.boot.at) <= 1, `${file}: ${role} ${d.boot.anchor} at ${at.toFixed(1)}, designed ${d.boot.at}`);
+      // Nothing leaves the screen.
+      for (const o of splashOps(b.layers, (s) => col(t, s), t.name, { backdrop: false })) assert.ok(o.y >= 0 && o.y + o.h <= 480 && o.x >= 0 && o.x + o.w <= 640, `${file}: ${role} ${o.part} on the screen`);
+    }
+  }
 });
 
 test('drawn pictures: the line follows an alignment and every layer can move across; the defaults draw as before', async () => {

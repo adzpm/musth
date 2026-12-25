@@ -406,7 +406,7 @@
     "boot.gradient": "ink",
     "boot.title": "cream",
     "boot.line": "coral",
-    "boot.caption": "lilac",
+    "boot.caption": "coral",
     "hint.lr.glyph": "coral",
     "hint.lr.text": "cream",
     "hint.ud.glyph": "coral",
@@ -495,5 +495,119 @@
     "rollSelectRadius": 8,
     "rollBorderRadius": 16,
     "terminalSize": 15
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 5,
+          "size": 56,
+          "y": 207
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 8,
+          "w": 96,
+          "thick": 4,
+          "y": 283
+        },
+        "caption": {
+          "align": "left",
+          "x": 8,
+          "size": 16,
+          "y": 189,
+          "text": "NOW SHOWING"
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 5,
+          "size": 56,
+          "y": 207
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 8,
+          "w": 96,
+          "thick": 4,
+          "y": 283
+        },
+        "caption": {
+          "align": "left",
+          "x": 8,
+          "size": 16,
+          "y": 189,
+          "text": "CHARGING"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 5,
+          "size": 56,
+          "y": 207
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 8,
+          "w": 96,
+          "thick": 4,
+          "y": 283
+        },
+        "caption": {
+          "align": "left",
+          "x": 8,
+          "size": 16,
+          "y": 189,
+          "text": "RESTARTING"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 5,
+          "size": 56,
+          "y": 207
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 8,
+          "w": 96,
+          "thick": 4,
+          "y": 283
+        },
+        "caption": {
+          "align": "left",
+          "x": 8,
+          "size": 16,
+          "y": 189,
+          "text": "SWITCHING OFF"
+        }
+      }
+    }
   }
 }

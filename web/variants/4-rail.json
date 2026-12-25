@@ -227,10 +227,10 @@
     "deco.frame": "edge",
     "deco.text": "steel",
     "boot.background": "mist",
-    "boot.gradient": "mist-deep",
-    "boot.title": "slate",
-    "boot.line": "rail-green",
-    "boot.caption": "steel",
+    "boot.gradient": "mist",
+    "boot.title": "rail-green",
+    "boot.line": "slate-grey",
+    "boot.caption": "slate-grey",
     "hint.lr.glyph": "rail-green",
     "hint.lr.text": "slate",
     "hint.ud.glyph": "rail-green",
@@ -287,5 +287,119 @@
     "rollRadius": 12,
     "rollSelectRadius": 12,
     "rollBorderRadius": 20
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 209
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 258
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Switching off"
+        }
+      }
+    }
   }
 }

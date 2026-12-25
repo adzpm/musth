@@ -969,5 +969,119 @@
     "rollSelectRadius": 12,
     "rollBorderRadius": 20,
     "terminalSize": 15
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 231
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 216
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 217
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 202
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 262,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 217
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 202
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 262,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 217
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 202
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 262,
+          "text": "Switching off"
+        }
+      }
+    }
   }
 }

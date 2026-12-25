@@ -1,10 +1,19 @@
 {
- "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). exceptions name text pairs that a firmware rule keeps under their contrast floor, with the reason.",
+ "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures stack (order, gaps between ink in px, cap top to baseline for text; anchored by the middle, top or bottom at `at`). exceptions name text pairs that a firmware rule keeps under their contrast floor, with the reason.",
  "variants": {
   "1-paper.json": {
    "unit": 4,
-   "type": [20, 25],
+   "type": [20, 25, 50],
    "character": "A notebook page: warm paper, ink and a brick-red margin rule; Crimson.",
+   "boot": {
+    "order": ["title", "line", "caption"],
+    "gaps": {
+     "title-line": 20,
+     "line-caption": 16
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "paper": {
      "name": "Paper",
@@ -63,8 +72,17 @@
   },
   "2-mustard.json": {
    "unit": 4,
-   "type": [18, 22],
+   "type": [18, 22, 44],
    "character": "Charcoal cards and a mustard block for whatever is chosen; Lato.",
+   "boot": {
+    "order": ["line", "title", "caption"],
+    "gaps": {
+     "line-title": 20,
+     "title-caption": 16
+    },
+    "anchor": "bottom",
+    "at": 440
+   },
    "colours": {
     "charcoal": {
      "name": "Charcoal",
@@ -123,6 +141,14 @@
    "unit": 4,
    "type": [16, 20, 24],
    "character": "Black, white and greys on even lightness steps, one large icon at a time; Space Mono.",
+   "boot": {
+    "order": ["title", "line", "caption"],
+    "gaps": {
+     "title-caption": 16
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "black": {
      "name": "Black",
@@ -166,6 +192,15 @@
    "unit": 4,
    "type": [18, 22, 34],
    "character": "A rail of icons with the name large beside it; cool mist, slate, railway green; Varela Round.",
+   "boot": {
+    "order": ["title", "line", "caption"],
+    "gaps": {
+     "title-line": 16,
+     "line-caption": 16
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "mist": {
      "name": "Mist",
@@ -231,6 +266,15 @@
    "unit": 4,
    "type": [16, 20, 56],
    "character": "A theatre sign at night: violet, cream type, one coral bulb; Archivo Black.",
+   "boot": {
+    "order": ["caption", "title", "line"],
+    "gaps": {
+     "caption-title": 20,
+     "title-line": 20
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "ink": {
      "name": "Ink",
@@ -289,6 +333,15 @@
    "unit": 4,
    "type": [14, 18, 22, 26],
    "character": "A frosted panel on a cold sky, a cobalt tile for the chosen item; Lato.",
+   "boot": {
+    "order": ["title", "line", "caption"],
+    "gaps": {
+     "title-line": 16,
+     "line-caption": 16
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "haze": {
      "name": "Haze",
@@ -354,6 +407,15 @@
    "unit": 4,
    "type": [18, 22, 34],
    "character": "Deep-sea teal, sand and a low sun; a carousel of cards; Varela Round.",
+   "boot": {
+    "order": ["line", "title", "caption"],
+    "gaps": {
+     "line-title": 20,
+     "title-caption": 16
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "abyss": {
      "name": "Abyss",
@@ -407,6 +469,15 @@
    "unit": 4,
    "type": [16, 20],
    "character": "A bookkeeper's page: warm grey paper, ink, forest green; Atkinson Hyperlegible Bold.",
+   "boot": {
+    "order": ["title", "line", "caption"],
+    "gaps": {
+     "title-line": 12,
+     "line-caption": 12
+    },
+    "anchor": "middle",
+    "at": 240
+   },
    "colours": {
     "stone": {
      "name": "Stone",
@@ -462,6 +533,16 @@
    "unit": 4,
    "type": [16, 20],
    "character": "A phosphor terminal: one hue in five steps of light; Space Mono.",
+   "boot": {
+    "order": ["title", "caption", "line"],
+    "gaps": {
+     "title-caption": 16,
+     "caption-line": 16,
+     "title-line": 16
+    },
+    "anchor": "top",
+    "at": 40
+   },
    "colours": {
     "night": {
      "name": "Night",
