@@ -393,7 +393,7 @@ function consoleFont(env, size, panel = false) {
       const src = panel && size !== PANEL_DEFAULT_SIZE ? scaleEm(bytes, PANEL_DEFAULT_SIZE / size) : bytes;
       f = tinyTtf(src, panel ? PANEL_DEFAULT_SIZE : size);
     } catch {
-      f = null; // outlines the port does not read yet (CFF): see label()
+      f = null; // a font stb_truetype would refuse: see label()
     }
     per.set(key, f);
   }

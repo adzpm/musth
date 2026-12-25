@@ -62,12 +62,13 @@ function refOutput(font) {
   return lines.join('\n') + '\n';
 }
 
-test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled font and size', async () => {
+test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled font, a CFF font and every size', async () => {
   const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
   const entries = Object.entries(vectors.outputs);
   assert.ok(entries.length >= 40);
   // A legacy kern table (every bundled font kerns through GPOS).
   assert.ok(entries.some(([k]) => k.startsWith('tests/fonts/arvo/')), 'a font with a kern table is covered');
+  assert.ok(entries.some(([k]) => k.endsWith('.otf@20')), 'a CFF font is covered');
   const cache = new Map();
   for (const [key, want] of entries) {
     const [file, size] = key.split('@');

@@ -79,7 +79,7 @@ cc -O1 -ffp-contract=off -w -include "$here/libm-shim.h" -DPLUTOVG_BUILD -DPLUTO
 
 sum() { shasum -a 256 | cut -d' ' -f1; }
 # The bundled fonts, and fonts kept for the tests only (tests/fonts/).
-fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf | sort)
+fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf tests/fonts/*/*.otf | sort)
 {
   printf '{\n  "stb_truetype": "%s",\n  "outputs": {\n' "$STB_COMMIT"
   first=1

@@ -3,7 +3,7 @@
 // tiny_ttf calls it in the muOS 2606.0 frontend. Every float operation is
 // rounded to IEEE single precision (Math.fround) in the order the C code
 // performs it, so the 8-bit coverage matches the C build bit for bit.
-// Glyph outlines from glyf only (CFF/OTF outlines are not ported yet).
+// Outlines come from glyf (TrueType) or from CFF Type 2 charstrings (OTF).
 
 import { checkTime, OutOfTime, now } from './deadline.js';
 
@@ -57,7 +57,9 @@ export function initFont(bytes) {
   info.gpos = findTable(d, 'GPOS');
   info.gsub = findTable(d, 'GSUB'); // only looked at, never applied
   if (!cmap || !info.head || !info.hhea || !info.hmtx) throw new Error('not a TrueType font stb_truetype accepts');
-  if (!info.glyf || !info.loca) throw new Error('CFF outlines are not supported by this port');
+  if (info.glyf) {
+    if (!info.loca) throw new Error('not a TrueType font stb_truetype accepts');
+  } else if (!initCff(info, d)) throw new Error('not a font stb_truetype accepts');
   const maxp = findTable(d, 'maxp');
   info.numGlyphs = maxp ? u16(d, maxp + 4) : 0xffff;
   info.indexMap = 0;
@@ -143,6 +145,15 @@ function glyfOffset(info, g) {
 }
 
 export function glyphBox(info, g) {
+  if (info.cff) {
+    // stbtt_GetGlyphBox reports success for CFF even when the charstring fails.
+    let box = info.boxes.get(g);
+    if (box) return box;
+    const c = runCharstring(info, g, true);
+    box = c ? { x0: c.minX, y0: c.minY, x1: c.maxX, y1: c.maxY } : { x0: 0, y0: 0, x1: 0, y1: 0 };
+    info.boxes.set(g, box);
+    return box;
+  }
   const o = glyfOffset(info, g);
   if (o < 0) return null;
   const d = info.data;
@@ -264,10 +275,14 @@ export function glyphKernAdvance(info, g1, g2) {
 
 // ---------------------------------------------------------------- outlines
 
-const VMOVE = 1, VLINE = 2, VCURVE = 3;
+const VMOVE = 1, VLINE = 2, VCURVE = 3, VCUBIC = 4;
 const i16 = (v) => ((v << 16) >> 16);
 
 function glyphShape(info, g) {
+  if (info.cff) {
+    const c = runCharstring(info, g, false);
+    return c ? c.verts : [];
+  }
   const d = info.data, o = glyfOffset(info, g);
   if (o < 0) return [];
   const nc = s16(d, o);
@@ -359,6 +374,334 @@ function glyphShape(info, g) {
   return out;
 }
 
+// ---------------------------------------------------------------- CFF
+
+// stbtt__buf: a window on the font data with a read cursor.
+function buf(d, off, size) { return { d, off, size, cursor: 0 }; }
+const NOBUF = () => buf(null, 0, 0);
+function get8(b) { return b.cursor >= b.size ? 0 : b.d[b.off + b.cursor++]; }
+function peek8(b) { return b.cursor >= b.size ? 0 : b.d[b.off + b.cursor]; }
+function seek(b, o) { b.cursor = o > b.size || o < 0 ? b.size : o; }
+function skip(b, o) { seek(b, b.cursor + o); }
+function getN(b, n) { let v = 0; for (let i = 0; i < n; i++) v = ((v << 8) | get8(b)) >>> 0; return v; }
+function range(b, o, s) {
+  if (o < 0 || s < 0 || o > b.size || s > b.size - o) return NOBUF();
+  return buf(b.d, b.off + o, s);
+}
+function cffGetIndex(b) {
+  const start = b.cursor, count = getN(b, 2);
+  if (count) {
+    const offsize = get8(b);
+    skip(b, offsize * count);
+    skip(b, getN(b, offsize) - 1);
+  }
+  return range(b, start, b.cursor - start);
+}
+// stbtt__cff_int, as the uint32 it returns.
+function cffInt(b) {
+  const b0 = get8(b);
+  if (b0 >= 32 && b0 <= 246) return (b0 - 139) >>> 0;
+  if (b0 >= 247 && b0 <= 250) return ((b0 - 247) * 256 + get8(b) + 108) >>> 0;
+  if (b0 >= 251 && b0 <= 254) return (-(b0 - 251) * 256 - get8(b) - 108) >>> 0;
+  if (b0 === 28) return getN(b, 2);
+  if (b0 === 29) return getN(b, 4);
+  return 0;
+}
+function skipOperand(b) {
+  if (peek8(b) === 30) {
+    skip(b, 1);
+    while (b.cursor < b.size) {
+      const v = get8(b);
+      if ((v & 0xf) === 0xf || v >> 4 === 0xf) break;
+    }
+  } else cffInt(b);
+}
+function dictGet(b, key) {
+  seek(b, 0);
+  while (b.cursor < b.size) {
+    const start = b.cursor;
+    while (peek8(b) >= 28) skipOperand(b);
+    const end = b.cursor;
+    let op = get8(b);
+    if (op === 12) op = get8(b) | 0x100;
+    if (op === key) return range(b, start, end - start);
+  }
+  return range(b, 0, 0);
+}
+function dictInts(b, key, n, out) {
+  const ops = dictGet(b, key);
+  for (let i = 0; i < n && ops.cursor < ops.size; i++) out[i] = cffInt(ops);
+}
+function indexCount(b) { seek(b, 0); return getN(b, 2); }
+function indexGet(b0, i) {
+  const b = { ...b0 };
+  seek(b, 0);
+  const count = getN(b, 2), offsize = get8(b);
+  skip(b, i * offsize);
+  const start = getN(b, offsize), end = getN(b, offsize);
+  return range(b, 2 + (count + 1) * offsize + start, end - start);
+}
+function getSubrs(cff0, fontdict) {
+  const cff = { ...cff0 }, loc = [0, 0], off = [0];
+  dictInts({ ...fontdict }, 18, 2, loc);
+  if (!loc[1] || !loc[0]) return NOBUF();
+  const pdict = range(cff, loc[1], loc[0]);
+  dictInts(pdict, 19, 1, off);
+  if (!off[0]) return NOBUF();
+  seek(cff, loc[1] + off[0]);
+  return cffGetIndex(cff);
+}
+
+// The CFF part of stbtt_InitFont_internal (Type 2 charstrings only).
+function initCff(info, d) {
+  const at = findTable(d, 'CFF ');
+  if (!at) return false;
+  info.fontdicts = NOBUF();
+  info.fdselect = NOBUF();
+  info.cff = buf(d, at, d.length - at);
+  info.boxes = new Map();
+  const b = { ...info.cff };
+  skip(b, 2);
+  seek(b, get8(b));
+  cffGetIndex(b); // name INDEX
+  const topdict = indexGet(cffGetIndex(b), 0);
+  cffGetIndex(b); // string INDEX
+  info.gsubrs = cffGetIndex(b);
+  const charstrings = [0], cstype = [2], fdarrayoff = [0], fdselectoff = [0];
+  dictInts(topdict, 17, 1, charstrings);
+  dictInts(topdict, 0x100 | 6, 1, cstype);
+  dictInts(topdict, 0x100 | 36, 1, fdarrayoff);
+  dictInts(topdict, 0x100 | 37, 1, fdselectoff);
+  info.subrs = getSubrs(b, topdict);
+  if (cstype[0] !== 2 || charstrings[0] === 0) return false;
+  if (fdarrayoff[0]) {
+    if (!fdselectoff[0]) return false;
+    seek(b, fdarrayoff[0]);
+    info.fontdicts = cffGetIndex(b);
+    info.fdselect = range(b, fdselectoff[0], b.size - fdselectoff[0]);
+  }
+  seek(b, charstrings[0]);
+  info.charstrings = cffGetIndex(b);
+  return true;
+}
+
+function getSubr(idx, n) {
+  const count = indexCount({ ...idx });
+  const bias = count >= 33900 ? 32768 : count >= 1240 ? 1131 : 107;
+  n += bias;
+  if (n < 0 || n >= count) return NOBUF();
+  return indexGet(idx, n);
+}
+
+function cidGlyphSubrs(info, g) {
+  const fd = { ...info.fdselect };
+  let sel = -1;
+  seek(fd, 0);
+  const fmt = get8(fd);
+  if (fmt === 0) {
+    skip(fd, g);
+    sel = get8(fd);
+  } else if (fmt === 3) {
+    const n = getN(fd, 2);
+    let start = getN(fd, 2);
+    for (let i = 0; i < n; i++) {
+      const v = get8(fd), end = getN(fd, 2);
+      if (g >= start && g < end) { sel = v; break; }
+      start = end;
+    }
+  }
+  return getSubrs(info.cff, indexGet(info.fontdicts, sel));
+}
+
+// stbtt__run_charstring with an stbtt__csctx: the outline (bounds = false)
+// or the integer bounds (bounds = true), or null where stb gives up.
+function runCharstring(info, g, bounds) {
+  const c = { started: false, firstX: 0, firstY: 0, x: 0, y: 0, minX: 0, maxX: 0, minY: 0, maxY: 0, verts: [], n: 0 };
+  const track = (x, y) => {
+    if (x > c.maxX || !c.started) c.maxX = x;
+    if (y > c.maxY || !c.started) c.maxY = y;
+    if (x < c.minX || !c.started) c.minX = x;
+    if (y < c.minY || !c.started) c.minY = y;
+    c.started = true;
+  };
+  const v = (type, x, y, cx, cy, cx1, cy1) => {
+    if (bounds) {
+      track(x, y);
+      if (type === VCUBIC) { track(cx, cy); track(cx1, cy1); }
+    } else c.verts.push({ type, x: i16(x), y: i16(y), cx: i16(cx), cy: i16(cy), cx1: i16(cx1), cy1: i16(cy1) });
+    c.n++;
+  };
+  const closeShape = () => {
+    if (c.firstX !== c.x || c.firstY !== c.y) v(VLINE, Math.trunc(c.firstX), Math.trunc(c.firstY), 0, 0, 0, 0);
+  };
+  const moveTo = (dx, dy) => {
+    closeShape();
+    c.firstX = c.x = f(c.x + dx);
+    c.firstY = c.y = f(c.y + dy);
+    v(VMOVE, Math.trunc(c.x), Math.trunc(c.y), 0, 0, 0, 0);
+  };
+  const lineTo = (dx, dy) => {
+    c.x = f(c.x + dx);
+    c.y = f(c.y + dy);
+    v(VLINE, Math.trunc(c.x), Math.trunc(c.y), 0, 0, 0, 0);
+  };
+  const curveTo = (dx1, dy1, dx2, dy2, dx3, dy3) => {
+    const cx1 = f(c.x + dx1), cy1 = f(c.y + dy1);
+    const cx2 = f(cx1 + dx2), cy2 = f(cy1 + dy2);
+    c.x = f(cx2 + dx3);
+    c.y = f(cy2 + dy3);
+    v(VCUBIC, Math.trunc(c.x), Math.trunc(c.y), Math.trunc(cx1), Math.trunc(cy1), Math.trunc(cx2), Math.trunc(cy2));
+  };
+
+  let inHeader = true, maskbits = 0, sp = 0, hasSubrs = false;
+  const s = new Float32Array(48), stack = [];
+  let subrs = info.subrs;
+  let b = indexGet(info.charstrings, g);
+  while (b.cursor < b.size) {
+    let i = 0, clear = true;
+    const b0 = get8(b);
+    switch (b0) {
+      case 0x13: case 0x14: // hintmask, cntrmask
+        if (inHeader) maskbits += sp >> 1;
+        inHeader = false;
+        skip(b, (maskbits + 7) >> 3);
+        break;
+      case 0x01: case 0x03: case 0x12: case 0x17: // stems
+        maskbits += sp >> 1;
+        break;
+      case 0x15: // rmoveto
+        inHeader = false;
+        if (sp < 2) return null;
+        moveTo(s[sp - 2], s[sp - 1]);
+        break;
+      case 0x04: // vmoveto
+        inHeader = false;
+        if (sp < 1) return null;
+        moveTo(0, s[sp - 1]);
+        break;
+      case 0x16: // hmoveto
+        inHeader = false;
+        if (sp < 1) return null;
+        moveTo(s[sp - 1], 0);
+        break;
+      case 0x05: // rlineto
+        if (sp < 2) return null;
+        for (; i + 1 < sp; i += 2) lineTo(s[i], s[i + 1]);
+        break;
+      case 0x06: case 0x07: { // hlineto, vlineto: alternating
+        if (sp < 1) return null;
+        let vert = b0 === 0x07;
+        for (; i < sp; i++, vert = !vert) {
+          if (vert) lineTo(0, s[i]); else lineTo(s[i], 0);
+        }
+        break;
+      }
+      case 0x1e: case 0x1f: { // vhcurveto, hvcurveto: alternating
+        if (sp < 4) return null;
+        let horiz = b0 === 0x1f;
+        for (; i + 3 < sp; i += 4, horiz = !horiz) {
+          const last = sp - i === 5 ? s[i + 4] : 0;
+          if (horiz) curveTo(s[i], 0, s[i + 1], s[i + 2], last, s[i + 3]);
+          else curveTo(0, s[i], s[i + 1], s[i + 2], s[i + 3], last);
+        }
+        break;
+      }
+      case 0x08: // rrcurveto
+        if (sp < 6) return null;
+        for (; i + 5 < sp; i += 6) curveTo(s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]);
+        break;
+      case 0x18: // rcurveline
+        if (sp < 8) return null;
+        for (; i + 5 < sp - 2; i += 6) curveTo(s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]);
+        if (i + 1 >= sp) return null;
+        lineTo(s[i], s[i + 1]);
+        break;
+      case 0x19: // rlinecurve
+        if (sp < 8) return null;
+        for (; i + 1 < sp - 6; i += 2) lineTo(s[i], s[i + 1]);
+        if (i + 5 >= sp) return null;
+        curveTo(s[i], s[i + 1], s[i + 2], s[i + 3], s[i + 4], s[i + 5]);
+        break;
+      case 0x1a: case 0x1b: { // vvcurveto, hhcurveto
+        if (sp < 4) return null;
+        let fv = 0;
+        if (sp & 1) { fv = s[i]; i++; }
+        for (; i + 3 < sp; i += 4) {
+          if (b0 === 0x1b) curveTo(s[i], fv, s[i + 1], s[i + 2], s[i + 3], 0);
+          else curveTo(fv, s[i], s[i + 1], s[i + 2], 0, s[i + 3]);
+          fv = 0;
+        }
+        break;
+      }
+      case 0x0a: // callsubr
+        if (!hasSubrs) {
+          if (info.fdselect.size) subrs = cidGlyphSubrs(info, g);
+          hasSubrs = true;
+        }
+      // falls through
+      case 0x1d: { // callgsubr
+        if (sp < 1) return null;
+        const n = Math.trunc(s[--sp]);
+        if (stack.length >= 10) return null;
+        stack.push(b);
+        b = getSubr(b0 === 0x0a ? subrs : info.gsubrs, n);
+        if (b.size === 0) return null;
+        b.cursor = 0;
+        clear = false;
+        break;
+      }
+      case 0x0b: // return
+        if (stack.length <= 0) return null;
+        b = stack.pop();
+        clear = false;
+        break;
+      case 0x0e: // endchar
+        closeShape();
+        return c;
+      case 0x0c: { // two-byte escape: the flex family, always drawn as curves
+        const b1 = get8(b);
+        if (b1 === 0x22) { // hflex
+          if (sp < 7) return null;
+          curveTo(s[0], 0, s[1], s[2], s[3], 0);
+          curveTo(s[4], 0, s[5], -s[2], s[6], 0);
+        } else if (b1 === 0x23) { // flex
+          if (sp < 13) return null;
+          curveTo(s[0], s[1], s[2], s[3], s[4], s[5]);
+          curveTo(s[6], s[7], s[8], s[9], s[10], s[11]);
+        } else if (b1 === 0x24) { // hflex1
+          if (sp < 9) return null;
+          curveTo(s[0], s[1], s[2], s[3], s[4], 0);
+          curveTo(s[5], 0, s[6], s[7], s[8], -f(f(s[1] + s[3]) + s[7]));
+        } else if (b1 === 0x25) { // flex1
+          if (sp < 11) return null;
+          const dx = f(f(f(f(s[0] + s[2]) + s[4]) + s[6]) + s[8]);
+          const dy = f(f(f(f(s[1] + s[3]) + s[5]) + s[7]) + s[9]);
+          let dx6 = s[10], dy6 = s[10];
+          if (Math.abs(dx) > Math.abs(dy)) dy6 = -dy; else dx6 = -dx;
+          curveTo(s[0], s[1], s[2], s[3], s[4], s[5]);
+          curveTo(s[6], s[7], s[8], s[9], dx6, dy6);
+        } else return null;
+        break;
+      }
+      default: {
+        if (b0 !== 255 && b0 !== 28 && b0 < 32) return null;
+        let val;
+        if (b0 === 255) val = f(f(getN(b, 4) | 0) / 0x10000);
+        else {
+          skip(b, -1);
+          val = i16(cffInt(b));
+        }
+        if (sp >= 48) return null;
+        s[sp++] = val;
+        clear = false;
+        break;
+      }
+    }
+    if (clear) sp = 0;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- flattening
 
 function tesselateCurve(pts, x0, y0, x1, y1, x2, y2, flat2, n) {
@@ -376,6 +719,28 @@ function tesselateCurve(pts, x0, y0, x1, y1, x2, y2, flat2, n) {
   }
 }
 
+function tesselateCubic(pts, x0, y0, x1, y1, x2, y2, x3, y3, flat2, n) {
+  const dx0 = f(x1 - x0), dy0 = f(y1 - y0);
+  const dx1 = f(x2 - x1), dy1 = f(y2 - y1);
+  const dx2 = f(x3 - x2), dy2 = f(y3 - y2);
+  const dx = f(x3 - x0), dy = f(y3 - y0);
+  // The lengths are summed in double (STBTT_sqrt is sqrt), then stored as float.
+  const longlen = f(Math.sqrt(f(f(dx0 * dx0) + f(dy0 * dy0))) + Math.sqrt(f(f(dx1 * dx1) + f(dy1 * dy1))) + Math.sqrt(f(f(dx2 * dx2) + f(dy2 * dy2))));
+  const shortlen = f(Math.sqrt(f(f(dx * dx) + f(dy * dy))));
+  const flatness2 = f(f(longlen * longlen) - f(shortlen * shortlen));
+  if (n > 16) return;
+  if (flatness2 > flat2) {
+    const x01 = f(f(x0 + x1) / 2), y01 = f(f(y0 + y1) / 2);
+    const x12 = f(f(x1 + x2) / 2), y12 = f(f(y1 + y2) / 2);
+    const x23 = f(f(x2 + x3) / 2), y23 = f(f(y2 + y3) / 2);
+    const xa = f(f(x01 + x12) / 2), ya = f(f(y01 + y12) / 2);
+    const xb = f(f(x12 + x23) / 2), yb = f(f(y12 + y23) / 2);
+    const mx = f(f(xa + xb) / 2), my = f(f(ya + yb) / 2);
+    tesselateCubic(pts, x0, y0, x01, y01, xa, ya, mx, my, flat2, n + 1);
+    tesselateCubic(pts, mx, my, xb, yb, x23, y23, x3, y3, flat2, n + 1);
+  } else pts.push(x3, y3);
+}
+
 function flattenCurves(verts, flatness) {
   const flat2 = f(flatness * flatness);
   const contours = [];
@@ -391,6 +756,9 @@ function flattenCurves(verts, flatness) {
       pts.push(x, y);
     } else if (v.type === VCURVE) {
       tesselateCurve(pts, x, y, v.cx, v.cy, v.x, v.y, flat2, 0);
+      x = v.x; y = v.y;
+    } else if (v.type === VCUBIC) {
+      tesselateCubic(pts, x, y, v.cx, v.cy, v.cx1, v.cy1, v.x, v.y, flat2, 0);
       x = v.x; y = v.y;
     }
   }
