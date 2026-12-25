@@ -13,7 +13,7 @@ import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
-import { ICONS } from './icons.js';
+import { ICONS, builtInIcon } from './icons.js';
 import { GLYPHS } from './glyphs.js';
 import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath, splashPath } from './defs.js';
 export { overlayAllowed, overlayScreens };
@@ -1140,7 +1140,7 @@ export function partSections(part) {
   const key = iconKeyOf(part);
   if (key) {
     shape.unshift(iconRow(key));
-    for (const spec of specsFor('icons.tint')) shape.push(specRow(spec));
+    for (const path of ['icons.set', 'icons.tint']) for (const spec of specsFor(path)) shape.push(specRow(spec));
   }
   return { title, note, colour, shape, text, textNote: part.id === 'menuPictures' ? 'Text drawn into the pictures does not follow the console\'s language or font setting.' : tnote };
 }
@@ -2063,7 +2063,8 @@ export function iconLibrary() {
   const count = el('span', 'dim');
   head.append(filter, count);
   const body = el('div', 'library-body');
-  wrap.append(head, body, el('p', 'dim', 'Click an icon to replace it with an SVG or PNG. “musth” icons are drawn by this builder; “system” ones come from the console unless you supply a file.'));
+  const note = el('p', 'dim');
+  wrap.append(head, body, note);
   const groups = new Map();
   const add = (g, n) => {
     if (!groups.has(g)) groups.set(g, new Set());
@@ -2127,9 +2128,11 @@ export function iconLibrary() {
   let sig = '';
   const paint = async () => {
     const t = state.theme;
-    const now = JSON.stringify([t.colors, t.links, t.overrides, t.icons.tint, t.icons.stroke, Object.keys(t.icons.custom).map((k) => k + t.icons.custom[k].length)]);
+    const now = JSON.stringify([t.colors, t.links, t.overrides, t.icons.tint, t.icons.stroke, t.icons.set, t.icons.buttons, Object.keys(t.icons.custom).map((k) => k + t.icons.custom[k].length)]);
     if (now === sig) return;
     sig = now;
+    const setName = t.icons.set === 'bootstrap' ? 'Bootstrap Icons' : 'musth';
+    note.textContent = `Click an icon to replace it with an SVG or PNG. The built-in ones are the theme’s icon set (${t.icons.set === 'bootstrap' ? 'Bootstrap Icons, MIT; the A, B, X, Y, Z, Menu and D-pad button marks are drawn for musth on its circle' : 'line icons drawn for musth'}); “system” ones come from the console unless you supply a file.`;
     const custom = await customIconMap(t);
     for (const e of tiles) {
       const ctx = e.c.getContext('2d');
@@ -2139,7 +2142,7 @@ export function iconLibrary() {
       const colour = tileColour(e.group, e.name);
       const tint = t.icons.tint || e.group === 'header';
       const user = custom.get(e.key);
-      const builtIn = ICONS[e.group] && ICONS[e.group][e.name];
+      const builtIn = builtInIcon(t.icons, e.group, e.name);
       if (user) {
         const iw = user.img.naturalWidth || 1;
         const ih = user.img.naturalHeight || 1;
@@ -2159,8 +2162,10 @@ export function iconLibrary() {
         } else ctx.drawImage(user.img, 40 - w / 2, 40 - h / 2, w, h);
         e.st.textContent = 'yours';
       } else if (builtIn) {
-        drawIcon(ctx, builtIn, 12, 12, 56, tint ? colour : col(t, 'listIcon.normal'), t.icons.stroke);
-        e.st.textContent = 'musth';
+        // Bootstrap Icons at 4 px a unit, musth's at their usual 56.
+        const px = builtIn.box === 16 ? 64 : 56;
+        drawIcon(ctx, builtIn, (80 - px) / 2, (80 - px) / 2, px, tint ? colour : col(t, 'listIcon.normal'), t.icons.stroke);
+        e.st.textContent = setName === 'musth' ? 'musth' : builtIn.drawn ? 'musth mark' : 'Bootstrap';
       } else {
         ctx.strokeStyle = colour;
         ctx.globalAlpha = 0.5;
@@ -2176,7 +2181,7 @@ export function iconLibrary() {
       }
       e.tile.classList.toggle('replaced', Boolean(user));
       e.back.hidden = !user;
-      e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? 'drawn by musth' : "the console's system icon"}${e.key === 'header/battery' ? ' (all battery levels)' : ''}. Click to replace.`;
+      e.tile.title = `${e.key}: ${user ? 'your file' : builtIn ? (setName === 'musth' ? 'drawn by musth' : builtIn.drawn ? 'drawn for musth on Bootstrap’s circle' : 'Bootstrap Icons') : "the console's system icon"}${e.key === 'header/battery' ? ' (all battery levels)' : ''}. Click to replace.`;
     }
   };
   return track(wrap, () => {

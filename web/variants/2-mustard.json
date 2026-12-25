@@ -79,7 +79,7 @@
     "layout": "grid",
     "labels": "current",
     "cellRadius": 12,
-    "iconSize": 60,
+    "iconSize": 64,
     "cellAlpha": 255
   },
   "header": {
@@ -94,7 +94,9 @@
     "hints": "left"
   },
   "icons": {
-    "stroke": 1.6
+    "stroke": 1.6,
+    "set": "bootstrap",
+    "buttons": "disc"
   },
   "boxart": {
     "listWidth": 372
@@ -278,7 +280,10 @@
     "rollRadius": 8,
     "rollSelectRadius": 8,
     "rollBorderRadius": 12,
-    "labelPadTop": 4
+    "labelPadTop": 4,
+    "listIconSize": 32,
+    "hintIconSize": 24,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {

@@ -6,7 +6,7 @@
 import { draw, drawPicture, state } from '/ui.js';
 import { normalize, col, layout, SLOTS } from '/scheme.js';
 import { lineBox, drawIcon, hintPositions } from '/render.js';
-import { ICONS } from '/icons.js';
+import { builtInIcon } from '/icons.js';
 
 const W = 640;
 const H = 480;
@@ -234,7 +234,7 @@ export async function optics(theme) {
     const gy = Math.floor((ih - gs) / 2);
     const ink = {};
     for (const [group, name] of [['muxplore', 'rom'], ['muxconfig', 'general'], ['muxlaunch', 'explore']]) {
-      const parts = ICONS[group] && ICONS[group][name];
+      const parts = builtInIcon(t.icons, group, name);
       if (!parts) continue;
       const k = iconInk(parts, gs, t.icons.stroke);
       ink[`${group}/${name}`] = { top: gy + k.top, bottom: gy + k.bottom, centre: gy + (k.top + k.bottom + 1) / 2, offFromText: gy + (k.top + k.bottom + 1) / 2 - row.centre };
@@ -245,13 +245,14 @@ export async function optics(theme) {
   const hh = L.header.h;
   const head = await textIn(t.font.header, 0, hh, L.headerText.shift);
   out.header = { h: hh, capTop: head.capTop, baseline: head.base, textOff: head.off };
-  const batt = iconInk(ICONS.header.capacity_80, hh, t.icons.stroke);
-  out.header.batteryInkOffFromText = Math.floor((hh - hh) / 2) + (batt.top + batt.bottom + 1) / 2 - head.centre;
+  const bs = L.header.glyph;
+  const batt = iconInk(builtInIcon(t.icons, 'header', 'capacity_80'), bs, t.icons.stroke);
+  out.header.batteryInkOffFromText = Math.floor((hh - bs) / 2) + (batt.top + batt.bottom + 1) / 2 - head.centre;
   // Footer: hint text and glyph.
   const fh = L.footer.h;
   const foot = await textIn(t.font.footer, 0, fh, L.hint.textShift);
   const px = L.hint.iconPx;
-  const gl = iconInk(ICONS.footer.a, px, t.icons.stroke);
+  const gl = iconInk(builtInIcon(t.icons, 'footer', 'a'), px, t.icons.stroke);
   const gy = Math.floor((fh - px) / 2);
   out.footer = { h: fh, iconPx: px, capTop: foot.capTop, baseline: foot.base, textOff: foot.off, glyphOffFromText: gy + (gl.top + gl.bottom + 1) / 2 - foot.centre, glyphInk: [gy + gl.top, gy + gl.bottom] };
   // Counter: list font, centred in its badge.

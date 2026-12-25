@@ -653,7 +653,7 @@
           "gap": 8,
           "radius": 8,
           "border": 1,
-          "icon": 60,
+          "icon": 64,
           "x": 0,
           "y": 64,
           "fillAlpha": 255,
@@ -754,7 +754,9 @@
   "icons": {
     "stroke": 1.75,
     "tint": true,
-    "custom": {}
+    "custom": {},
+    "set": "bootstrap",
+    "buttons": "ring"
   },
   "boxart": {
     "listWidth": 380
@@ -926,7 +928,7 @@
     "headerTextPadTop": 1,
     "headerTextPadBottom": 0,
     "hintSpacing": 12,
-    "hintIconSize": 0,
+    "hintIconSize": 16,
     "footerTextPadTop": 1,
     "footerTextPadBottom": 0,
     "listTop": 0,
@@ -934,7 +936,7 @@
     "listTextPadRight": 8,
     "listAlign": "left",
     "glyphGap": 12,
-    "listIconSize": 0,
+    "listIconSize": 32,
     "itemMarkWidth": null,
     "boxartRadius": null,
     "cellSize": null,
@@ -976,7 +978,8 @@
     "rollRadius": 4,
     "rollSelectRadius": 4,
     "rollBorderRadius": 8,
-    "terminalSize": 15
+    "terminalSize": 15,
+    "headerIconSize": 32
   },
   "boot": {
     "bootlogo": {
