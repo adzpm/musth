@@ -891,7 +891,8 @@
     "hint.menu.text": "glow"
   },
   "overrides": {
-    "bar.borderAlpha": 255
+    "bar.borderAlpha": 255,
+    "charge.fillAlpha": 0
   },
   "geo": {
     "counterRadius": 0,
@@ -907,11 +908,11 @@
     "titleAlign": "center",
     "titlePadLeft": 16,
     "titlePadRight": 16,
-    "headerTextPadTop": 0,
+    "headerTextPadTop": 1,
     "headerTextPadBottom": 0,
     "hintSpacing": 4,
     "hintIconSize": 0,
-    "footerTextPadTop": 0,
+    "footerTextPadTop": 1,
     "footerTextPadBottom": 0,
     "listTop": 0,
     "listTextPadTop": 0,
@@ -984,7 +985,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": -1,
           "size": 16,
           "y": 280,
           "text": ""
@@ -1012,7 +1013,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": -1,
           "size": 16,
           "y": 65,
           "text": "charging"
@@ -1040,7 +1041,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": -1,
           "size": 16,
           "y": 65,
           "text": "restarting"
@@ -1068,7 +1069,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": -1,
           "size": 16,
           "y": 65,
           "text": "switching off"

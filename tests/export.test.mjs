@@ -2344,7 +2344,8 @@ const R = await import('../tools/variant-rules.mjs');
 const { oklch: fromOklch, contrast: ratio, over: overlay } = await import('../tools/colour.mjs');
 const { lineBox, fontMetrics, boxArtBox } = await import('../web/render.js');
 const { fontById } = await import('../web/fonts.js');
-const DESIGN = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-design.json'), 'utf8')).variants;
+const DESIGN_FILE = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-design.json'), 'utf8'));
+const DESIGN = DESIGN_FILE.variants;
 
 async function designed() {
   const out = [];
@@ -2450,6 +2451,8 @@ test('variant geometry: every size, padding, margin and radius the variant choos
     on('list content edge', t.list.margin + (t.list.mark === 'none' ? 0 : t.list.markWidth) + t.list.padLeft);
     on('glyphGap', G.glyphGap);
     for (const k of ['clockPadLeft', 'clockPadRight', 'statusPadLeft', 'statusPadRight', 'titlePadLeft', 'titlePadRight', 'msgPadTop', 'msgPadBottom', 'barHeight', 'barY']) on(k, G[k]);
+    // The volume level: on the unit, or a hairline (Noir's 2 px).
+    if (G.barProgressHeight > 2) on('barProgressHeight', G.barProgressHeight);
     // The volume bar: its side margin, and the three equal gaps around the
     // icon and the track inside it (render.js drawBar).
     gutter('bar side margin', (640 - G.barWidth) / 2);
@@ -2505,7 +2508,8 @@ test('variant text sits on the optical middle of its row, header, footer and the
     const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
     const o = R.opticalOffsets(t, lineBox, fontMetrics(bytes), R.capHeight(bytes));
     for (const [k, v] of Object.entries(o)) {
-      assert.ok(v >= -1 && v <= 0.75, `${file}: ${k} text ${v.toFixed(2)} px from the middle`);
+      // Text moves in whole pixels, so half a pixel is always reachable.
+      assert.ok(Math.abs(v) <= DESIGN_FILE.optical.bound + 1e-9, `${file}: ${k} text ${v.toFixed(2)} px from the middle, more than ${DESIGN_FILE.optical.bound}`);
     }
   }
 });
@@ -2552,8 +2556,10 @@ test('variant pictures: the eight states differ only where the focus is, and sta
       if (fixed) {
         // Every tile keeps its box from picture to picture, except the focused
         // one's growth.
-        const boxes = (list, focus) => list.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && o.name !== MENU_ITEMS[focus] && o.name !== MENU_ITEMS[0] && o.name !== MENU_ITEMS[f]).map((o) => key([o.name, o.x, o.y, o.w, o.h, o.r]));
-        assert.deepEqual(boxes(ops, f), boxes(base, 0), `${file}: focus ${f} moves a tile`);
+        // Every tile that is focused in neither picture is the same in both:
+        // its box, icon and name, every value of every drawing operation.
+        const others = (list) => list.filter((o) => TILE_PARTS.has(o.part) && o.name !== MENU_ITEMS[0] && o.name !== MENU_ITEMS[f]).map(key);
+        assert.deepEqual(others(ops), others(base), `${file}: focus ${f} changes a tile that is not the focus`);
       }
       const hh = t.header.height;
       const fh = t.footer.height;
@@ -2627,39 +2633,77 @@ test('header titles are the frontend\'s module titles', () => {
   assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
 });
 
-test('variant boot, charge, reboot and shutdown pictures: drawn, stacked as designed, centred or anchored to the pixel, aligned', async () => {
+test('variant boot, charge, reboot and shutdown pictures: drawn, composed as designed, placed to the pixel, aligned by ink', async () => {
   const { splashOps, SPLASH_ROLES } = await import('../web/scene.js');
+  const shapes = new Set();
   for (const { file, t, d } of await designed()) {
     const f = fontById(t.font.id);
     const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
     const env = { splashOps, lineBox, metrics: fontMetrics(bytes), cap: R.capHeight(bytes) };
     const u = d.unit;
-    assert.ok(d.boot.at % u === 0, `${file}: anchor ${d.boot.at} on the unit`);
-    for (const [k, gap] of Object.entries(d.boot.gaps)) assert.ok(gap % u === 0, `${file}: gap ${k} ${gap} on the unit`);
+    const B = d.boot;
+    assert.ok(B.at % u === 0, `${file}: anchor ${B.at} on the unit`);
+    for (const [k, gap] of Object.entries(B.gaps)) assert.ok(gap % u === 0, `${file}: gap ${k} ${gap} on the unit`);
     for (const role of Object.keys(SPLASH_ROLES)) {
       const b = t.boot[role];
       assert.equal(b.kind, 'drawn', `${file}: ${role} is drawn from the theme`);
       const { title, line, caption } = b.layers;
       assert.ok(line.w % u === 0, `${file}: ${role} line length ${line.w} on the unit`);
-      // The line lines up the way the text does.
       if (line.on) assert.equal(line.align, title.align, `${file}: ${role} line and name aligned alike`);
       if (caption.text) assert.equal(caption.align, title.align, `${file}: ${role} caption and name aligned alike`);
-      // The stack: items in the designed order, the designed gaps between
-      // their ink (within the half pixel a whole-pixel place costs).
       const g = R.splashGroup(t, role, env);
-      const kept = d.boot.order.filter((r) => (r === 'caption' ? Boolean(caption.text) : r === 'line' ? line.on : true));
-      const items = kept.map((r) => g.items.find((i) => i.part === { title: 'bootTitle', line: 'bootLine', caption: 'bootCaption' }[r]));
-      items.slice(1).forEach((it, i) => {
-        const want = d.boot.gaps[`${kept[i]}-${kept[i + 1]}`];
-        const got = it.top - items[i].bottom;
-        assert.ok(Math.abs(got - want) <= 1, `${file}: ${role} ${kept[i]} to ${kept[i + 1]} is ${got.toFixed(1)}, designed ${want}`);
-      });
-      const at = d.boot.anchor === 'middle' ? (g.top + g.bottom) / 2 : d.boot.anchor === 'top' ? g.top : g.bottom;
-      assert.ok(Math.abs(at - d.boot.at) <= 1, `${file}: ${role} ${d.boot.anchor} at ${at.toFixed(1)}, designed ${d.boot.at}`);
-      // Nothing leaves the screen.
-      for (const o of splashOps(b.layers, (s) => col(t, s), t.name, { backdrop: false })) assert.ok(o.y >= 0 && o.y + o.h <= 480 && o.x >= 0 && o.x + o.w <= 640, `${file}: ${role} ${o.part} on the screen`);
+      const item = (r) => g.items.find((i) => i.part === { title: 'bootTitle', line: 'bootLine', caption: 'bootCaption' }[r]);
+      // Vertically: the designed arrangement, within the half pixel a
+      // whole-pixel place costs (1 px allowed).
+      if (B.arrange === 'beside') {
+        const bar = item('line');
+        assert.ok(Math.abs(item('title').top - bar.top) <= 1, `${file}: ${role} name's cap top on the bar's top`);
+        if (caption.text) assert.ok(Math.abs(item('caption').bottom - bar.bottom) <= 1, `${file}: ${role} caption's baseline on the bar's bottom`);
+      } else {
+        const seq = B.arrange === 'label' ? B.order.filter((r) => r !== 'caption') : B.order;
+        const kept = seq.filter((r) => (r === 'caption' ? Boolean(caption.text) : r === 'line' ? line.on : true));
+        const items = kept.map(item);
+        items.slice(1).forEach((it, i) => {
+          const want = B.gaps[`${kept[i]}-${kept[i + 1]}`];
+          const got = it.top - items[i].bottom;
+          assert.ok(Math.abs(got - want) <= 1, `${file}: ${role} ${kept[i]} to ${kept[i + 1]} is ${got.toFixed(1)}, designed ${want}`);
+        });
+        if (B.arrange === 'label' && caption.text) {
+          const bar = item('line');
+          const c = item('caption');
+          assert.ok(Math.abs((c.top + c.bottom) / 2 - (bar.top + bar.bottom) / 2) <= 1, `${file}: ${role} caption centred in its bar`);
+        }
+      }
+      const groupItems = B.arrange === 'label' ? g.items.filter((i) => i.part !== 'bootCaption') : g.items;
+      const top = Math.min(...groupItems.map((i) => i.top));
+      const bottom = Math.max(...groupItems.map((i) => i.bottom));
+      const at = B.anchor === 'middle' ? (top + bottom) / 2 : B.anchor === 'top' ? top : bottom;
+      assert.ok(Math.abs(at - B.at) <= 1, `${file}: ${role} ${B.anchor} at ${at.toFixed(1)}, designed ${B.at}`);
+      // Horizontally, by ink (glyph boxes from the font): a left or right
+      // aligned picture keeps its layers on one column (the line's edge, or
+      // the name's ink beside a bar), within a pixel; a centred one is
+      // centred with nothing moved across.
+      const ops = splashOps(b.layers, (sl) => col(t, sl), t.name, { backdrop: false });
+      const ink = (o) => R.inkSpan(bytes, o.text, o.size, o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2, o.align);
+      const texts = ops.filter((o) => o.op === 'text');
+      const bar = ops.find((o) => o.op === 'line');
+      if (title.align === 'center') {
+        for (const l of [title, line, caption]) assert.equal(l.x, 0, `${file}: ${role} a centred picture moves nothing across`);
+      } else {
+        const edge = title.align === 'left' ? (o) => ink(o).left : (o) => ink(o).right;
+        const column = B.arrange === 'beside' || !bar ? edge(texts[0]) : title.align === 'left' ? bar.x : bar.x + bar.w;
+        for (const o of texts) assert.ok(Math.abs(edge(o) - column) <= 1, `${file}: ${role} ${o.part} ink at ${edge(o).toFixed(1)}, column ${column}`);
+      }
+      for (const o of ops) assert.ok(o.y >= 0 && o.y + o.h <= 480 && o.x >= 0 && o.x + o.w <= 640, `${file}: ${role} ${o.part} on the screen`);
     }
+    // Each variant composes its pictures its own way: the arrangement,
+    // alignment, anchor and the line's shape (short, long or a bar; across or
+    // upright) make a shape no other variant shares.
+    const r = t.boot.reboot.layers;
+    const lineShape = !r.line.on ? 'none' : r.line.thick > r.line.w ? 'upright' : r.line.thick >= 20 ? 'block' : r.line.w >= 400 ? 'long' : 'short';
+    shapes.add(JSON.stringify([B.arrange, r.title.align, B.anchor, B.at, lineShape, B.order.indexOf('line')]));
   }
+  assert.equal(shapes.size, Object.keys(DESIGN).length, 'two variants share a composition');
 });
 
 test('drawn pictures: the line follows an alignment and every layer can move across; the defaults draw as before', async () => {
@@ -2719,6 +2763,40 @@ test('variant volume bar: in the header band it clears the clock and the whole s
       for (const [what, a, b] of [['clock', clockL, clockR], [`status ${JSON.stringify(status)}`, rowL, rowR]]) {
         assert.ok(b + 8 <= x0 || a >= x1 + 8, `${file}: the bar (${x0}..${x1}) meets the ${what} (${Math.round(a)}..${Math.round(b)})`);
       }
+    }
+  }
+});
+
+test('variant files hold only values the page keeps: opening one changes nothing', async () => {
+  // The variants are plain data the page validates like an opened file; a
+  // value it would clamp or drop (out of range, unknown) is a value the
+  // file only pretends to have.
+  const faults = [];
+  const walk = (raw, kept, path) => {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) walk(v, kept && typeof kept === 'object' ? kept[k] : undefined, `${path}.${k}`);
+    } else if (Array.isArray(raw)) {
+      raw.forEach((v, i) => walk(v, Array.isArray(kept) ? kept[i] : undefined, `${path}[${i}]`));
+    } else if (raw !== kept) faults.push(`${path}: ${JSON.stringify(raw)} opens as ${JSON.stringify(kept)}`);
+  };
+  for (const { file, raw } of await designed()) walk(raw, normalize(JSON.parse(JSON.stringify(raw))), file);
+  assert.deepEqual(faults, []);
+});
+
+test('variant charging and loading screens: no decoration meets a band the frontend draws over it', async () => {
+  // muxcharge draws the charging wallpaper, then its text band (a quarter of
+  // the screen, moved by CHARGER_Y_POS) in the charger colour at its
+  // opacity; muxmessage fills the screen. A decoration the band covers is
+  // cut off (a frame without its bottom edge).
+  const { decorOps } = await import('../web/scene.js');
+  for (const { file, t } of await designed()) {
+    const slot = t.wallpaper.screens.charge.kind !== 'same' ? t.wallpaper.screens.charge : t.wallpaper;
+    if (!slot.decor || col(t, 'charge.fillAlpha') === 0) continue;
+    const bh = Math.floor(480 / 4);
+    const by = Math.floor((480 - bh) / 2) + t.geo.chargeY;
+    for (const o of decorOps(slot.layers, () => '#000000', { hh: t.header.height, fh: t.footer.height })) {
+      const meets = o.y < by + bh && by < o.y + o.h;
+      assert.ok(!meets, `${file}: charging ${o.part} (${o.y}..${o.y + o.h}) meets the text band (${by}..${by + bh})`);
     }
   }
 });

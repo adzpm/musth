@@ -1,11 +1,17 @@
 {
- "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures stack (order, gaps between ink in px, cap top to baseline for text; anchored by the middle, top or bottom at `at`). exceptions name text pairs that a firmware rule keeps under their contrast floor, with the reason.",
+ "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). boot is how the drawn boot, charge, reboot and shutdown pictures are composed: arrange is stack (the layers one under another in order, with gaps between ink in px, cap top to baseline for text), label (the caption set inside the line, which is a bar) or beside (the name and caption beside a vertical bar, cap top on its top and baseline on its bottom); anchored by the middle, top or bottom at `at`. exceptions name text pairs a firmware rule keeps under their contrast floor, with the reason (none at present).",
+ "optical": {
+  "bound": 0.5,
+  "why": "Text moves in whole pixels, so the cap height can always be placed within half a pixel of the middle of its row, bar or label; the bound is that half pixel, for every font and size."
+ },
+ "textPositions": "Values that place text by its ink rather than on the grid are not held to the unit: the x and y of text layers in pictures, and the counter's top (a folio on a row's baseline or a band's middle).",
  "variants": {
   "1-paper.json": {
    "unit": 4,
    "type": [20, 25, 50],
    "character": "A notebook page: warm paper, ink and a brick-red margin rule; Crimson.",
    "boot": {
+    "arrange": "stack",
     "order": ["title", "line", "caption"],
     "gaps": {
      "title-line": 20,
@@ -55,6 +61,11 @@
      "roles": ["accent", "accentText", "focusIcon", "error"],
      "oklch": [0.52, 0.135, 35]
     },
+    "ink-deep": {
+     "name": "Ink, deep",
+     "roles": ["keyText"],
+     "oklch": [0.12, 0.01, 75]
+    },
     "moss": {
      "name": "Moss",
      "roles": ["success"],
@@ -66,58 +77,56 @@
      "oklch": [0.66, 0.12, 75]
     }
    },
-   "exceptions": {
-    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
-   }
+   "exceptions": {}
   },
   "2-mustard.json": {
    "unit": 4,
    "type": [18, 22, 44],
    "character": "Charcoal cards and a mustard block for whatever is chosen; Lato.",
    "boot": {
-    "order": ["line", "title", "caption"],
+    "arrange": "label",
+    "order": ["title", "line"],
     "gaps": {
-     "line-title": 20,
-     "title-caption": 16
+     "title-line": 24
     },
-    "anchor": "bottom",
-    "at": 440
+    "anchor": "middle",
+    "at": 240
    },
    "colours": {
     "charcoal": {
      "name": "Charcoal",
      "roles": ["bg", "onAccent"],
-     "oklch": [0.22, 0.004, 85]
+     "oklch": [0.22, 0.006, 250]
     },
     "card": {
      "name": "Charcoal, card",
      "roles": ["raised", "surface", "bgEnd"],
-     "oklch": [0.275, 0.005, 85]
+     "oklch": [0.275, 0.007, 250]
     },
     "lifted": {
      "name": "Charcoal, lifted",
      "roles": ["focusFill"],
-     "oklch": [0.33, 0.006, 85]
+     "oklch": [0.33, 0.008, 250]
     },
     "line": {
      "name": "Line",
      "roles": ["line", "track"],
-     "oklch": [0.43, 0.006, 85]
+     "oklch": [0.43, 0.009, 250]
     },
     "ash": {
      "name": "Ash",
      "roles": ["quiet", "icon"],
-     "oklch": [0.68, 0.008, 85]
+     "oklch": [0.68, 0.01, 250]
     },
     "chalk": {
      "name": "Chalk",
      "roles": ["text", "onDark"],
-     "oklch": [0.925, 0.006, 85]
+     "oklch": [0.925, 0.006, 250]
     },
     "white": {
      "name": "White",
      "roles": ["focusText"],
-     "oklch": [0.99, 0.002, 85]
+     "oklch": [0.99, 0.002, 250]
     },
     "mustard": {
      "name": "Mustard",
@@ -142,12 +151,13 @@
    "type": [16, 20, 24],
    "character": "Black, white and greys on even lightness steps, one large icon at a time; Space Mono.",
    "boot": {
+    "arrange": "stack",
     "order": ["title", "line", "caption"],
     "gaps": {
      "title-caption": 16
     },
     "anchor": "middle",
-    "at": 240
+    "at": 320
    },
    "colours": {
     "black": {
@@ -193,6 +203,7 @@
    "type": [18, 22, 34],
    "character": "A rail of icons with the name large beside it; cool mist, slate, railway green; Varela Round.",
    "boot": {
+    "arrange": "stack",
     "order": ["title", "line", "caption"],
     "gaps": {
      "title-line": 16,
@@ -237,15 +248,20 @@
      "roles": ["text"],
      "oklch": [0.27, 0.022, 250]
     },
-    "rail-green": {
-     "name": "Rail green",
-     "roles": ["accent", "accentText", "focusFill", "success"],
-     "oklch": [0.43, 0.075, 168]
+    "line-violet": {
+     "name": "Line violet",
+     "roles": ["accent", "accentText", "focusFill"],
+     "oklch": [0.43, 0.14, 300]
     },
-    "green-wash": {
-     "name": "Green wash",
+    "violet-wash": {
+     "name": "Violet wash",
      "roles": ["focusWash"],
-     "oklch": [0.89, 0.035, 168]
+     "oklch": [0.9, 0.035, 300]
+    },
+    "signal-green": {
+     "name": "Signal green",
+     "roles": ["success"],
+     "oklch": [0.55, 0.12, 150]
     },
     "amber": {
      "name": "Signal amber",
@@ -258,15 +274,14 @@
      "oklch": [0.52, 0.15, 28]
     }
    },
-   "exceptions": {
-    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
-   }
+   "exceptions": {}
   },
   "5-marquee.json": {
    "unit": 4,
    "type": [16, 20, 56],
    "character": "A theatre sign at night: violet, cream type, one coral bulb; Archivo Black.",
    "boot": {
+    "arrange": "stack",
     "order": ["caption", "title", "line"],
     "gaps": {
      "caption-title": 20,
@@ -334,13 +349,14 @@
    "type": [14, 18, 22, 26],
    "character": "A frosted panel on a cold sky, a cobalt tile for the chosen item; Lato.",
    "boot": {
+    "arrange": "stack",
     "order": ["title", "line", "caption"],
     "gaps": {
      "title-line": 16,
      "line-caption": 16
     },
-    "anchor": "middle",
-    "at": 240
+    "anchor": "bottom",
+    "at": 440
    },
    "colours": {
     "haze": {
@@ -378,6 +394,11 @@
      "roles": ["text"],
      "oklch": [0.28, 0.035, 245]
     },
+    "deep-slate": {
+     "name": "Deep slate",
+     "roles": ["hintIcon"],
+     "oklch": [0.18, 0.03, 245]
+    },
     "cobalt": {
      "name": "Cobalt",
      "roles": ["accent", "accentText", "focusFill"],
@@ -399,19 +420,18 @@
      "oklch": [0.55, 0.17, 25]
     }
    },
-   "exceptions": {
-    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
-   }
+   "exceptions": {}
   },
   "7-orbit.json": {
    "unit": 4,
    "type": [18, 22, 34],
    "character": "Deep-sea teal, sand and a low sun; a carousel of cards; Varela Round.",
    "boot": {
-    "order": ["line", "title", "caption"],
+    "arrange": "stack",
+    "order": ["title", "line", "caption"],
     "gaps": {
-     "line-title": 20,
-     "title-caption": 16
+     "title-line": 20,
+     "line-caption": 16
     },
     "anchor": "middle",
     "at": 240
@@ -470,13 +490,11 @@
    "type": [16, 20],
    "character": "A bookkeeper's page: warm grey paper, ink, forest green; Atkinson Hyperlegible Bold.",
    "boot": {
+    "arrange": "beside",
     "order": ["title", "line", "caption"],
-    "gaps": {
-     "title-line": 12,
-     "line-caption": 12
-    },
-    "anchor": "middle",
-    "at": 240
+    "gaps": {},
+    "anchor": "bottom",
+    "at": 408
    },
    "colours": {
     "stone": {
@@ -492,7 +510,7 @@
     "card": {
      "name": "Card",
      "roles": ["surface", "raised", "focusFill", "onDark"],
-     "oklch": [0.985, 0.006, 90]
+     "oklch": [0.995, 0.004, 90]
     },
     "rule": {
      "name": "Rule",
@@ -525,15 +543,14 @@
      "oklch": [0.52, 0.15, 28]
     }
    },
-   "exceptions": {
-    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
-   }
+   "exceptions": {}
   },
   "9-amber.json": {
    "unit": 4,
    "type": [16, 20],
    "character": "A phosphor terminal: one hue in five steps of light; Space Mono.",
    "boot": {
+    "arrange": "stack",
     "order": ["title", "caption", "line"],
     "gaps": {
      "title-caption": 16,

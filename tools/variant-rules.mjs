@@ -82,10 +82,15 @@ export function textPairs(t) {
       add('battery.normal', `${s}: battery`, 'battery.normal', headBg);
       add('battery.charging', `${s}: battery charging`, 'battery.charging', headBg, 'graphic');
       add('battery.low', `${s}: battery low`, 'battery.low', headBg, 'graphic');
+      // The console's Bluetooth and Wi-Fi icons, on and off, in the same row.
+      add('status.active', `${s}: Bluetooth and Wi-Fi on`, 'status.active', headBg, 'graphic');
+      add('status.normal', `${s}: Bluetooth and Wi-Fi off`, 'status.normal', headBg, 'graphic');
     }
     if (t.footer.hints !== 'hidden' && !(picMain && !t.menu.hints)) {
-      add('hint.text', `${s}: hint text`, 'hint.a.text', footBg);
-      add('hint.glyph', `${s}: hint icon`, 'hint.a.glyph', footBg, 'graphic');
+      for (const b of ['a', 'b', 'c', 'x', 'y', 'z', 'menu', 'lr', 'ud']) {
+        add(`hint.${b}.text`, `${s}: ${b} hint text`, `hint.${b}.text`, footBg);
+        add(`hint.${b}.glyph`, `${s}: ${b} hint icon`, `hint.${b}.glyph`, footBg, 'graphic');
+      }
     }
     if (picMain) continue;
     if (s === 'main' && L.grid) {
@@ -182,6 +187,8 @@ export function textPairs(t) {
   // The keyboard's hints sit on the screen under a black veil at 128.
   const veiled = wallAt(t, 'content', [H - fh - 30]).map((c) => over('#000000', 128, c));
   add('osk.text', 'keyboard: hint text on the veiled screen', 'osk.text', veiled);
+  // Its hint icons take the footer hints' colours (A, B, X and Y).
+  for (const b of ['a', 'b', 'x', 'y']) add(`hint.${b}.glyph`, `keyboard: ${b} hint icon on the veiled screen`, `hint.${b}.glyph`, veiled, 'graphic');
   add('load.text', 'loading: text', 'load.text', [over(col(t, 'load.fill'), col(t, 'load.fillAlpha'), col(t, 'screen.background'))]);
   add('charge.text', 'charging: text', 'charge.text', [over(col(t, 'charge.fill'), col(t, 'charge.fillAlpha'), col(t, 'screen.background'))]);
   // The passcode screen: the chosen digit (every column) on both row fills.
@@ -191,14 +198,22 @@ export function textPairs(t) {
   add('roll.selectText', 'passcode: chosen digit, focused column', 'roll.selectText', passBg.map((c) => over(col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'), c)), 'large');
   add('roll.border', 'passcode: focused column outline', 'roll.border', passBg, 'graphic');
   add('terminal.text', 'terminal: text', 'terminal.text', [col(t, 'terminal.background')]);
+  // The video player's and games' corner labels: the frontend's black boxes
+  // at 140 over the picture; the preview's stand-in video at its lightest.
+  add('footer.text', 'video player: time and status', 'footer.text', [over('#000000', 140, '#2b3a46')]);
   // Drawn boot, charge, reboot and shutdown pictures: text and line on the
   // backdrop's gradient where each sits.
   const bootAt = (y) => gradientAt(col(t, 'boot.background'), col(t, 'boot.gradient'), y);
   for (const [role, b] of Object.entries(t.boot || {})) {
     if (b.kind !== 'drawn') continue;
     const { title, line, caption } = b.layers;
-    add('boot.title', `${role} picture: name`, 'boot.title', [bootAt(title.y + title.size * 0.7)], title.size >= 24 ? 'large' : 'body');
-    if (caption.text) add('boot.caption', `${role} picture: caption`, 'boot.caption', [bootAt(caption.y + caption.size * 0.7)], caption.size >= 24 ? 'large' : 'body');
+    // Text set inside the line (a bar) sits on the line's colour.
+    const behind = (l, size) => {
+      const mid = l.y + size * 0.7;
+      return line.on && mid >= line.y && mid <= line.y + line.thick && line.w >= 40 ? col(t, 'boot.line') : bootAt(mid);
+    };
+    add('boot.title', `${role} picture: name`, 'boot.title', [behind(title, title.size)], title.size >= 24 ? 'large' : 'body');
+    if (caption.text) add('boot.caption', `${role} picture: caption`, 'boot.caption', [behind(caption, caption.size)], caption.size >= 24 ? 'large' : 'body');
     if (line.on) add('boot.line', `${role} picture: line`, 'boot.line', [bootAt(line.y + line.thick / 2)], 'graphic');
   }
   return pairs;
@@ -321,9 +336,9 @@ export function splashGroup(t, role, { splashOps, lineBox, metrics, cap }) {
 
 // ---------------------------------------------------------------- text widths
 
-// The advance width of `text` at `size` px in a TTF (cmap format 4 and hmtx;
-// no kerning), for checking room in the header without a browser.
-export function textAdvance(bytes, text, size) {
+// A TrueType font's glyph lookup (cmap format 4), advances (hmtx) and ink
+// boxes (glyf), for measuring text without a browser (no kerning).
+export function fontTables(bytes) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tab = {};
   for (let i = 0; i < v.getUint16(4); i++) {
@@ -331,6 +346,7 @@ export function textAdvance(bytes, text, size) {
     tab[String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3))] = v.getUint32(o + 8);
   }
   const upm = v.getUint16(tab.head + 18);
+  const longLoca = v.getInt16(tab.head + 50) === 1;
   const numH = v.getUint16(tab.hhea + 34);
   let sub = -1;
   for (let i = 0; i < v.getUint16(tab.cmap + 2); i++) {
@@ -356,7 +372,37 @@ export function textAdvance(bytes, text, size) {
     }
     return 0;
   };
+  const advance = (g) => v.getUint16(tab.hmtx + Math.min(g, numH - 1) * 4);
+  const box = (g) => {
+    if (!tab.glyf) return null;
+    const at = longLoca ? v.getUint32(tab.loca + g * 4) : v.getUint16(tab.loca + g * 2) * 2;
+    const next = longLoca ? v.getUint32(tab.loca + g * 4 + 4) : v.getUint16(tab.loca + g * 2 + 2) * 2;
+    if (next === at) return null;
+    const o = tab.glyf + at;
+    return { xMin: v.getInt16(o + 2), xMax: v.getInt16(o + 6) };
+  };
+  return { upm, glyph, advance, box };
+}
+
+// The advance width of `text` at `size` px in a TTF (no kerning).
+export function textAdvance(bytes, text, size) {
+  const f = fontTables(bytes);
   let units = 0;
-  for (const ch of text) units += v.getUint16(tab.hmtx + Math.min(glyph(ch.codePointAt(0)), numH - 1) * 4);
-  return (units * size) / upm;
+  for (const ch of text) units += f.advance(f.glyph(ch.codePointAt(0)));
+  return (units * size) / f.upm;
+}
+
+// Where the ink of a line of text starts and ends, drawn by the renderer's
+// label() at x with an alignment (render.js: the text's advance box starts
+// at x, ends 2 px before x, or is centred on x).
+export function inkSpan(bytes, text, size, x, align) {
+  const f = fontTables(bytes);
+  const s = size / f.upm;
+  const glyphs = [...text].map((ch) => f.glyph(ch.codePointAt(0)));
+  const adv = glyphs.reduce((n, g) => n + f.advance(g), 0) * s;
+  const origin = align === 'left' ? x : align === 'right' ? x - Math.ceil(adv) - 2 : Math.round(x - (Math.ceil(adv) + 4) / 2) + 2;
+  const first = f.box(glyphs[0]) || { xMin: 0 };
+  const last = glyphs[glyphs.length - 1];
+  const lastBox = f.box(last) || { xMax: f.advance(last) };
+  return { left: origin + first.xMin * s, right: origin + adv - (f.advance(last) - lastBox.xMax) * s };
 }

@@ -6,37 +6,37 @@
     {
       "id": "charcoal",
       "name": "Charcoal",
-      "value": "#1b1a18"
+      "value": "#191b1d"
     },
     {
       "id": "card",
       "name": "Charcoal, card",
-      "value": "#292725"
+      "value": "#25282b"
     },
     {
       "id": "lifted",
       "name": "Charcoal, lifted",
-      "value": "#373532"
+      "value": "#323639"
     },
     {
       "id": "line",
       "name": "Line",
-      "value": "#51504c"
+      "value": "#4c5055"
     },
     {
       "id": "ash",
       "name": "Ash",
-      "value": "#9a9893"
+      "value": "#94999e"
     },
     {
       "id": "chalk",
       "name": "Chalk",
-      "value": "#e8e6e2"
+      "value": "#e3e7ea"
     },
     {
       "id": "white",
       "name": "White",
-      "value": "#fcfcfa"
+      "value": "#fbfcfd"
     },
     {
       "id": "mustard",
@@ -225,7 +225,7 @@
     "boot.gradient": "charcoal",
     "boot.title": "chalk",
     "boot.line": "mustard",
-    "boot.caption": "ash",
+    "boot.caption": "charcoal",
     "hint.lr.glyph": "mustard",
     "hint.lr.text": "chalk",
     "hint.ud.glyph": "mustard",
@@ -259,7 +259,7 @@
     "barProgressRadius": 4,
     "oskRadius": 12,
     "oskKeyRadius": 8,
-    "headerTextPadTop": 1,
+    "headerTextPadTop": 0,
     "glyphGap": 12,
     "clockPadLeft": 24,
     "clockPadRight": 24,
@@ -287,25 +287,25 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "left",
-          "x": -4,
+          "align": "center",
+          "x": 0,
           "size": 44,
-          "y": 395
+          "y": 179
         },
         "line": {
           "on": true,
-          "align": "left",
+          "align": "center",
           "x": 0,
-          "w": 48,
-          "thick": 8,
-          "y": 380
+          "w": 240,
+          "thick": 40,
+          "y": 248
         },
         "caption": {
-          "align": "left",
-          "x": -1,
+          "align": "center",
+          "x": 0,
           "size": 18,
-          "y": 280,
-          "text": ""
+          "y": 256,
+          "text": "Starting"
         }
       }
     },
@@ -315,24 +315,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "left",
-          "x": -4,
+          "align": "center",
+          "x": 0,
           "size": 44,
-          "y": 366
+          "y": 179
         },
         "line": {
           "on": true,
-          "align": "left",
+          "align": "center",
           "x": 0,
-          "w": 48,
-          "thick": 8,
-          "y": 352
+          "w": 240,
+          "thick": 40,
+          "y": 248
         },
         "caption": {
-          "align": "left",
-          "x": -1,
+          "align": "center",
+          "x": 0,
           "size": 18,
-          "y": 422,
+          "y": 256,
           "text": "Charging"
         }
       }
@@ -343,24 +343,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "left",
-          "x": -4,
+          "align": "center",
+          "x": 0,
           "size": 44,
-          "y": 366
+          "y": 179
         },
         "line": {
           "on": true,
-          "align": "left",
+          "align": "center",
           "x": 0,
-          "w": 48,
-          "thick": 8,
-          "y": 352
+          "w": 240,
+          "thick": 40,
+          "y": 248
         },
         "caption": {
-          "align": "left",
-          "x": -1,
+          "align": "center",
+          "x": 0,
           "size": 18,
-          "y": 422,
+          "y": 256,
           "text": "Restarting"
         }
       }
@@ -371,24 +371,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "left",
-          "x": -4,
+          "align": "center",
+          "x": 0,
           "size": 44,
-          "y": 366
+          "y": 179
         },
         "line": {
           "on": true,
-          "align": "left",
+          "align": "center",
           "x": 0,
-          "w": 48,
-          "thick": 8,
-          "y": 352
+          "w": 240,
+          "thick": 40,
+          "y": 248
         },
         "caption": {
-          "align": "left",
-          "x": -1,
+          "align": "center",
+          "x": 0,
           "size": 18,
-          "y": 422,
+          "y": 256,
           "text": "Switching off"
         }
       }

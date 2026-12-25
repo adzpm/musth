@@ -234,7 +234,9 @@
   "overrides": {
     "dlg.dim": 200,
     "bar.borderAlpha": 255,
-    "counter.fillAlpha": 0
+    "counter.fillAlpha": 0,
+    "dlg.borderAlpha": 0,
+    "help.borderAlpha": 0
   },
   "geo": {
     "msgRadius": 0,
@@ -256,7 +258,7 @@
     "statusPadRight": 28,
     "titlePadLeft": 28,
     "titlePadRight": 28,
-    "counterSide": 28,
+    "counterSide": 24,
     "counterRadius": 0,
     "barWidth": 584,
     "barProgressWidth": 496,
@@ -265,7 +267,7 @@
     "rollBorderRadius": 0,
     "listTextPadTop": 0,
     "chargeY": 0,
-    "counterTop": 442,
+    "counterTop": 438,
     "gridOffsetY": -22,
     "labelOffsetY": -24,
     "cellSize": 192,
@@ -274,7 +276,8 @@
     "hintSpacing": 16,
     "labelPadTop": 2,
     "counterAlign": "left",
-    "counterPad": 0
+    "counterPad": 4,
+    "footerTextPadTop": 1
   },
   "boot": {
     "bootlogo": {
@@ -286,7 +289,7 @@
           "align": "center",
           "x": 0,
           "size": 24,
-          "y": 224
+          "y": 304
         },
         "line": {
           "on": false,
@@ -314,7 +317,7 @@
           "align": "center",
           "x": 0,
           "size": 24,
-          "y": 211
+          "y": 291
         },
         "line": {
           "on": false,
@@ -328,7 +331,7 @@
           "align": "center",
           "x": 0,
           "size": 16,
-          "y": 246,
+          "y": 326,
           "text": "Charging"
         }
       }
@@ -342,7 +345,7 @@
           "align": "center",
           "x": 0,
           "size": 24,
-          "y": 211
+          "y": 291
         },
         "line": {
           "on": false,
@@ -356,7 +359,7 @@
           "align": "center",
           "x": 0,
           "size": 16,
-          "y": 246,
+          "y": 326,
           "text": "Restarting"
         }
       }
@@ -370,7 +373,7 @@
           "align": "center",
           "x": 0,
           "size": 24,
-          "y": 211
+          "y": 291
         },
         "line": {
           "on": false,
@@ -384,7 +387,7 @@
           "align": "center",
           "x": 0,
           "size": 16,
-          "y": 246,
+          "y": 326,
           "text": "Switching off"
         }
       }

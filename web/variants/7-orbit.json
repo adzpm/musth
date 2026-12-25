@@ -980,15 +980,15 @@
           "align": "center",
           "x": 0,
           "size": 34,
-          "y": 231
+          "y": 208
         },
         "line": {
           "on": true,
           "align": "center",
           "x": 0,
-          "w": 72,
-          "thick": 4,
-          "y": 216
+          "w": 560,
+          "thick": 2,
+          "y": 261
         },
         "caption": {
           "align": "center",
@@ -1008,21 +1008,21 @@
           "align": "center",
           "x": 0,
           "size": 34,
-          "y": 217
+          "y": 194
         },
         "line": {
           "on": true,
           "align": "center",
           "x": 0,
-          "w": 72,
-          "thick": 4,
-          "y": 202
+          "w": 560,
+          "thick": 2,
+          "y": 247
         },
         "caption": {
           "align": "center",
           "x": 0,
           "size": 18,
-          "y": 262,
+          "y": 261,
           "text": "Charging"
         }
       }
@@ -1036,21 +1036,21 @@
           "align": "center",
           "x": 0,
           "size": 34,
-          "y": 217
+          "y": 194
         },
         "line": {
           "on": true,
           "align": "center",
           "x": 0,
-          "w": 72,
-          "thick": 4,
-          "y": 202
+          "w": 560,
+          "thick": 2,
+          "y": 247
         },
         "caption": {
           "align": "center",
           "x": 0,
           "size": 18,
-          "y": 262,
+          "y": 261,
           "text": "Restarting"
         }
       }
@@ -1064,21 +1064,21 @@
           "align": "center",
           "x": 0,
           "size": 34,
-          "y": 217
+          "y": 194
         },
         "line": {
           "on": true,
           "align": "center",
           "x": 0,
-          "w": 72,
-          "thick": 4,
-          "y": 202
+          "w": 560,
+          "thick": 2,
+          "y": 247
         },
         "caption": {
           "align": "center",
           "x": 0,
           "size": 18,
-          "y": 262,
+          "y": 261,
           "text": "Switching off"
         }
       }

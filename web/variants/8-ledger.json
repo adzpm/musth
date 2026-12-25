@@ -17,7 +17,7 @@
     {
       "id": "card",
       "name": "Card",
-      "value": "#fcfaf6"
+      "value": "#fefdfa"
     },
     {
       "id": "rule",
@@ -768,7 +768,7 @@
     "status.active": "ink",
     "status.normal": "graphite",
     "footer.bar": "paper",
-    "hint.glyph": "forest",
+    "hint.glyph": "ink",
     "hint.text": "ink",
     "item.text": "ink",
     "item.fill": "card",
@@ -818,14 +818,14 @@
     "bar.icon": "ink",
     "bar.track": "rule",
     "bar.value": "forest",
-    "osk.fill": "paper",
-    "osk.border": "rule",
-    "osk.text": "ink",
-    "osk.textFocus": "card",
-    "osk.key": "card",
-    "osk.keyFocus": "forest",
+    "osk.fill": "ink",
+    "osk.border": "ink",
+    "osk.text": "card",
+    "osk.textFocus": "ink",
+    "osk.key": "graphite",
+    "osk.keyFocus": "card",
     "osk.keyBorder": "rule",
-    "osk.keyBorderFocus": "forest",
+    "osk.keyBorderFocus": "card",
     "load.fill": "paper",
     "load.text": "ink",
     "charge.fill": "paper",
@@ -881,23 +881,23 @@
     "boot.title": "ink",
     "boot.line": "forest",
     "boot.caption": "graphite",
-    "hint.lr.glyph": "forest",
+    "hint.lr.glyph": "ink",
     "hint.lr.text": "ink",
-    "hint.ud.glyph": "forest",
+    "hint.ud.glyph": "ink",
     "hint.ud.text": "ink",
-    "hint.a.glyph": "forest",
+    "hint.a.glyph": "ink",
     "hint.a.text": "ink",
-    "hint.b.glyph": "forest",
+    "hint.b.glyph": "ink",
     "hint.b.text": "ink",
-    "hint.c.glyph": "forest",
+    "hint.c.glyph": "ink",
     "hint.c.text": "ink",
-    "hint.x.glyph": "forest",
+    "hint.x.glyph": "ink",
     "hint.x.text": "ink",
-    "hint.y.glyph": "forest",
+    "hint.y.glyph": "ink",
     "hint.y.text": "ink",
-    "hint.z.glyph": "forest",
+    "hint.z.glyph": "ink",
     "hint.z.text": "ink",
-    "hint.menu.glyph": "forest",
+    "hint.menu.glyph": "ink",
     "hint.menu.text": "ink"
   },
   "overrides": {
@@ -981,24 +981,24 @@
         "title": {
           "text": "",
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 20,
-          "y": 221
+          "y": 362
         },
         "line": {
           "on": true,
           "align": "left",
           "x": 0,
-          "w": 560,
-          "thick": 2,
-          "y": 252
+          "w": 4,
+          "thick": 40,
+          "y": 368
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 16,
-          "y": 280,
-          "text": ""
+          "y": 393,
+          "text": "Starting"
         }
       }
     },
@@ -1009,23 +1009,23 @@
         "title": {
           "text": "",
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 20,
-          "y": 209
+          "y": 362
         },
         "line": {
           "on": true,
           "align": "left",
           "x": 0,
-          "w": 560,
-          "thick": 2,
-          "y": 240
+          "w": 4,
+          "thick": 40,
+          "y": 368
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 16,
-          "y": 250,
+          "y": 393,
           "text": "Charging"
         }
       }
@@ -1037,23 +1037,23 @@
         "title": {
           "text": "",
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 20,
-          "y": 209
+          "y": 362
         },
         "line": {
           "on": true,
           "align": "left",
           "x": 0,
-          "w": 560,
-          "thick": 2,
-          "y": 240
+          "w": 4,
+          "thick": 40,
+          "y": 368
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 16,
-          "y": 250,
+          "y": 393,
           "text": "Restarting"
         }
       }
@@ -1065,23 +1065,23 @@
         "title": {
           "text": "",
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 20,
-          "y": 209
+          "y": 362
         },
         "line": {
           "on": true,
           "align": "left",
           "x": 0,
-          "w": 560,
-          "thick": 2,
-          "y": 240
+          "w": 4,
+          "thick": 40,
+          "y": 368
         },
         "caption": {
           "align": "left",
-          "x": 0,
+          "x": 16,
           "size": 16,
-          "y": 250,
+          "y": 393,
           "text": "Switching off"
         }
       }

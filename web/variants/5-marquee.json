@@ -441,11 +441,11 @@
     "titleAlign": "center",
     "titlePadLeft": 24,
     "titlePadRight": 24,
-    "headerTextPadTop": 1,
+    "headerTextPadTop": 2,
     "headerTextPadBottom": 0,
     "hintSpacing": 12,
     "hintIconSize": 0,
-    "footerTextPadTop": 1,
+    "footerTextPadTop": 2,
     "footerTextPadBottom": 0,
     "listTop": 0,
     "listTextPadTop": 1,
@@ -518,7 +518,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 8,
+          "x": 7,
           "size": 16,
           "y": 189,
           "text": "NOW SHOWING"
@@ -546,7 +546,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 8,
+          "x": 7,
           "size": 16,
           "y": 189,
           "text": "CHARGING"
@@ -574,7 +574,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 8,
+          "x": 7,
           "size": 16,
           "y": 189,
           "text": "RESTARTING"
@@ -602,7 +602,7 @@
         },
         "caption": {
           "align": "left",
-          "x": 8,
+          "x": 7,
           "size": 16,
           "y": 189,
           "text": "SWITCHING OFF"

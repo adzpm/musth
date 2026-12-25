@@ -40,6 +40,11 @@
       "value": "#1a2b39"
     },
     {
+      "id": "deep-slate",
+      "name": "Deep slate",
+      "value": "#06131e"
+    },
+    {
       "id": "cobalt",
       "name": "Cobalt",
       "value": "#0b52ad"
@@ -299,7 +304,7 @@
     "status.active": "slate",
     "status.normal": "pewter",
     "footer.bar": "mist",
-    "hint.glyph": "cobalt",
+    "hint.glyph": "deep-slate",
     "hint.text": "slate",
     "item.text": "slate",
     "item.fill": "snow",
@@ -349,14 +354,14 @@
     "bar.icon": "slate",
     "bar.track": "frame",
     "bar.value": "cobalt",
-    "osk.fill": "mist",
-    "osk.border": "frame",
-    "osk.text": "slate",
-    "osk.textFocus": "snow",
-    "osk.key": "snow",
-    "osk.keyFocus": "cobalt",
+    "osk.fill": "slate",
+    "osk.border": "slate",
+    "osk.text": "snow",
+    "osk.textFocus": "slate",
+    "osk.key": "pewter",
+    "osk.keyFocus": "snow",
     "osk.keyBorder": "frame",
-    "osk.keyBorderFocus": "cobalt",
+    "osk.keyBorderFocus": "snow",
     "load.fill": "mist",
     "load.text": "slate",
     "charge.fill": "mist",
@@ -407,28 +412,28 @@
     "deco.panelBorder": "frame",
     "deco.frame": "frame",
     "deco.text": "pewter",
-    "boot.background": "snow",
-    "boot.gradient": "mist",
+    "boot.background": "mist",
+    "boot.gradient": "snow",
     "boot.title": "slate",
     "boot.line": "cobalt",
     "boot.caption": "pewter",
-    "hint.lr.glyph": "cobalt",
+    "hint.lr.glyph": "deep-slate",
     "hint.lr.text": "slate",
-    "hint.ud.glyph": "cobalt",
+    "hint.ud.glyph": "deep-slate",
     "hint.ud.text": "slate",
-    "hint.a.glyph": "cobalt",
+    "hint.a.glyph": "deep-slate",
     "hint.a.text": "slate",
-    "hint.b.glyph": "cobalt",
+    "hint.b.glyph": "deep-slate",
     "hint.b.text": "slate",
-    "hint.c.glyph": "cobalt",
+    "hint.c.glyph": "deep-slate",
     "hint.c.text": "slate",
-    "hint.x.glyph": "cobalt",
+    "hint.x.glyph": "deep-slate",
     "hint.x.text": "slate",
-    "hint.y.glyph": "cobalt",
+    "hint.y.glyph": "deep-slate",
     "hint.y.text": "slate",
-    "hint.z.glyph": "cobalt",
+    "hint.z.glyph": "deep-slate",
     "hint.z.text": "slate",
-    "hint.menu.glyph": "cobalt",
+    "hint.menu.glyph": "deep-slate",
     "hint.menu.text": "slate"
   },
   "overrides": {
@@ -510,22 +515,22 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 26,
-          "y": 212
+          "y": 393
         },
         "line": {
           "on": true,
-          "align": "center",
+          "align": "right",
           "x": 0,
           "w": 32,
           "thick": 4,
-          "y": 255
+          "y": 436
         },
         "caption": {
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 18,
           "y": 280,
           "text": ""
@@ -538,24 +543,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 26,
-          "y": 198
+          "y": 364
         },
         "line": {
           "on": true,
-          "align": "center",
+          "align": "right",
           "x": 0,
           "w": 32,
           "thick": 4,
-          "y": 241
+          "y": 407
         },
         "caption": {
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 18,
-          "y": 256,
+          "y": 422,
           "text": "Charging"
         }
       }
@@ -566,24 +571,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 26,
-          "y": 198
+          "y": 364
         },
         "line": {
           "on": true,
-          "align": "center",
+          "align": "right",
           "x": 0,
           "w": 32,
           "thick": 4,
-          "y": 241
+          "y": 407
         },
         "caption": {
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 18,
-          "y": 256,
+          "y": 422,
           "text": "Restarting"
         }
       }
@@ -594,24 +599,24 @@
       "layers": {
         "title": {
           "text": "",
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 26,
-          "y": 198
+          "y": 364
         },
         "line": {
           "on": true,
-          "align": "center",
+          "align": "right",
           "x": 0,
           "w": 32,
           "thick": 4,
-          "y": 241
+          "y": 407
         },
         "caption": {
-          "align": "center",
-          "x": 0,
+          "align": "right",
+          "x": 3,
           "size": 18,
-          "y": 256,
+          "y": 422,
           "text": "Switching off"
         }
       }
