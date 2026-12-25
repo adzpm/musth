@@ -482,56 +482,8 @@ test('fonts: the drawing-work estimate holds, outlines outside their box include
   }
 });
 
-// A few hundred bytes of nested <use> stand for a million elements, which
-// the browser (drawing an SVG the port refuses) takes many seconds over:
-// such an icon is refused before it reaches the browser, on upload, in an
-// opened file and in the kept draft (scheme.js svgIsClean via normalize).
-test('icons: an SVG whose <use> copies multiply is refused before the browser sees it', async () => {
-  const { svgIsClean, svgDrawnNodes, MAX_SVG_NODES, normalize } = await import('../web/scheme.js');
-  const nest = (fan, depth) => {
-    let s = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24"><defs><path id="p0" d="M0 0h1v1z"/>';
-    for (let d = 1; d <= depth; d++) s += `<g id="p${d}">${`<use xlink:href="#p${d - 1}"/>`.repeat(fan)}</g>`;
-    return s + `</defs><use xlink:href="#p${depth}"/></svg>`;
-  };
-  const url = (text) => 'data:image/svg+xml;base64,' + Buffer.from(text).toString('base64');
-  const bomb = nest(10, 6);
-  assert.ok(bomb.length < 1700);
-  const t0 = performance.now();
-  assert.equal(svgIsClean(url(bomb)), false);
-  assert.ok(performance.now() - t0 < 100, 'refused quickly');
-  assert.ok(svgDrawnNodes(bomb) > MAX_SVG_NODES);
-  assert.equal(svgDrawnNodes('<svg><g id="a"><use href="#a"/></g></svg>'), Infinity);
-  assert.equal(svgDrawnNodes('<svg>' + '<g>'.repeat(300) + '</g>'.repeat(300) + '</svg>'), Infinity);
-  // Ids as the browser resolves them: the first element with an id wins, so
-  // empty decoys with the same ids after the real ones (counted alone, they
-  // made the bomb look like 138 elements) are refused, as is any repeated
-  // id; and ids and references written with character references, with
-  // white space, under another prefix or as xml:id are read as the browser
-  // reads them.
-  const decoys = (svg, d = 6) => svg.replace('</defs>', Array.from({ length: d + 1 }, (_, i) => `<g id="p${i}"/>`).join('') + '</defs>');
-  const variations = {
-    'decoys after': decoys(bomb),
-    'decoys before': bomb.replace('<defs>', '<defs>' + Array.from({ length: 7 }, (_, i) => `<g id="p${i}"/>`).join('')),
-    'one decoy': bomb.replace('</defs>', '<g id="p6"/></defs>'),
-    'repeated id, small': '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path id="a" d="M0 0h1v1z"/><path id="a" d="M1 1h1v1z"/></svg>',
-    'id by character reference': decoys(bomb).replace(/<g id="p(\d)"\/>/g, '<g id="p&#$1;"/>').replace(/&#(\d);/g, (m, d) => `&#${48 + Number(d)};`),
-    'xml:id': bomb.replace('<path id="p0"', '<path id="p0"/><path xml:id="p0"'),
-    'reference with white space': nest(10, 6).replace(/href="#/g, 'href=" #'),
-    'reference under another prefix': nest(10, 6).replace(/xlink:href=/g, 'a:href=').replace('<svg ', '<svg xmlns:a="http://www.w3.org/1999/xlink" '),
-    'reference by character reference': nest(10, 6).replace(/href="#p(\d)"/g, (m, d) => `href="#p&#${48 + Number(d)};"`),
-  };
-  for (const [name, svg] of Object.entries(variations)) {
-    assert.equal(svgIsClean(url(svg)), false, name);
-  }
-  // An external reference under another prefix is refused too.
-  assert.equal(svgIsClean(url('<svg xmlns="http://www.w3.org/2000/svg" xmlns:a="http://www.w3.org/1999/xlink" width="24" height="24"><use a:href="http://example.com/x.svg#y"/></svg>')), false);
-  // A few copies are fine.
-  assert.equal(svgIsClean(url(nest(2, 3))), true);
-  const t = normalize({ icons: { custom: { 'muxlaunch/explore': url(bomb), 'muxlaunch/apps': url(nest(2, 3)) } } });
-  assert.deepEqual(Object.keys(t.icons.custom), ['muxlaunch/apps']);
-  // Every built-in icon passes, as the export writes it.
-  for (const { name, svg } of iconSet()) assert.ok(svgIsClean(url(svg)), name);
-});
+// SVG icons of one's own are rebuilt before anything uses them:
+// tests/svg-rebuild.test.mjs.
 
 // Stroked curves cost the stroker and the rasteriser's curve splitting even
 // off the canvas, where there are no cells to count: that work is counted

@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, svgDrawnNodes, MAX_SVG_NODES } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
@@ -24,6 +24,7 @@ export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
 import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
+import { rebuildSvg, svgDataUrl, SvgRefused } from './svg-rebuild.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
 import { memoRetry, checkPictures, fontHash, draftFontDecision, rememberFontAnswer } from './media.js';
@@ -1153,7 +1154,7 @@ export async function replaceIcon(key) {
   try {
     const { url, removed } = await readIconFile(file);
     setCustomIcon(key, url);
-    toast(removed.length ? `Icon ${key} replaced. The console does not draw ${removed.join(', ')}, so those parts were left out.` : `Icon ${key} replaced.`);
+    toast(removed.length ? `Icon ${key} replaced. Left out, as the console does not draw them or the page does not take them: ${removed.join('; ')}.` : `Icon ${key} replaced.`);
   } catch (e) {
     fail(e);
   }
@@ -1750,8 +1751,8 @@ export async function openJson() {
     toast(`${file.name} is not a musth theme file.`, true);
     return;
   }
-  const heavy = heavySvgIcons(raw);
-  if (heavy) toast(`Left out ${heavy === 1 ? 'an SVG icon' : `${heavy} SVG icons`} that repeat their parts too many times (nested <use>) to be drawn safely.`, true);
+  const refused = refusedSvgIcons(raw);
+  if (refused.length) toast(`Left out ${refused.length === 1 ? 'an SVG icon' : `${refused.length} SVG icons`} the page cannot rebuild (${refused[0]}).`, true);
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
@@ -1760,22 +1761,21 @@ export async function openJson() {
 
 const canvasPng = encodePicture;
 
-// SVG icons in an opened file that normalize() leaves out for their
-// expanded size (scheme.js svgDrawnNodes).
-function heavySvgIcons(raw) {
+// SVG icons in an opened file that cannot be rebuilt (normalize() leaves
+// them out), with their reasons.
+function refusedSvgIcons(raw) {
   const custom = raw && raw.icons && raw.icons.custom;
-  if (!custom || typeof custom !== 'object') return 0;
-  let n = 0;
+  const out = [];
+  if (!custom || typeof custom !== 'object') return out;
   for (const url of Object.values(custom)) {
     if (typeof url !== 'string' || !url.startsWith('data:image/svg+xml')) continue;
     try {
-      const text = new TextDecoder().decode(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)));
-      if (!(svgDrawnNodes(text) <= MAX_SVG_NODES)) n++;
-    } catch {
-      // not an SVG normalize() keeps either way
+      rebuildSvg(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))));
+    } catch (e) {
+      out.push(e instanceof SvgRefused ? e.message : 'it is not text');
     }
   }
-  return n;
+  return out;
 }
 
 // MP4 and its first frame for the export.
@@ -2249,43 +2249,18 @@ export function iconLibrary() {
 
 // ---------------------------------------------------------------- media
 
-// SVG elements the console's renderer (plutosvg) draws. Everything else is
-// dropped, which is also what the console would do; scripts, event handlers
-// and external references go too. The SVG is parsed as an inert XML
-// document and only ever shown through an <img>.
-
+// An SVG icon of one's own is never used as it came: it is rebuilt from
+// what the page understood of it (svg-rebuild.js), and only the rebuilt
+// form is kept, drawn and exported. What it leaves out is said.
 function sanitizeSvg(text) {
-  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  const root = doc.documentElement;
-  if (doc.getElementsByTagName('parsererror').length || root.localName !== 'svg') throw new Error('That file is not a valid SVG.');
-  const removed = new Set();
-  const clean = (e) => {
-    for (const a of [...e.attributes]) {
-      const name = a.name.toLowerCase();
-      const href = name === 'href' || name === 'xlink:href';
-      if (name.startsWith('on') || (name === 'style' && /url\(/i.test(a.value)) || (href && !a.value.startsWith('#'))) e.removeAttribute(a.name);
-    }
-  };
-  const walk = (e) => {
-    for (const child of [...e.children]) {
-      if (!SVG_ALLOWED.has(child.localName)) {
-        removed.add(child.localName);
-        child.remove();
-        continue;
-      }
-      clean(child);
-      walk(child);
-    }
-  };
-  clean(root);
-  walk(root);
-  if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) throw new Error('The SVG needs a viewBox or a width and height.');
-  const textOut = new XMLSerializer().serializeToString(root);
-  if (!(svgDrawnNodes(textOut) <= MAX_SVG_NODES)) throw new Error('That SVG repeats its parts too many times (nested <use>) to be drawn safely.');
-  const bytes = new TextEncoder().encode(textOut);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return { url: 'data:image/svg+xml;base64,' + btoa(bin), removed: [...removed] };
+  let r;
+  try {
+    r = rebuildSvg(text);
+  } catch (e) {
+    if (e instanceof SvgRefused) throw new Error(`That SVG cannot be used: ${e.message}.`);
+    throw e;
+  }
+  return { url: svgDataUrl(r.svg), removed: r.notes };
 }
 
 async function readIconFile(file) {

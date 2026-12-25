@@ -185,11 +185,21 @@ that on the console). Undo history starts afresh on reload.
   filled or outlined, tinting, moving background, long names (scroll or wrap) and counter
   auto-hide; per part, its colours, geometry and text placement.
 - **Your own icons**: select an icon in the preview and choose `Replace…`,
-  or click any icon in the icon library; `Built-in` goes back. SVGs are cut
-  down to what the console draws (no text, filters, masks, patterns, style
-  blocks or external links) and are only ever shown as images. With tinting
-  on, the console recolours an icon to a single colour, and so does the
-  preview.
+  or click any icon in the icon library; `Built-in` goes back. An SVG is
+  never used as it came: the page reads it with a strict XML reader
+  (`web/svg-xml.js`) and builds a new SVG from what it understood, by
+  allow-list (`web/svg-rebuild.js`): shapes, groups, fill and stroke and
+  their properties, opacity, colours, transforms, viewBox and size, and
+  gradients it writes itself. Numbers, path data, colours and transforms
+  are parsed and printed again; inline styles and simple style rules are
+  read into the same properties; a `use` is expanded, within a budget, so
+  the new SVG holds no references but to its own gradients. Text, pictures,
+  clipping, masks, filters, markers, patterns, scripts, links and anything
+  outside the SVG namespace are left out, and the page says so. The rebuilt
+  SVG is the icon everywhere: in the preview, the kept draft, a saved theme
+  and the export. A theme saved earlier carries the rebuilt form once it is
+  opened. With tinting on, the console recolours an icon to a single
+  colour, and so does the preview.
 - **Icon library** (key `5`): every icon a theme can supply, grouped by
   screen, with a filter: the ones of the theme's icon set, and every other
   name 2606.0 looks up, which the console otherwise takes from its own set.

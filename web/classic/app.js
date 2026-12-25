@@ -1,5 +1,6 @@
 import { DEFAULT_THEME, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS } from '../scheme.js';
 import { makeMp4, mp4VideoCodec } from '../mp4.js';
+import { rebuildSvg, svgDataUrl, SvgRefused } from '../svg-rebuild.js';
 import { paintMotion } from '../motion.js';
 import { fontById } from '../fonts.js';
 import { makeZip } from '../zip.js';
@@ -754,7 +755,7 @@ function iconReplaceRow(key) {
       const { url, removed } = await readIconFile(file);
       setIcon(url);
       say(removed.length
-        ? `Icon replaced. The console does not draw ${removed.join(', ')}, so those parts were left out.`
+        ? `Icon replaced. Left out, as the console does not draw them or the page does not take them: ${removed.join('; ')}.`
         : 'Icon replaced.');
     } catch (e) {
       fail(e);
@@ -768,44 +769,17 @@ function iconReplaceRow(key) {
 
 // ---------------------------------------------------------------- user icons
 
-// SVG elements the console's renderer (plutosvg) draws. Everything else is
-// dropped, which is also what the console would do; scripts, event handlers
-// and external references go too. The SVG is parsed as an inert XML
-// document and only ever shown through an <img>.
-const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
-
+// An SVG icon of one's own is rebuilt from what the page understood of it
+// (../svg-rebuild.js), as in the main page; only the rebuilt form is kept.
 function sanitizeSvg(text) {
-  const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-  const root = doc.documentElement;
-  if (doc.getElementsByTagName('parsererror').length || root.localName !== 'svg') throw new Error('That file is not a valid SVG.');
-  const removed = new Set();
-  const clean = (el) => {
-    for (const a of [...el.attributes]) {
-      const name = a.name.toLowerCase();
-      const href = name === 'href' || name === 'xlink:href';
-      if (name.startsWith('on') || name === 'style' && /url\(/i.test(a.value) || (href && !a.value.startsWith('#'))) el.removeAttribute(a.name);
-    }
-  };
-  const walk = (el) => {
-    for (const child of [...el.children]) {
-      if (!SVG_ALLOWED.has(child.localName)) {
-        removed.add(child.localName);
-        child.remove();
-        continue;
-      }
-      clean(child);
-      walk(child);
-    }
-  };
-  clean(root);
-  walk(root);
-  if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) {
-    throw new Error('The SVG needs a viewBox or a width and height.');
+  let r;
+  try {
+    r = rebuildSvg(text);
+  } catch (e) {
+    if (e instanceof SvgRefused) throw new Error(`That SVG cannot be used: ${e.message}.`);
+    throw e;
   }
-  const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(root));
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return { url: 'data:image/svg+xml;base64,' + btoa(bin), removed: [...removed] };
+  return { url: svgDataUrl(r.svg), removed: r.notes };
 }
 
 async function readIconFile(file) {

@@ -2889,12 +2889,12 @@ test('Bootstrap Icons generator: runs offline from a package folder, checks ever
     const pins = { version: '0.0.0', license: sha(lic), icons: [{ name: 'dot', sha256: sha(good), parts: null }] };
     // The output is pinned too: without its hash, or with another, it stops.
     assert.throws(() => GEN.generate(dir, pins), /dot: path data SHA-256 \w+ is not the pinned \(none/);
-    pins.icons[0].parts = GEN.partsHash([{ d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' }, { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z' }]);
+    pins.icons[0].parts = GEN.partsHash([{ d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' }, { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0z' }]);
     const { js } = GEN.generate(dir, pins);
     const mod = await import('data:text/javascript,' + encodeURIComponent(js));
     assert.deepEqual(mod.BI.dot.parts, [
       { d: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8', rule: 'evenodd' },
-      { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z' },
+      { d: 'M6 8a2 2 0 1 0 4 0a2 2 0 1 0-4 0z' },
     ]);
     assert.equal(mod.BOOTSTRAP_LICENSE, lic);
     await write(join(dir, 'icons', 'dot.svg'), good.replace('r="2"', 'r="3"'));
