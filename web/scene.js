@@ -473,7 +473,10 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
         });
         const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
         const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
-        const box = tileContent(p, x, y, w, h, grow, Boolean(name));
+        // A carousel card cut by the screen edge is a plain card: a piece
+        // of an icon or of a word reads as a mistake.
+        const cut = p.rule === 'carousel' && (x < 0 || x + w > W);
+        const box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name));
         if (box.icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...box.icon, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
         if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
