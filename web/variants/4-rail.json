@@ -39,6 +39,11 @@
       "value": "#1e2731"
     },
     {
+      "id": "keyboard-ink",
+      "name": "Keyboard ink",
+      "value": "#000000"
+    },
+    {
       "id": "line-violet",
       "name": "Line violet",
       "value": "#5d3890"
@@ -173,14 +178,14 @@
     "bar.icon": "slate-grey",
     "bar.track": "edge",
     "bar.value": "line-violet",
-    "osk.fill": "slate",
-    "osk.border": "slate",
-    "osk.text": "white",
-    "osk.textFocus": "slate",
-    "osk.key": "slate-grey",
-    "osk.keyFocus": "white",
+    "osk.fill": "mist",
+    "osk.border": "edge",
+    "osk.text": "keyboard-ink",
+    "osk.textFocus": "white",
+    "osk.key": "white",
+    "osk.keyFocus": "line-violet",
     "osk.keyBorder": "edge",
-    "osk.keyBorderFocus": "white",
+    "osk.keyBorderFocus": "line-violet",
     "load.fill": "mist",
     "load.text": "slate",
     "charge.fill": "mist",

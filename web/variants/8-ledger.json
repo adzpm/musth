@@ -12,12 +12,12 @@
     {
       "id": "paper",
       "name": "Paper grey",
-      "value": "#ebe9e4"
+      "value": "#f0eee9"
     },
     {
       "id": "card",
       "name": "Card",
-      "value": "#fefdfa"
+      "value": "#fcfaf6"
     },
     {
       "id": "rule",
@@ -33,6 +33,11 @@
       "id": "ink",
       "name": "Ink",
       "value": "#20231e"
+    },
+    {
+      "id": "keyboard-ink",
+      "name": "Keyboard ink",
+      "value": "#000000"
     },
     {
       "id": "forest",
@@ -818,14 +823,14 @@
     "bar.icon": "ink",
     "bar.track": "rule",
     "bar.value": "forest",
-    "osk.fill": "ink",
-    "osk.border": "ink",
-    "osk.text": "card",
-    "osk.textFocus": "ink",
-    "osk.key": "graphite",
-    "osk.keyFocus": "card",
+    "osk.fill": "paper",
+    "osk.border": "rule",
+    "osk.text": "keyboard-ink",
+    "osk.textFocus": "card",
+    "osk.key": "card",
+    "osk.keyFocus": "forest",
     "osk.keyBorder": "rule",
-    "osk.keyBorderFocus": "card",
+    "osk.keyBorderFocus": "forest",
     "load.fill": "paper",
     "load.text": "ink",
     "charge.fill": "paper",

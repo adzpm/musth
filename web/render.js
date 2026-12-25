@@ -1410,6 +1410,15 @@ export function drawSplashOps(ctx, env, ops, hits = false) {
 
 // ---------------------------------------------------------------- picture menu
 
+// Where a picture's text operation is drawn and how wide it may run.
+// `indent` (a list's rows without the mark keep its room) moves left-aligned
+// text right by that width and takes it off the width; it means nothing to
+// centred or right-aligned text, which keeps its place and its full width.
+export function textOpPlace(o, indentWidth = 0) {
+  const dx = o.align === 'left' ? indentWidth : 0;
+  return { x: o.align === 'left' ? o.x + dx : o.align === 'right' ? o.x + o.w : o.x + o.w / 2, maxW: o.w - dx };
+}
+
 // One menu picture: the user's own picture for the item, or the scene drawn
 // from the template. `backdrop: false` leaves the scene's backdrop out (a
 // moving background plays behind the pictures). env.menuImages holds the
@@ -1439,11 +1448,8 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
       ctx.fillStyle = o.colour;
       ctx.fillRect(o.x, o.y, o.w, o.h);
     } else if (o.op === 'text') {
-      // `indent`: start after the width of that text in the theme font (a
-      // list's rows without the mark keep its room).
-      const dx = o.indent ? textWidth(ctx, env, o.indent, o.size) : 0;
-      const x = o.align === 'left' ? o.x + dx : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
-      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w - dx);
+      const at = textOpPlace(o, o.indent ? textWidth(ctx, env, o.indent, o.size) : 0);
+      label(ctx, env, o.text, o.size, at.x, o.y, o.h, o.colour, o.align, at.maxW);
     } else if (o.op === 'icon') {
       drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour);
     } else if (o.op === 'image' && imgs.backdrop) {
