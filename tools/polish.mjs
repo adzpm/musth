@@ -4,14 +4,15 @@
 // contact sheets (1x, and 3x nearest-neighbour so single pixels can be
 // judged) and the layout numbers and resolved colours of each variant.
 //
-//   node tools/polish.mjs --out DIR [--web DIR] [--only 1,5] [--port 8741]
+//   node tools/polish.mjs --out DIR [--web DIR] [--only 1,5] [--port 0]
 //                         [--theme name=path.json ...] [--no-sheets]
 //
 // Nothing is installed: a static server for web/ in this process, and a
 // Chromium-based browser driven over the DevTools protocol with Node's own
 // WebSocket. The browser is the first of $MUSTH_CHROME, the headless shell
 // Playwright keeps in its cache, Chromium or Google Chrome; it runs with a
-// fresh temporary profile and is closed at the end. --web renders another
+// fresh temporary profile and no network beyond this server, and is closed
+// at the end, on errors and on Ctrl-C too. --web renders another
 // checkout's web/ (for a before/after pair); --theme adds a theme file of
 // your own to the run, named by `name`.
 
@@ -27,7 +28,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..');
 
 function args(argv) {
-  const o = { out: '', web: join(repo, 'web'), only: null, port: 8741, themes: [], sheets: true };
+  const o = { out: '', web: join(repo, 'web'), only: null, port: 0, themes: [], sheets: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') o.out = resolve(argv[++i]);
@@ -35,13 +36,15 @@ function args(argv) {
     else if (a === '--only') o.only = argv[++i].split(',');
     else if (a === '--port') o.port = Number(argv[++i]);
     else if (a === '--theme') {
-      const [name, path] = argv[++i].split('=');
-      o.themes.push({ name, path: resolve(path) });
+      const v = argv[++i];
+      const at = v.indexOf('=');
+      o.themes.push({ name: v.slice(0, at), path: resolve(v.slice(at + 1)) });
     } else if (a === '--no-sheets') o.sheets = false;
     else throw new Error(`unknown argument ${a}`);
   }
   if (!o.out) throw new Error('--out DIR is required');
-  if (o.port <= 8700) throw new Error('use a port above 8700');
+  // 0: a free port the system picks (always above 8700).
+  if (o.port !== 0 && !(o.port > 8700)) throw new Error('use a port above 8700, or 0 for a free one');
   return o;
 }
 
@@ -129,16 +132,50 @@ async function findChrome() {
   throw new Error('no Chromium-based browser found; set MUSTH_CHROME');
 }
 
+// The browser needs no network but this process's own server on 127.0.0.1:
+// every other host name resolves to nothing, and the background services
+// that phone home are off. Its profile is a fresh temporary folder, removed
+// with the process on every way out (an error at start-up, Ctrl-C).
+const OFFLINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-pings', '--disable-domain-reliability', '--disable-features=OptimizationHints,MediaRouter'];
+
 async function launch() {
   const bin = await findChrome();
   const profile = await mkdtemp(join(tmpdir(), 'musth-polish-'));
-  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: 'ignore' });
+  let ws = null;
+  let closed = false;
+  let failed = null;
+  proc.on('error', (e) => (failed = e));
+  const close = async () => {
+    if (closed) return;
+    closed = true;
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    if (ws) ws.close();
+    proc.kill();
+    await new Promise((r) => setTimeout(r, 200));
+    await rm(profile, { recursive: true, force: true });
+  };
+  const onSignal = () => close().finally(() => process.exit(130));
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  try {
+    return await connect(proc, profile, close, (s) => (ws = s), bin, () => failed);
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+async function connect(proc, profile, close, keep, bin, failed) {
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 200 && !existsSync(portFile) && !failed(); i++) await new Promise((r) => setTimeout(r, 50));
+  if (failed()) throw new Error(`the browser did not start (${bin}): ${failed().message}`);
+  if (!existsSync(portFile)) throw new Error(`the browser did not start (${bin})`);
   const [port] = (await readFile(portFile, 'utf8')).split('\n');
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const page = list.find((x) => x.type === 'page');
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  const ws = keep(new WebSocket(page.webSocketDebuggerUrl));
   await new Promise((ok, fail) => {
     ws.onopen = ok;
     ws.onerror = fail;
@@ -159,12 +196,6 @@ async function launch() {
     pending.set(n, { ok, fail });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-  const close = async () => {
-    ws.close();
-    proc.kill();
-    await new Promise((r) => setTimeout(r, 200));
-    await rm(profile, { recursive: true, force: true });
-  };
   return { send, close, bin };
 }
 
@@ -185,11 +216,18 @@ export async function run(o) {
   if (o.only) themes = themes.filter((v) => o.only.some((k) => v.name === k || v.name.startsWith(`${k}-`)));
   for (const x of o.themes) themes.push({ name: x.name, theme: JSON.parse(await readFile(x.path, 'utf8')) });
   const srv = await serve(o.web, o.port);
-  const b = await launch();
+  const port = srv.address().port;
+  let b;
+  try {
+    b = await launch();
+  } catch (e) {
+    srv.close();
+    throw e;
+  }
   try {
     await b.send('Page.enable');
     await b.send('Runtime.enable');
-    await b.send('Page.navigate', { url: `http://127.0.0.1:${o.port}/__polish.html` });
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/__polish.html` });
     for (let i = 0; i < 200; i++) {
       if (await evaluate(b, 'window.polishReady === true').catch(() => false)) break;
       await new Promise((r) => setTimeout(r, 50));
@@ -228,52 +266,49 @@ export async function run(o) {
   }
 }
 
-// node tools/polish.mjs ink in.png x,y,w,h [x,y,w,h ...]: ink bounds per box
-async function inkFile([file, ...boxes]) {
-  const srv = await serve(join(repo, 'web'), 8743);
-  const b = await launch();
+// The harness page on a free port with a browser, for the sub-commands;
+// both are closed whatever happens.
+async function withPage(fn) {
+  const srv = await serve(join(repo, 'web'), 0);
+  let b = null;
   try {
-    await b.send('Page.navigate', { url: 'http://127.0.0.1:8743/__polish.html' });
+    b = await launch();
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/__polish.html` });
     for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
-    const url = `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
+    return await fn(b);
+  } finally {
+    if (b) await b.close();
+    srv.close();
+  }
+}
+
+const dataUrl = async (file) => `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
+
+// node tools/polish.mjs ink in.png x,y,w,h [x,y,w,h ...]: ink bounds per box
+function inkFile([file, ...boxes]) {
+  return withPage(async (b) => {
+    const url = await dataUrl(file);
     for (const bx of boxes) {
       const [x, y, w, h] = bx.split(',').map(Number);
       console.log(bx, JSON.stringify(await evaluate(b, `polish.inkOf(${JSON.stringify(url)}, ${JSON.stringify({ x, y, w, h })})`)));
     }
-  } finally {
-    await b.close();
-    srv.close();
-  }
+  });
 }
 
 // node tools/polish.mjs montage out.png cols a.png b.png ...: pictures side by side
-async function montageFiles([out, cols, ...files]) {
-  const srv = await serve(join(repo, 'web'), 8744);
-  const b = await launch();
-  try {
-    await b.send('Page.navigate', { url: 'http://127.0.0.1:8744/__polish.html' });
-    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
-    const urls = await Promise.all(files.map(async (f) => `data:image/png;base64,${(await readFile(f)).toString('base64')}`));
+function montageFiles([out, cols, ...files]) {
+  return withPage(async (b) => {
+    const urls = await Promise.all(files.map(dataUrl));
     await writeFile(out, png(await evaluate(b, `polish.montage(${JSON.stringify(urls)}, ${Number(cols)})`)));
-  } finally {
-    await b.close();
-    srv.close();
-  }
+  });
 }
 
 // node tools/polish.mjs zoom in.png x y w h scale out.png
-async function zoomFile([file, x, y, w, h, scale, out]) {
-  const srv = await serve(join(repo, 'web'), 8742);
-  const b = await launch();
-  try {
-    await b.send('Page.navigate', { url: 'http://127.0.0.1:8742/__polish.html' });
-    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
-    const url = `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
+function zoomFile([file, x, y, w, h, scale, out]) {
+  return withPage(async (b) => {
+    const url = await dataUrl(file);
     await writeFile(out, png(await evaluate(b, `polish.zoom(${JSON.stringify(url)}, ${x}, ${y}, ${w}, ${h}, ${scale})`)));
-  } finally {
-    await b.close();
-    srv.close();
-  }
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
