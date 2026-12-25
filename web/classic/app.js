@@ -3,7 +3,7 @@ import { makeMp4, mp4VideoCodec } from '../mp4.js';
 import { paintMotion } from '../motion.js';
 import { fontById } from '../fonts.js';
 import { makeZip } from '../zip.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from '../render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from '../compose.js';
 import { ICONS } from '../icons.js';
 import { GLYPHS } from '../glyphs.js';
 import { layout } from '../scheme.js';
@@ -304,7 +304,8 @@ function syncControls() {
   $('overlay-pick').value = preview.overlay;
   for (const b of [...bindings, ...quickBindings]) {
     b.row.hidden = b.when ? !b.when(theme) : false;
-    b.sync();
+    // Rows of kinds this page does not build (set them on the main page).
+    if (b.sync) b.sync();
   }
 }
 

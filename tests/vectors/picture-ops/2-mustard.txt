@@ -1,0 +1,288 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#191b1d"
+fillRect(0,0,640,480)
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(24,64,136,136,12)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#323639"
+beginPath()
+roundRect(24,64,136,136,12)
+fill()
+restore()
+save()
+beginPath()
+roundRect(24,64,136,136,12)
+clip()
+fillStyle="#e0ab22"
+lineWidth=6
+strokeStyle="#e0ab22"
+beginPath()
+roundRect(24,64,136,136,12)
+stroke()
+restore()
+save()
+translate(60,100)
+scale(4,4)
+fillStyle="#e0ab22"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(176,64,136,136,12)
+fill()
+restore()
+save()
+translate(212,100)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(328,64,136,136,12)
+fill()
+restore()
+save()
+translate(364,100)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(480,64,136,136,12)
+fill()
+restore()
+save()
+translate(516,100)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(24,216,136,136,12)
+fill()
+restore()
+save()
+translate(60,252)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(176,216,136,136,12)
+fill()
+restore()
+save()
+translate(212,252)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(328,216,136,136,12)
+fill()
+restore()
+save()
+translate(364,252)
+scale(4,4)
+translate(0,0.845)
+fillStyle="#e3e7ea"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(480,216,136,136,12)
+fill()
+restore()
+save()
+translate(516,252)
+scale(4,4)
+fillStyle="#e3e7ea"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#25282b"
+beginPath()
+roundRect(24,376,592,44,12)
+fill()
+restore()
+save()
+font="22px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:489x102:[clearRect(0,0,489,102); scale(3,3); font="22px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],239,380,163,34)
+restore()
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:252x87:[clearRect(0,0,252,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],22,4,84,29)
+restore()
+save()
+font="18px \"musth-lato\""
+restore()
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:285x87:[clearRect(0,0,285,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Main Menu",2,22)],273,4,95,29)
+restore()
+save()
+font="18px \"musth-lato\""
+restore()
+save()
+translate(584,4)
+scale(2,2)
+fillStyle="#e3e7ea"
+fill(path:d(M2 6h8v4H2z),"nonzero")
+fill(path:d#dd1382a943714b90,"nonzero")
+restore()
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:120x87:[clearRect(0,0,120,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("86%",2,22)],539,4,40,29)
+restore()
+save()
+font="18px \"musth-lato\""
+restore()
+save()
+translate(24,448)
+scale(1.5,1.5)
+fillStyle="#e0ab22"
+fill(path:d#4a76dd94fbd8e71d,"evenodd")
+restore()
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:159x87:[clearRect(0,0,159,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Select",2,22)],52,444,53,29)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#191b1d"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="44px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:501x180:[clearRect(0,0,501,180); scale(3,3); font="44px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Mustard",2,47)],237,177,167,60)
+restore()
+fillStyle="#e0ab22"
+fillRect(200,248,240,40)
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:198x87:[clearRect(0,0,198,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#191b1d"; textBaseline="alphabetic"; fillText("Starting",2,22)],287,252,66,29)
+restore()
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#191b1d"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="44px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:501x180:[clearRect(0,0,501,180); scale(3,3); font="44px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Mustard",2,47)],237,177,167,60)
+restore()
+fillStyle="#e0ab22"
+fillRect(200,248,240,40)
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:225x87:[clearRect(0,0,225,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#191b1d"; textBaseline="alphabetic"; fillText("Charging",2,22)],283,252,75,29)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#191b1d"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="44px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:501x180:[clearRect(0,0,501,180); scale(3,3); font="44px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Mustard",2,47)],237,177,167,60)
+restore()
+fillStyle="#e0ab22"
+fillRect(200,248,240,40)
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:255x87:[clearRect(0,0,255,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#191b1d"; textBaseline="alphabetic"; fillText("Restarting",2,22)],278,252,85,29)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#191b1d"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="44px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:501x180:[clearRect(0,0,501,180); scale(3,3); font="44px \"musth-lato\""; fillStyle="#e3e7ea"; textBaseline="alphabetic"; fillText("Mustard",2,47)],237,177,167,60)
+restore()
+fillStyle="#e0ab22"
+fillRect(200,248,240,40)
+save()
+font="18px \"musth-lato\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:327x87:[clearRect(0,0,327,87); scale(3,3); font="18px \"musth-lato\""; fillStyle="#191b1d"; textBaseline="alphabetic"; fillText("Switching off",2,22)],266,252,109,29)
+restore()

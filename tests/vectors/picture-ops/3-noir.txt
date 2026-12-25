@@ -1,0 +1,134 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#000000"
+fillRect(0,0,640,480)
+save()
+translate(84,156)
+scale(4,4)
+fillStyle="#777777"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(224,92,192,192,0)
+fill()
+restore()
+save()
+translate(288,156)
+scale(4,4)
+fillStyle="#ffffff"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+translate(492,156)
+scale(4,4)
+fillStyle="#777777"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:675x129:[clearRect(0,0,675,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("Explore Content",2,31)],208,356,225,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],529,6,83,31)
+restore()
+save()
+font="16px \"musth-space-mono\""
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:279x93:[clearRect(0,0,279,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("Main Menu",2,22)],274,6,93,31)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,297,63,43)
+restore()
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Charging",2,22)],279,320,83,31)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x93:[clearRect(0,0,306,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Restarting",2,22)],269,320,102,31)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:396x93:[clearRect(0,0,396,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Switching off",2,22)],254,320,132,31)
+restore()

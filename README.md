@@ -54,6 +54,35 @@ committed files and never pushes. `.github/workflows/ci.yml` runs the tests,
 builds the image and checks it as a running container, lints the workflows
 with actionlint and zizmor, and scans for secrets with Trivy.
 
+## The preview
+
+The preview draws what the console draws live the way muOS 2606.0 draws it:
+the console's drawing rules are re-implemented in `web/exact/`. Each rule is
+one of these:
+
+- **Exact**: ported from the C code the console runs and checked bit for
+  bit against that code (`tests/vectors/`): text rasterisation
+  (stb_truetype), text layout (LVGL's line breaking and dots), and LVGL's
+  corner and border shapes and gradient strips.
+- **Derived**: read from the frontend's source and checked against captures
+  of a real console where one shows it: where labels and icons are centred,
+  the focused row's fill, and the screen's own gradient.
+- **Fitted**: how the console's GPU rounds a blended pixel (fitted to screen
+  captures of one console; on another device the edge pixels of text and
+  corners may differ by one level), and where two kinds of labels sit
+  (measured on captures).
+- **Not yet drawn that way** (icons, pictures from files, moving
+  backgrounds, the console's own fonts) is drawn by the browser, and a small
+  note above the preview says so.
+
+The pictures musth makes itself (the picture-menu pictures, the wallpapers
+it writes as PNGs, the boot, charge, reboot and shutdown pictures and the
+Theme Picker preview) are composed as they always were (`web/compose.js`):
+the console shows a PNG as it is, so there is no console rule for them,
+only the design. The preview shows them as the console shows a PNG, placed
+as they are, with the console's live parts drawn over them. Checked against
+captures from a real console.
+
 ## The page
 
 One window in three columns:
@@ -907,6 +936,12 @@ guarantee, do not use on untrusted font files". So:
   the character map stb_truetype picks (every glyph it can return exists),
   kern and GPOS offsets and counts, `numberOfHMetrics` within the glyph
   count, and a sane line height for the em size;
+- every own font must also be quick enough to draw: the work of drawing
+  each character the page may draw, at the largest size it draws text, is
+  estimated from the outlines (`web/exact/stbtt.js` `fontDrawWork`), and a
+  font past the limit for one letter or for all of them is refused (the
+  console would take seconds per letter). The bundled fonts come in at
+  about a tenth of it;
 - a font picked in the page with the file chooser is taken after the check;
 - a font inside an opened theme file, or in the draft the browser kept, is
   not taken silently: the page asks, naming the font, and leaving it out is
@@ -917,6 +952,13 @@ guarantee, do not use on untrusted font files". So:
 - `tools/export.mjs` refuses an own font unless given `--accept-own-font`
   (and, the same way, your own PNG icons unless given `--accept-own-icons`:
   the page draws those again, the command line cannot).
+
+Drawing the console's way is bounded as it goes: the glyph rasteriser
+counts its work inside its loops and leaves out a letter past its limit,
+and one redraw of the preview stops after 1.5 seconds of drawing (the
+letters it had no time for come in the next frame). A font that keeps a
+redraw over its time is shown in a stand-in font from then on, with a
+note; the browser is not given it either, as it can be as slow there.
 
 A theme that fails to draw does not lock the page: if the kept draft throws,
 takes more than 5 seconds to draw, or froze the page the last time, the page
@@ -939,7 +981,10 @@ shows nothing there.
 ## Licence
 
 The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
-License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
+License 1.1, each with its licence file beside it in `web/fonts/<id>/`, and
+so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`.
+`web/exact/` re-implements rules of LVGL (MIT) and stb_truetype (public
+domain); their notices are in `web/exact/LICENSE-LVGL.txt`.
 
 ## Tests
 
@@ -948,6 +993,26 @@ node --test 'tests/*.test.mjs'
 python3 -m unittest tests.test_server
 (cd docker/server && go vet ./... && go test ./...)
 ```
+
+`tests/exact.test.mjs` checks the console-exact drawing against reference
+output of the C originals (stb_truetype 1.26 and LVGL 8.4) kept in
+`tests/vectors/exact-*.json`. `tools/exact/make-vectors.sh` rebuilds them (it
+needs a C compiler and fetches the pinned sources); the test runs it too and
+is skipped where no compiler is available.
+
+The exported pictures must not change: the same test holds `web/compose.js`
+to main's renderer and, in the browser build named in
+`tests/vectors/picture-exports.json` (canvas text differs between builds),
+exports every variant and a set of edited themes covering each picture
+kind and compares every PNG with main's (`tools/picture-exports.mjs`).
+Elsewhere, CI included, that comparison is skipped. What runs everywhere is
+the record of drawing operations: `tools/picture-ops.mjs` draws every
+exported picture of the same themes in Node with a canvas that only writes
+down each call and setting (`web/pictures.js` through `web/compose.js`),
+and the test compares that with `tests/vectors/picture-ops/`, one text file
+per theme. A change that moves anything in an exported picture regenerates
+those files in the same commit (`node tools/picture-ops.mjs web
+tests/vectors/picture-ops`), so its diff shows what moved.
 
 `scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
 running image from outside: status, headers, MIME types, the ETag, `/healthz`,

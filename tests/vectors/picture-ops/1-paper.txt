@@ -1,0 +1,326 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#f4f0e6"
+fillRect(0,0,640,480)
+save()
+beginPath()
+rect(0,50,640,384)
+clip()
+save()
+globalAlpha=1
+fillStyle="#e4dbcd"
+beginPath()
+roundRect(15,50,610,46,4)
+fill()
+restore()
+save()
+beginPath()
+roundRect(15,50,610,46,4)
+clip()
+fillStyle="#a8462e"
+fillRect(15,50,3,46)
+restore()
+save()
+translate(40,57)
+scale(2,2)
+fillStyle="#a8462e"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,58,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:528x120:[clearRect(0,0,528,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Explore Content",2,28)],82,53,176,40)
+restore()
+restore()
+save()
+translate(40,105)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,106,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x120:[clearRect(0,0,330,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Collection",2,28)],82,101,110,40)
+restore()
+restore()
+save()
+translate(40,153)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,154,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:246x120:[clearRect(0,0,246,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("History",2,28)],82,149,82,40)
+restore()
+restore()
+save()
+translate(40,201)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,202,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:408x120:[clearRect(0,0,408,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Applications",2,28)],82,197,136,40)
+restore()
+restore()
+save()
+translate(40,249)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,250,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:396x120:[clearRect(0,0,396,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Information",2,28)],82,245,132,40)
+restore()
+restore()
+save()
+translate(40,297)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,298,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x120:[clearRect(0,0,453,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Configuration",2,28)],82,293,151,40)
+restore()
+restore()
+save()
+translate(40,345)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#4d473e"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,346,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:231x120:[clearRect(0,0,231,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Reboot",2,28)],82,341,77,40)
+restore()
+restore()
+save()
+translate(40,393)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,394,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:333x120:[clearRect(0,0,333,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Shutdown",2,28)],82,389,111,40)
+restore()
+restore()
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:246x99:[clearRect(0,0,246,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],18,8,82,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:300x99:[clearRect(0,0,300,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Main Menu",2,22)],270,8,100,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+translate(588,8)
+scale(2,2)
+fillStyle="#231f19"
+fill(path:d(M2 6h8v4H2z),"nonzero")
+fill(path:d#dd1382a943714b90,"nonzero")
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:111x99:[clearRect(0,0,111,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("86%",2,22)],546,8,37,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+translate(20,446)
+scale(1.5,1.5)
+fillStyle="#231f19"
+fill(path:d#4a76dd94fbd8e71d,"evenodd")
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:156x99:[clearRect(0,0,156,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Select",2,22)],48,442,52,33)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,194,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,265,40,2)
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:243x99:[clearRect(0,0,243,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Charging",2,22)],280,259,81,33)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x99:[clearRect(0,0,270,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Restarting",2,22)],275,259,90,33)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:348x99:[clearRect(0,0,348,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Switching off",2,22)],262,259,116,33)
+restore()

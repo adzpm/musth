@@ -1,0 +1,1532 @@
+// musth's own pictures, composed as they always were: the picture-menu
+// pictures, the wallpapers it writes as PNGs (with a decoration, and every
+// per-screen wallpaper), the boot, charge, reboot and shutdown pictures and
+// the Theme Picker preview, and the classic page. The console shows these
+// PNGs pixel for pixel, so there is no console rule for how they are drawn,
+// only the designs as approved; their exported bytes must not change.
+// What the console draws live is drawn by render.js, the console-exact
+// engine (web/exact/), which places these pictures without resampling.
+// Below this header the file is the renderer of main at 10757c2
+// (web/render.js), unchanged; tests/exact.test.mjs holds it to that.
+// ---- the renderer, unchanged, below ----
+// Canvas preview of a theme at 640x480, drawn from the same layout numbers
+// the exporter writes (scheme.js layout()). Approximates what the muOS
+// 2606.0 frontend draws for the main menu, a content list and a settings list.
+
+import { builtInIcon } from './icons.js';
+import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen } from './scheme.js';
+import { paintMotion } from './motion.js';
+import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
+
+export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
+
+// Clickable areas of the last drawn screen, for the quick editor. Each entry
+// is { id, x, y, w, h, ...details }; later entries sit on top.
+let regions = null;
+function hit(id, x, y, w, h, extra = {}) {
+  if (regions) regions.push({ id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), ...extra });
+}
+
+const MAIN_ITEMS = [
+  ['explore', 'Explore Content', 'Content'],
+  ['collection', 'Collection', 'Collection'],
+  ['history', 'History', 'History'],
+  ['apps', 'Applications', 'Apps'],
+  ['info', 'Information', 'Info'],
+  ['config', 'Configuration', 'Config'],
+  ['reboot', 'Reboot', 'Reboot'],
+  ['shutdown', 'Shutdown', 'Shutdown'],
+];
+
+const SETTINGS_ITEMS = [
+  ['general', 'General'],
+  ['custom', 'Customisation'],
+  ['connect', 'Connectivity'],
+  ['access', 'Profiles'],
+  ['core', 'Cores'],
+  ['power', 'Power'],
+  ['storage', 'Storage'],
+  ['backup', 'Backup'],
+];
+
+// Applications and Information, as lists; the console draws its own icons
+// for these, so the preview leaves them out.
+const APPS_ITEMS = [
+  ['app', 'Archive Tool'],
+  ['app', 'Clock'],
+  ['app', 'File Browser'],
+  ['app', 'Media Player'],
+  ['app', 'Notes'],
+  ['app', 'Retro Shell'],
+  ['app', 'Task Runner'],
+];
+// Information is a fixed menu: the 2606.0 frontend's items in its order
+// (module/ui/ui_muxshare.h INFO_ELEMENTS) with their English labels
+// (common/display/language.c, muxinfo).
+export const INFO_ITEMS = [
+  ['info', 'Community News'],
+  ['info', 'Activity Tracker'],
+  ['info', 'Screenshots'],
+  ['info', 'Storage Space'],
+  ['info', 'Input Tester'],
+  ['info', 'Device Details'],
+  ['info', 'Supporters and Credits'],
+  ['info', 'Reload Frontend'],
+  ['info', 'Third Party'],
+];
+
+// Invented titles; no real games.
+const CONTENT_ITEMS = [
+  ['rom', 'Aster Field'],
+  ['rom', 'Amber Harbour'],
+  ['rom', 'Brick Garden'],
+  ['rom', 'Cloud Atlas Run'],
+  ['rom', 'Delta Orchard and the Long Road to the Lighthouse'],
+  ['rom', 'Echo Valley'],
+  ['rom', 'Fern and Frost'],
+  ['rom', 'Granite Pass'],
+  ['rom', 'Harbour Lights'],
+  ['rom', 'Iron Meadow'],
+  ['rom', 'Juniper Line'],
+  ['rom', 'Kestrel Bay'],
+  ['rom', 'Lantern Road'],
+  ['rom', 'Marble Coast'],
+  ['rom', 'Nettle Hill'],
+  ['rom', 'Oak and Ash'],
+  ['rom', 'Pine Signal'],
+  ['rom', 'Quarry Lights'],
+];
+
+// Footer hints as 2606.0 shows them on these screens.
+const HINTS = {
+  main: [['a', 'Select']],
+  content: [['a', 'Open'], ['b', 'Back'], ['x', 'Options'], ['y', 'Collect'], ['menu', 'More']],
+  settings: [['a', 'Select'], ['b', 'Back'], ['x', 'Advanced']],
+  apps: [['a', 'Launch'], ['b', 'Back']],
+  info: [['a', 'Select'], ['b', 'Back']],
+  passcode: [['a', 'Check'], ['b', 'Back']],
+};
+
+// Header titles: the frontend's module titles (common/display/language.c);
+// Explore's is "Explore" (muxplore.title), not the main menu item's text.
+export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
+
+export function itemCount(screen) {
+  if (screen === 'passcode') return 6;
+  return { main: MAIN_ITEMS, settings: SETTINGS_ITEMS, apps: APPS_ITEMS, info: INFO_ITEMS }[screen]?.length ?? CONTENT_ITEMS.length;
+}
+
+// Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
+// where LVGL's tiny_ttf puts it (line height = ascent - descent + lineGap).
+// Whatever a font says, the preview gets usable numbers: a font whose head or
+// hhea is missing, cut short or absurd is drawn with ordinary metrics.
+const PLAIN_METRICS = { upm: 1000, asc: 800, desc: -200, gap: 0 };
+export function fontMetrics(bytes) {
+  try {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const n = v.getUint16(4);
+    const tables = {};
+    for (let i = 0; i < n; i++) {
+      const o = 12 + i * 16;
+      const tag = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+      tables[tag] = { at: v.getUint32(o + 8), len: v.getUint32(o + 12) };
+    }
+    if (!tables.head || !tables.hhea || tables.head.len < 54 || tables.hhea.len < 36) return PLAIN_METRICS;
+    const upm = v.getUint16(tables.head.at + 18);
+    const asc = v.getInt16(tables.hhea.at + 4);
+    const desc = v.getInt16(tables.hhea.at + 6);
+    const gap = v.getInt16(tables.hhea.at + 8);
+    const perEm = (asc - desc + Math.max(0, gap)) / upm;
+    if (upm < 16 || asc <= desc || !(perEm >= 0.5 && perEm <= 4)) return PLAIN_METRICS;
+    return { upm, asc, desc, gap };
+  } catch {
+    return PLAIN_METRICS;
+  }
+}
+
+// tiny_ttf: line_height = scale * (asc - desc + gap), base_line = scale *
+// (gap - desc), both truncated; the baseline sits base_line above the bottom.
+// The line box is kept between 1 px and four times the text size whatever
+// the metrics say, so a text canvas never grows past a few hundred pixels.
+// Where LVGL puts a child centred in its parent (lv_obj_pos.c, LV_ALIGN_CENTER,
+// LEFT_MID, TOP_MID ...): half the parent minus half the child, each halved
+// with C's integer division. An odd child in an even parent sits 1 px further
+// right or down than floor((parent - child) / 2) would put it.
+export function lvCentre(parent, child) {
+  return Math.trunc(parent / 2) - Math.trunc(child / 2);
+}
+
+// How far the console puts a line of lineH, centred by LVGL in a box of h
+// (a list row's label, LEFT_MID; the launcher's name label), below where
+// label() alone, which centres with floor, would put it: 0 or 1.
+export function lvShift(h, lineH) {
+  return lvCentre(h, lineH) - Math.floor((h - lineH) / 2);
+}
+
+// Where a launcher cell's image goes in a cell at (x, y): centred by LVGL, or
+// TOP_MID below the border and CELL_IMAGE_PADDING_TOP when labels sit below.
+export function cellIconAt(g, x, y) {
+  return { x: x + lvCentre(g.cell, g.iconPx), y: g.labelsBelow ? y + g.border + g.imagePadTop : y + lvCentre(g.cell, g.iconPx) };
+}
+
+export function lineBox(m, size) {
+  const s = size / m.upm;
+  const height = Math.max(1, Math.min(4 * size, Math.floor(s * (m.asc - m.desc + m.gap)) || 1));
+  const base = Math.max(0, Math.min(height, Math.floor(s * (m.gap - m.desc)) || 0));
+  return { height, ascent: height - base };
+}
+
+function alpha(a) {
+  return Math.max(0, Math.min(255, a)) / 255;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, rr);
+}
+
+// `color2` makes it a top-to-bottom gradient (LV_GRAD_DIR_VER).
+function fillBox(ctx, x, y, w, h, r, color, a, color2 = color) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha(a);
+  if (color2 !== color) {
+    const g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, color);
+    g.addColorStop(1, color2);
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = color;
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fill();
+  ctx.restore();
+}
+
+// LVGL border on chosen sides, drawn inside the box and clipped to its radius.
+function borderBox(ctx, x, y, w, h, r, side, width, color) {
+  if (side === 'none' || width <= 0) return;
+  ctx.save();
+  roundRect(ctx, x, y, w, h, r);
+  ctx.clip();
+  ctx.fillStyle = color;
+  if (side === 'left') ctx.fillRect(x, y, width, h);
+  else if (side === 'bottom') ctx.fillRect(x, y + h - width, w, width);
+  else {
+    ctx.lineWidth = width * 2;
+    ctx.strokeStyle = color;
+    roundRect(ctx, x, y, w, h, r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+const pathCache = new Map();
+function path2d(d) {
+  let p = pathCache.get(d);
+  if (!p) {
+    p = new Path2D(d);
+    pathCache.set(d, p);
+  }
+  return p;
+}
+
+// `icon`: { box, parts, filled } (icons.js builtInIcon), or a musth line
+// icon's parts (24-unit box). Filled icons fill each part by its rule; line
+// icons stroke at `stroke` units.
+export function drawIcon(ctx, icon, x, y, size, color, stroke) {
+  if (!icon) return;
+  const box = Array.isArray(icon) ? 24 : icon.box;
+  const parts = Array.isArray(icon) ? icon : icon.parts;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / box, size / box);
+  if (!Array.isArray(icon) && icon.filled) {
+    if (icon.shift) ctx.translate(icon.shift[0], icon.shift[1]);
+    ctx.fillStyle = color;
+    for (const part of parts) ctx.fill(path2d(part.d), part.rule === 'evenodd' ? 'evenodd' : 'nonzero');
+    ctx.restore();
+    return;
+  }
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  for (const part of parts) {
+    const p = path2d(part.d);
+    if (part.fill) ctx.fill(p);
+    if (part.stroke !== false) ctx.stroke(p);
+  }
+  ctx.restore();
+}
+
+// The icon the console will show for group/name: a user image if one was
+// set, else the built-in line icon. `slot` is the box the console uses for
+// SVG; a PNG in the footer or header is scaled to `pngSlot` instead
+// (glyph_explicit_px in common/ui/glyph.c).
+let iconEnv = null;
+let tintCanvas = null;
+// `plain` is the colour of a built-in icon when tinting is off.
+function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour, focused = false) {
+  // Every battery level is one replaceable icon; Bluetooth and Wi-Fi are their own.
+  const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
+  const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
+  const tint = t.icons.tint || group === 'header';
+  if (!user) {
+    drawIcon(ctx, builtInIcon(t.icons, group, name, focused), x, y, slot, tint ? colour : plain, t.icons.stroke);
+    return;
+  }
+  const size = user.kind === 'png' ? pngSlot : slot;
+  const cx = x + slot / 2;
+  const cy = y + slot / 2;
+  const iw = user.img.naturalWidth || user.img.width || 1;
+  const ih = user.img.naturalHeight || user.img.height || 1;
+  const s = Math.min(size / iw, size / ih);
+  const w = Math.max(1, Math.round(iw * s));
+  const h = Math.max(1, Math.round(ih * s));
+  if (!tint) {
+    ctx.drawImage(user.img, Math.round(cx - w / 2), Math.round(cy - h / 2), w, h);
+    return;
+  }
+  // LVGL recolouring at full strength keeps only the picture's alpha.
+  if (!tintCanvas) tintCanvas = document.createElement('canvas');
+  tintCanvas.width = w;
+  tintCanvas.height = h;
+  const tc = tintCanvas.getContext('2d');
+  tc.clearRect(0, 0, w, h);
+  tc.drawImage(user.img, 0, 0, w, h);
+  tc.globalCompositeOperation = 'source-in';
+  tc.fillStyle = colour;
+  tc.fillRect(0, 0, w, h);
+  tc.globalCompositeOperation = 'source-over';
+  ctx.drawImage(tintCanvas, Math.round(cx - w / 2), Math.round(cy - h / 2));
+}
+
+function fitText(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let s = text;
+  while (s.length > 1 && ctx.measureText(s + '...').width > maxW) s = s.slice(0, -1);
+  return s + '...';
+}
+
+// Text label vertically centred in [top, top + h], like an LVGL label with
+// LV_ALIGN_*_MID. align: 'left' | 'center' | 'right'.
+const SS = 3;
+let textCanvas = null;
+
+// Browser text is dilated by font smoothing and looks heavier than the
+// console's plain greyscale rasteriser. Drawing it three times larger and
+// scaling down brings the stroke weight close to what the console shows.
+function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity) {
+  const box = lineBox(env.metrics, size);
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const shown = fitText(ctx, text, maxW);
+  const w = Math.min(2048, Math.ceil(ctx.measureText(shown).width) + 4);
+  // Measured against console captures: the console puts text 1 px higher.
+  const y0 = top + Math.floor((h - box.height) / 2) - 1;
+  const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2 + 2; // text starts 2 px into the strip
+  if (!textCanvas) textCanvas = document.createElement('canvas');
+  const tc = textCanvas;
+  tc.width = w * SS;
+  tc.height = (box.height + 8) * SS;
+  const t = tc.getContext('2d');
+  t.clearRect(0, 0, tc.width, tc.height);
+  t.scale(SS, SS);
+  t.font = `${size}px "${env.family}"`;
+  t.fillStyle = color;
+  t.textBaseline = 'alphabetic';
+  t.fillText(shown, 2, 4 + box.ascent);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(tc, Math.round(left - 2), y0 - 4, w, box.height + 8);
+  ctx.restore();
+}
+
+// LV_LABEL_LONG_WRAP: the name breaks onto further lines, centred in the row
+// and cut off by it.
+function wrapLabel(ctx, env, text, size, x, top, h, color, maxW) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? line + ' ' + word : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  const box = lineBox(env.metrics, size);
+  const total = lines.length * box.height;
+  const y0 = top + Math.floor((h - total) / 2);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, top, maxW + 8, h);
+  ctx.clip();
+  lines.forEach((ln, i) => label(ctx, env, ln, size, x, y0 + i * box.height, box.height, color, 'left'));
+  ctx.restore();
+}
+
+function textWidth(ctx, env, text, size) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  return w;
+}
+
+// Whether the theme's moving background plays on this screen (with the
+// console's Video Wallpaper on, the video wins over any wallpaper there:
+// image/wall/<module>.mp4 for the main menu, image/background.mp4 for all).
+function motionHere(t, env, screen) {
+  const m = t.wallpaper.motion;
+  return motionOn(t) && (m.scope === 'all' || screen === 'main') && !env.stillBackground;
+}
+
+function paintMotionBackground(ctx, t, env) {
+  const { w: W, h: H } = SCREEN;
+  const m = t.wallpaper.motion;
+  if (m.kind === 'video') {
+    ctx.fillStyle = col(t, 'screen.background');
+    ctx.fillRect(0, 0, W, H);
+    if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
+  } else {
+    paintMotion(ctx, t, m.kind, env.motionPhase || 0, W, H);
+  }
+}
+
+// A wallpaper: its fill, gradient or picture, then its decoration. `slot`
+// is a WALL_SLOTS id or null for every screen's; `hits` records the
+// decoration layers as parts. env.wallImages holds the decoded pictures
+// ({ all: canvas, <slot>: image }); env.poster stands in for every
+// screen's picture when a moving background is exported (its first frame).
+export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
+  const { w: W, h: H } = SCREEN;
+  env.footerDecor = null;
+  const w = effectiveWall(t, slot);
+  const imgs = env.wallImages || {};
+  ctx.fillStyle = col(t, w.bg);
+  ctx.fillRect(0, 0, W, H);
+  if (w.source === 'all' && env.poster) {
+    ctx.drawImage(env.poster, 0, 0, W, H);
+  } else if (w.kind === 'gradient') {
+    const g = w.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, col(t, w.bg));
+    g.addColorStop(1, col(t, w.bgEnd));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  } else if (w.kind === 'image') {
+    const img = w.source === 'all' ? env.wallpaper : imgs[w.source];
+    if (img) ctx.drawImage(img, 0, 0, W, H);
+  }
+  if (!w.decor) return;
+  const ops = decorOps(w.layers, (sl) => col(t, sl), { hh: t.header.height, fh: t.footer.height, W, H });
+  for (const o of ops) {
+    if (o.op === 'rect') {
+      fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+      if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
+    } else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+    }
+    if (hits) {
+      // A frame is clickable along its border, not across the screen.
+      if (o.part === 'decoFrame') {
+        const b = Math.max(6, o.border + 4);
+        hit(o.part, o.x - 2, o.y - 2, o.w + 4, b);
+        hit(o.part, o.x - 2, o.y + o.h - b + 2, o.w + 4, b);
+      } else if (o.part === 'decoPill') {
+        // Under the footer bar: offered again above the bar's own area
+        // when the bar lets it show (drawFooter).
+        env.footerDecor = { id: o.part, x: o.x, y: o.y, w: o.w, h: o.h };
+      } else hit(o.part, o.x, o.y - (o.op === 'line' ? 3 : 0), o.w, Math.max(o.h, 6));
+    }
+  }
+}
+
+function drawBackground(ctx, t, env, screen) {
+  const pictures = screen === 'main' && t.launcher.layout === 'pictures';
+  if (motionHere(t, env, screen)) {
+    paintMotionBackground(ctx, t, env);
+    if (!pictures) hit('background', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  if (!pictures) hit('background', 0, 0, SCREEN.w, SCREEN.h);
+  drawWallpaper(ctx, t, env, slotOfScreen(screen), { hits: !pictures });
+}
+
+function drawHeader(ctx, t, L, env, screen) {
+  const { w: W } = SCREEN;
+  const hh = L.header.h;
+  fillBox(ctx, 0, 0, W, hh, 0, col(t, 'header.bar'), t.header.barAlpha);
+  hit('header', 0, 0, W, hh);
+  const size = t.font.header;
+  if (t.header.clock !== 'hidden') {
+    const align = t.header.clock;
+    const ht = L.headerText;
+    // [date] PADDING_LEFT/RIGHT; centred text moves by half their difference.
+    const x = align === 'left' ? ht.clockLeft : align === 'right' ? W - ht.clockRight : W / 2 + (ht.clockLeft - ht.clockRight) / 2;
+    const clock = env.clock || '10:24 AM';
+    label(ctx, env, clock, size, x, ht.shift, hh, col(t, 'clock.text'), align);
+    const cw = textWidth(ctx, env, clock, size);
+    hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
+  }
+  if (env.showTitle && !(screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.title)) {
+    // A full-width label: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT.
+    const a = t.geo.titleAlign;
+    const tx = a === 'left' ? t.geo.titlePadLeft : a === 'right' ? W - t.geo.titlePadRight : W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
+    label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
+  }
+  if (t.header.battery) {
+    const px = L.header.glyph;
+    const pct = '86%';
+    const tw = textWidth(ctx, env, pct, size);
+    const p = statusPositions(t, L, tw, env.status);
+    for (const ic of p.icons) {
+      // The theme's own icon for it when it has one, as the console shows it.
+      drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
+      hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
+    }
+    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), L.header.glyphPng);
+    hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
+    label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
+  }
+}
+
+// Where the battery percentage and icon go. The frontend lays the status
+// out in one row, always in this order: Bluetooth, Wi-Fi, the percentage
+// (4 px padding on its left), the battery icon (common/ui/common.c,
+// ui_con_glyphs). [status] ALIGN puts the row at the right, or at the left
+// when the clock is on the right; the order stays the same either way.
+// Bluetooth and Wi-Fi show only when the console's settings show them and
+// the radio is on, so they are preview switches (`status`: { bluetooth,
+// network }). Measured on the console: each is drawn in a square box 3/4
+// the size of the battery icon (which is [glyph] HEADER, else the header
+// height), 6 px after what comes before it, and the percentage follows
+// 4 px after the last; with the row on the right the battery icon stays put
+// and the rest grows to the left, with the row on the left it all moves right.
+export function statusPositions(t, L, tw, status = {}) {
+  const px = L.header.glyph;
+  const s = Math.floor((px * 75) / 100);
+  const icons = [status.bluetooth && 'bluetooth', status.network && 'network'].filter(Boolean);
+  const run = icons.length * (6 + s);
+  if (t.header.clock !== 'right') {
+    const iconX = SCREEN.w - L.headerText.statusRight - px;
+    const textX = iconX - 8 - tw;
+    const start = textX - 4 - run;
+    return { iconX, textX, size: s, icons: icons.map((name, i) => ({ name, x: start + 6 + i * (6 + s) })) };
+  }
+  const left = L.headerText.statusLeft;
+  const textX = left + run + 4;
+  return { textX, iconX: textX + tw + 8, size: s, icons: icons.map((name, i) => ({ name, x: left + 6 + i * (6 + s) })) };
+}
+
+function drawFooter(ctx, t, L, env, screen, focus) {
+  const { w: W, h: H } = SCREEN;
+  const fh = L.footer.h;
+  const top = H - fh;
+  fillBox(ctx, 0, top, W, fh, 0, col(t, 'footer.bar'), t.footer.barAlpha);
+  hit('footer', 0, top, W, fh);
+  if (env.footerDecor && t.footer.barAlpha < 255) {
+    const d = env.footerDecor;
+    hit(d.id, d.x, d.y, d.w, d.h);
+  }
+  env.footerDecor = null;
+  if (t.footer.hints === 'hidden') return;
+  if (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.hints) return;
+  const size = t.font.footer;
+  // Footer glyphs come out at 3/4 of the list item height (or [glyph] FOOTER).
+  const px = L.hint.iconPx;
+  const spacing = L.hint.spacing;
+  const pngPx = t.geo.hintIconSize > 0 ? t.geo.hintIconSize : Math.floor((fh * 3) / 4);
+  // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
+  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
+  const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  for (const p of hintPositions(t, px, items.map((it) => it.w))) {
+    const it = items[p.index];
+    const gc = col(t, `hint.${it.g}.glyph`);
+    drawGlyph(ctx, t, 'footer', it.g, p.glyphX, top + Math.floor((fh - px) / 2), px, gc, pngPx, gc);
+    hit('hint', p.glyphX, top + 2, px + 6 + it.w, fh - 4, { group: 'footer', name: it.g });
+    label(ctx, env, it.text, size, p.textX, top + L.hint.textShift, fh, col(t, `hint.${it.g}.text`), 'left');
+  }
+}
+
+// Where each footer hint's glyph and text start. Per hint the frontend lays
+// out SPACING, the glyph, a fixed 6 px (the glyph's right padding), the text,
+// then SPACING again (common/ui/common.c create_footer_glyph and
+// create_footer_text). The bar adds a fixed 12 px at the aligned edge, so
+// SPACING also moves the first hint from the left edge (the last from the
+// right edge); there is no separate key for that edge.
+//
+// ALIGNMENT 3-5 (space around, between, evenly) spread the bar's children,
+// and every glyph and every text is a child of its own, so an icon drifts
+// away from its text as well as from the next hint. No 12 px edge then.
+export function hintPositions(t, px, widths) {
+  const W = SCREEN.w;
+  const sp = t.geo.hintSpacing;
+  const mode = t.footer.hints;
+  if (mode === 'around' || mode === 'between' || mode === 'evenly') {
+    const kids = widths.flatMap((w) => [sp + px + 6, w + sp]);
+    const n = kids.length;
+    const free = Math.max(0, W - kids.reduce((a, b) => a + b, 0));
+    const gap = mode === 'between' ? (n > 1 ? free / (n - 1) : 0) : mode === 'around' ? free / n : free / (n + 1);
+    let x = mode === 'between' ? (n > 1 ? 0 : free / 2) : mode === 'around' ? gap / 2 : gap;
+    const at = kids.map((k) => {
+      const here = Math.floor(x);
+      x += k + gap;
+      return here;
+    });
+    return widths.map((w, index) => {
+      const glyphX = at[index * 2] + sp;
+      const textX = at[index * 2 + 1];
+      return { index, glyphX, textX, end: textX + w };
+    });
+  }
+  const total = widths.reduce((n, w) => n + sp + px + 6 + w + sp, 0);
+  let x = mode === 'left' ? 12 : mode === 'right' ? W - 12 - total : Math.floor((W - total) / 2);
+  return widths.map((w, index) => {
+    const glyphX = x + sp;
+    const textX = glyphX + px + 6;
+    x = textX + w + sp;
+    return { index, glyphX, textX, end: textX + w };
+  });
+}
+
+// muOS keeps the focused row in the middle of the list and scrolls by pixels,
+// so rows at the edges can be cut in half.
+function listScroll(L, n, focus) {
+  const pitch = L.content.itemH + L.content.rowGap;
+  const total = n * pitch - L.content.rowGap;
+  const view = L.content.panel * L.content.count;
+  if (total <= view) return 0;
+  const want = focus * pitch + L.content.itemH / 2 - view / 2;
+  return Math.round(Math.max(0, Math.min(total - view, want)));
+}
+
+function drawList(ctx, t, L, env, items, group, listWidth, focus) {
+  const { itemH } = L.content;
+  // Content lists may shrink each row to its name and line rows up centre or
+  // right of the whole screen (CONTENT_SIZE_TO_CONTENT, CONTENT_ALIGNMENT).
+  const fit = group === 'muxplore' && L.list.align !== 'left';
+  const r = L.list.radius;
+  const pitch = itemH + L.content.rowGap;
+  const view = L.content.panel * L.content.count;
+  const scroll = listScroll(L, items.length, focus);
+  // An LVGL border narrows the content area on every side, whichever sides
+  // it is drawn on (lv_obj_get_content_coords), so the icon and text move
+  // right by the border width of the row's state.
+  const dy = 0;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, L.content.y, SCREEN.w, view);
+  ctx.clip();
+  items.forEach(([glyph, text], index) => {
+    const y = L.content.y + index * pitch - scroll;
+    if (y + itemH < L.content.y || y > L.content.y + view) return;
+    const focused = index === focus;
+    const w = focused ? L.list.markFocus : L.list.markItem;
+    const dx = w;
+    let x = L.list.x;
+    let width = listWidth;
+    if (fit) {
+      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
+      x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+    }
+    fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
+    if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
+    hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
+    if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
+    else if (col(t, 'item.markAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'item.markAlpha') / 255;
+      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'));
+      ctx.restore();
+    }
+    if (t.list.glyphs) {
+      const gs = L.list.glyphSize;
+      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
+      hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
+    }
+    const tx = x + dx + L.list.textX;
+    const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
+    const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
+    const tw = textWidth(ctx, env, text, t.font.list);
+    // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
+    // text moves down by the padding and loses as much at the bottom; a
+    // wrapping label grows instead and, centred in the row, moves by half.
+    const pad = L.list.textPadTop;
+    const wrapMode = t.list.longNames === 'wrap';
+    const lineH = lineBox(env.metrics, t.font.list).height;
+    // The row's label is centred by LVGL (LEFT_MID), which puts a line of
+    // odd height 1 px lower in a row of even height than label() alone.
+    const lv = tw > avail && wrapMode ? 0 : lvShift(itemH, lineH);
+    const ty = y + dy + lv + (wrapMode ? Math.floor(pad / 2) : pad);
+    const lineTop = y + dy + lv + Math.floor((itemH - lineH) / 2);
+    ctx.save();
+    if (pad > 0 && !wrapMode) {
+      ctx.beginPath();
+      ctx.rect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
+      ctx.clip();
+    }
+    if (tw > avail && wrapMode) {
+      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail);
+    } else if (tw > avail && focused && env.now !== undefined) {
+      // The console's default name scrolling: bounce at 60 px/s with a 2 s
+      // pause at each end (Interface Options can change or stop it).
+      env.animating = true;
+      const d = tw - avail + 4;
+      const move = (d / 60) * 1000;
+      const cycle = 2 * (2000 + move);
+      const ph = env.now % cycle;
+      const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
+      ctx.beginPath();
+      ctx.rect(tx, y, avail, itemH);
+      ctx.clip();
+      label(ctx, env, text, t.font.list, tx - off, ty, itemH, colour, 'left');
+    } else {
+      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail);
+    }
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+// The "3 / 12" badge in content lists: list font, right-aligned under the header.
+function drawCounter(ctx, t, L, env, focus, n) {
+  const text = `${focus + 1} / ${n}`;
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const k = L.counter;
+  // Sized to its text plus padding and border on each side (LV_SIZE_CONTENT).
+  const inset = k.pad + k.border;
+  const w = Math.ceil(textWidth(ctx, env, text, size)) + inset * 2;
+  const h = box.height + inset * 2;
+  const x = k.align === 'left' ? k.side : k.align === 'center' ? Math.floor((SCREEN.w - w) / 2) : SCREEN.w - k.side - w;
+  const y = k.top;
+  fillBox(ctx, x, y, w, h, k.radius, col(t, 'counter.fill'), col(t, 'counter.fillAlpha'));
+  if (k.border > 0 && col(t, 'counter.borderAlpha') > 0) {
+    ctx.save();
+    ctx.globalAlpha = col(t, 'counter.borderAlpha') / 255;
+    borderBox(ctx, x, y, w, h, k.radius, 'frame', k.border, col(t, 'counter.border'));
+    ctx.restore();
+  }
+  hit('counter', x, y, w, h);
+  label(ctx, env, text, size, x + inset, y, h, col(t, 'counter.text'), 'left');
+}
+
+// Where the box art panel sits on the content list: 15 px from the list,
+// the screen edge, the header and the footer, 3:4, centred in that room.
+export function boxArtBox(t, L = layout(t)) {
+  const { w: W, h: H } = SCREEN;
+  const left = t.boxart.listWidth;
+  const pad = 15;
+  const top = L.header.h + 2 + pad; // the box panel ignores CONTENT_PADDING_TOP
+  const availW = W - left - 2 * pad;
+  const availH = H - L.footer.h - 2 - pad - top;
+  let w = availW;
+  let h = Math.round((w * 4) / 3);
+  if (h > availH) {
+    h = availH;
+    w = Math.round((h * 3) / 4);
+  }
+  return { x: W - pad - w, y: top + Math.floor((availH - h) / 2), w, h };
+}
+
+function drawBoxArt(ctx, t, L) {
+  const { x, y, w, h } = boxArtBox(t, L);
+  const r = L.boxart.radius;
+  // A neutral stand-in for box art: soft bands, no real artwork.
+  ctx.save();
+  hit('boxart', x, y, w, h);
+  roundRect(ctx, x, y, w, h, r);
+  ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#5d6b7a');
+  g.addColorStop(1, '#2b323b');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.7, y + h * 0.3, w * 0.28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.moveTo(x, y + h * 0.78);
+  ctx.lineTo(x + w * 0.4, y + h * 0.55);
+  ctx.lineTo(x + w * 0.75, y + h * 0.72);
+  ctx.lineTo(x + w, y + h * 0.6);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.fill();
+  // IMAGE_LIST_RECOLOUR: LVGL mixes the tint into every pixel of the art.
+  const tint = col(t, 'boxart.tintAlpha');
+  if (tint > 0) {
+    ctx.globalAlpha = tint / 255;
+    ctx.fillStyle = col(t, 'boxart.tint');
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+function drawGrid(ctx, t, L, env, focus) {
+  const g = L.grid;
+  const n = MAIN_ITEMS.length;
+  const slots = [];
+  if (g.carousel) {
+    const mid = Math.floor(g.cols / 2);
+    for (let i = 0; i < g.cols; i++) slots.push({ col: i, row: 0, index: (((focus + i - mid) % n) + n) % n, focused: i === mid });
+  } else {
+    // Rows scroll so the focused one stays in view (grid.c update_grid_items).
+    const per = g.cols * g.rows;
+    const row = Math.floor(focus / g.cols);
+    const maxStart = Math.max(0, Math.ceil(n / g.cols) - g.rows);
+    const start = Math.min(maxStart, Math.max(0, row - g.rows + 1)) * g.cols;
+    for (let i = 0; i < per && start + i < n; i++) {
+      slots.push({ col: i % g.cols, row: Math.floor(i / g.cols), index: start + i, focused: start + i === focus });
+    }
+  }
+  for (const s of slots) {
+    const [glyph, , abbr] = MAIN_ITEMS[s.index];
+    const x = g.x + s.col * g.colW + Math.floor((g.colW - g.cell) / 2);
+    const y = g.y + s.row * g.rowH + Math.floor((g.rowH - g.cell) / 2);
+    fillBox(ctx, x, y, g.cell, g.cell, g.radius, col(t, 'cell.fill'), t.launcher.cellAlpha, col(t, 'cell.fillEnd'));
+    if (s.focused) {
+      fillBox(ctx, x, y, g.cell, g.cell, g.radius, col(t, 'cellFocus.fill'), col(t, 'cellFocus.fillAlpha'), col(t, 'cellFocus.fillEnd'));
+      hit('cellFocus', x, y, g.cell, g.cell);
+      if (g.border > 0) borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cellFocus.mark'));
+    }
+    // TOP_MID images sit below the cell's border plus CELL_IMAGE_PADDING_TOP.
+    const { x: ix, y: iy } = cellIconAt(g, x, y);
+    if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
+      borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cell.mark'));
+      ctx.restore();
+    }
+    if (!s.focused) hit('cell', x, y, g.cell, g.cell);
+    drawGlyph(ctx, t, 'muxlaunch', glyph, ix, iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
+    hit('cellIcon', ix, iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
+    if (g.labelsBelow) {
+      const box = lineBox(env.metrics, t.font.panel);
+      const top = y + g.cell - g.border - g.textPadBottom - box.height;
+      label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 2 * g.textPadSide);
+    }
+  }
+  if (g.label) {
+    const { w: W, h: H } = SCREEN;
+    const lab = g.label;
+    // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
+    const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
+    const ly = lab.align === 7 ? lvCentre(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
+    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
+    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) {
+      ctx.save();
+      ctx.globalAlpha = col(t, 'label.borderAlpha') / 255;
+      borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'));
+      ctx.restore();
+    }
+    hit('nameLabel', lx, ly, lab.w, lab.h);
+    // The text fills the content area (inside border and padding), centred in it, 2 px up.
+    const cx = lx + lab.border + lab.padLeft;
+    const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
+    const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+    const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
+    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
+    else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
+    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
+  }
+}
+
+// ---------------------------------------------------------------- passcode
+
+// The passcode screen (module/ui/ui_muxpass.c, apply_pass_theme in
+// common/display/theme.c): six LVGL rollers, 80 x 320, spread evenly across
+// the content area and centred in it. Each shows 0-F with 24 px between
+// lines; the chosen row is a box one line plus the gap tall across the whole
+// roller. The focused roller gets a 2 px outline 5 px outside it. The digits
+// use the console's own font at 32 px (load_font_pass_roller), which a
+// theme cannot change; the preview stands in a plain sans serif.
+const ROLL_SIZE = 32;
+const ROLL_LINE = Math.round(ROLL_SIZE * 1.36);
+const ROLL_DIGITS = '0123456789ABCDEF';
+
+function drawPasscode(ctx, t, L, focus) {
+  const W = SCREEN.w;
+  const top = L.content.y;
+  const h = L.content.height;
+  const rw = 80;
+  const rh = 320;
+  const gap = Math.max(0, (W - L.list.x - 6 * rw) / 7);
+  const y = top + Math.floor((h - rh) / 2);
+  const R = L.roll;
+  const pitch = ROLL_LINE + 24;
+  const selH = ROLL_LINE + 24;
+  const selY = y + Math.floor((rh - selH) / 2);
+  for (let i = 0; i < 6; i++) {
+    const x = Math.round(L.list.x + gap * (i + 1) + rw * i);
+    const focused = i === focus;
+    const value = [0, 4, 9, 2, 0, 7][i];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, rw, rh);
+    ctx.clip();
+    if (focused) fillBox(ctx, x, selY, rw, selH, Math.min(R.selectRadius, selH / 2), col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'));
+    else fillBox(ctx, x, selY, rw, selH, Math.min(R.radius, selH / 2), col(t, 'roll.fill'), col(t, 'roll.fillAlpha'));
+    ctx.font = `${ROLL_SIZE}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const mid = selY + selH / 2;
+    for (let k = -3; k <= 3; k++) {
+      const d = ROLL_DIGITS[(value + k + 16) % 16];
+      const cy = mid + k * pitch;
+      const chosen = k === 0;
+      ctx.globalAlpha = (chosen ? col(t, 'roll.selectTextAlpha') : col(t, 'roll.textAlpha')) / 255;
+      ctx.fillStyle = chosen ? col(t, 'roll.selectText') : col(t, 'roll.text');
+      ctx.fillText(d, x + rw / 2, cy + 1);
+    }
+    ctx.restore();
+    if (focused) {
+      const r = Math.min(R.borderRadius, 45) + 2;
+      frame(ctx, x - 7, y - 7, rw + 14, rh + 14, r, 2, col(t, 'roll.border'), col(t, 'roll.borderAlpha'));
+    }
+    hit(focused ? 'rollFocus' : 'roll', x, y, rw, rh);
+  }
+}
+
+// The terminal (muxterm): the theme's [terminal] colours and text size, in
+// the console's own monospace font unless the theme ships font/muterm.ttf
+// (musth does not). Settings in the console's own terminal options win.
+function drawTerminal(ctx, t, L) {
+  ctx.save();
+  ctx.fillStyle = col(t, 'terminal.background');
+  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  const size = L.terminal.size;
+  ctx.font = `${size}px ui-monospace, Menlo, monospace`;
+  ctx.fillStyle = col(t, 'terminal.text');
+  ctx.textBaseline = 'top';
+  const lines = ['Terminal', '', '$ ls', 'apps  docs  notes.txt  scripts', '$ uptime', ' 10:24:07 up  1:12,  load average: 0.08, 0.12, 0.09', '$ echo hello', 'hello', '$ _'];
+  const lh = Math.round(size * 1.25);
+  lines.forEach((ln, i) => ctx.fillText(ln, 4, 4 + i * lh));
+  ctx.restore();
+  hit('ovTerminal', 0, 0, SCREEN.w, SCREEN.h);
+}
+
+// The video player's time labels (video/ui/ui_pause.c): a playtime badge in
+// the bottom-right corner and, after a seek, the timeline above it, both on
+// fixed black at 140 with 4 px corners. Their text takes FOOTER_TEXT and the
+// footer font; the bar takes the bar track and level keys. Games show the
+// same badge for playtime and FPS.
+function drawVideo(ctx, t, L, env) {
+  const W = SCREEN.w;
+  const H = SCREEN.h;
+  ctx.save();
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#2b3a46');
+  g.addColorStop(1, '#0e1317');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.72);
+  ctx.lineTo(W * 0.35, H * 0.45);
+  ctx.lineTo(W * 0.6, H * 0.62);
+  ctx.lineTo(W, H * 0.38);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.fill();
+  ctx.restore();
+  const size = t.font.footer;
+  const box = lineBox(env.metrics, size);
+  const px = L.hint.iconPx;
+  const text = col(t, 'footer.text');
+  // Playtime badge: glyph + label, 4 px padding and gap, 4 px from the corner.
+  const label0 = '00:12';
+  const tw = Math.ceil(textWidth(ctx, env, label0, size));
+  const bh = Math.max(px, box.height) + 8;
+  const bw = 4 + px + 4 + tw + 4;
+  const bx = W - 4 - bw;
+  const by = H - 4 - bh;
+  fillBox(ctx, bx, by, bw, bh, 4, '#000000', 140);
+  const custom = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get('muxmedia/playtime');
+  if (custom) drawGlyph(ctx, t, 'muxmedia', 'playtime', bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'));
+  else drawIcon(ctx, builtInIcon(t.icons, 'muxlaunch', 'history'), bx + 4, by + Math.floor((bh - px) / 2), px, col(t, 'listIcon.normal'), t.icons.stroke);
+  label(ctx, env, label0, size, bx + 4 + px + 4, by, bh, text, 'left');
+  // Timeline: W - 8 wide, 58 + 2 * 5 tall, 4 px above the badge.
+  const padX = 8;
+  const padY = 5;
+  const th = 58 + padY * 2;
+  const tl = { x: 4, y: by - 4 - th, w: W - 8, h: th };
+  fillBox(ctx, tl.x, tl.y, tl.w, tl.h, 4, '#000000', 140);
+  const trackW = tl.w - padX * 2;
+  const barH = Math.max(5, Math.min(20, L.overlay.barProgressHeight));
+  const barY = tl.y + padY + Math.floor((28 - barH) / 2);
+  const r = Math.min(L.overlay.barProgressRadius, barH / 2);
+  fillBox(ctx, tl.x + padX, barY, trackW, barH, r, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, tl.x + padX, barY, Math.round(trackW * 0.38), barH, r, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  label(ctx, env, '08:41', size, tl.x + padX, tl.y + padY + 29, box.height, text, 'left');
+  label(ctx, env, '23:05', size, tl.x + tl.w - padX, tl.y + padY + 29, box.height, text, 'right');
+  hit('ovVideo', 0, tl.y, W, H - tl.y);
+}
+
+// ---------------------------------------------------------------- overlays
+
+export const OVERLAYS = [
+  ['none', 'None'],
+  ['message', 'Message'],
+  ['help', 'Help'],
+  ['dialog', 'Confirm'],
+  ['volume', 'Volume'],
+  ['brightness', 'Brightness'],
+  ['progress', 'Progress'],
+  ['keyboard', 'Keyboard'],
+  ['loading', 'Loading'],
+  ['charging', 'Charging'],
+  ['terminal', 'Terminal'],
+  ['video', 'Video player'],
+  ['bootlogo', 'Boot logo'],
+  ['reboot', 'Reboot'],
+  ['shutdown', 'Shutdown'],
+  ['bootcharge', 'Charge at boot'],
+];
+
+// The pictures shown outside the frontend, by overlay: the boot logo, the
+// reboot and shutdown splashes, and the bootloader's charge picture.
+export const SPLASH_OVERLAYS = { bootlogo: 'bootlogo', reboot: 'reboot', shutdown: 'shutdown', bootcharge: 'charge' };
+
+function dim(ctx, a) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+  ctx.restore();
+}
+
+function frame(ctx, x, y, w, h, r, width, colour, a) {
+  if (a <= 0 || width <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  borderBox(ctx, x, y, w, h, r, 'frame', width, colour);
+  ctx.restore();
+}
+
+function hline(ctx, x, y, w, colour, a) {
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a / 255;
+  ctx.fillStyle = colour;
+  ctx.fillRect(x, y, w, 1);
+  ctx.restore();
+}
+
+// A row of footer-style hints (glyph + text), centred in [x, x + w].
+// Inside the help window and dialogs the text uses the screen (list) font,
+// not the footer's.
+function hintRow(ctx, t, env, items, x, y, w, h) {
+  // Hidden hints have zero glyph and text alpha, which collapses them.
+  if (t.footer.hints === 'hidden') return;
+  const size = t.font.list;
+  const px = L_hint(t);
+  const sp = t.geo.hintSpacing;
+  const parts = items.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  const total = parts.reduce((n, p) => n + sp + px + 6 + p.w + sp, 0);
+  let cx = x + Math.floor((w - total) / 2);
+  for (const p of parts) {
+    cx += sp;
+    drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
+    cx += px + 6;
+    label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    cx += p.w + sp;
+  }
+}
+
+function L_hint(t) {
+  return layout(t).hint.iconPx;
+}
+
+// Wrap text into lines no wider than maxW.
+function wrapLines(ctx, env, text, size, maxW) {
+  ctx.save();
+  ctx.font = `${size}px "${env.family}"`;
+  const lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  ctx.restore();
+  return lines;
+}
+
+// The message box (toasts and notices): common/ui/common.c build_message_panel.
+function drawMessage(ctx, t, L, env) {
+  const o = L.overlay;
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const w = SCREEN.w - 25;
+  const h = 2 * 2 + o.msgPadTop + box.height + o.msgPadBottom;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = SCREEN.h - L.footer.h - 5 - h;
+  fillBox(ctx, x, y, w, h, o.msgRadius, col(t, 'msg.fill'), col(t, 'msg.fillAlpha'));
+  frame(ctx, x, y, w, h, o.msgRadius, 2, col(t, 'msg.border'), col(t, 'msg.borderAlpha'));
+  // The label (screen width - 50, left-aligned, 4 px side padding) is centred
+  // in the panel.
+  const lx = x + 2 + Math.floor((w - 4 - (SCREEN.w - 50)) / 2) + 4;
+  label(ctx, env, 'Settings saved', size, lx, y + 2 + o.msgPadTop, box.height, col(t, 'msg.text'), 'left', SCREEN.w - 58);
+  hit('ovMessage', x, y, w, h);
+}
+
+// The help window: a fixed dark veil, then a window at 90% of the screen.
+function drawHelp(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, 155);
+  const w = Math.round(SCREEN.w * 0.9);
+  const h = Math.round(SCREEN.h * 0.9);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
+  frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const padX = Math.round(SCREEN.w * 0.025);
+  const inner = w - 4 - 2 * padX;
+  const ix = x + 2 + padX;
+  const titleH = box.height + 16;
+  // The help window's header is the screen's title (module/muxplore.c uses muxplore.title).
+  label(ctx, env, TITLES.content, size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
+  const lines = wrapLines(ctx, env, text, size, inner);
+  const gap = Math.round(SCREEN.h * 0.03);
+  let ty = y + 2 + titleH + gap;
+  for (const ln of lines) {
+    label(ctx, env, ln, size, ix, ty, box.height, col(t, 'help.text'), 'left');
+    ty += box.height + 5;
+  }
+  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height) + 16;
+  const ey = y + h - 2 - extraH;
+  hline(ctx, ix, ey, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  hintRow(ctx, t, env, [['b', 'Close']], ix, ey + 1, inner, extraH - 1);
+  hit('ovHelp', x, y, w, h);
+}
+
+// Confirm dialogs: common/ui/dialogue.c dialogue_init.
+function drawDialog(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, col(t, 'dlg.dim'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const fbox = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height);
+  const w = Math.round(SCREEN.w * 0.6);
+  const optH = box.height + 12;
+  const h = 2 + (box.height + 16) + 8 + 2 * optH + 8 + 1 + (fbox + 16);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.dlgRadius, col(t, 'dlg.fill'), col(t, 'dlg.fillAlpha'));
+  frame(ctx, x, y, w, h, o.dlgRadius, 1, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  const ix = x + 1 + 16;
+  const inner = w - 2 - 32;
+  let cy = y + 1;
+  label(ctx, env, 'Confirm Reboot', size, x + w / 2, cy + 8, box.height, col(t, 'dlg.title'), 'center', inner);
+  cy += box.height + 16;
+  hline(ctx, ix, cy - 1, inner, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  cy += 8;
+  [['Yes', false], ['No', true]].forEach(([text, sel]) => {
+    if (sel) fillBox(ctx, ix, cy, inner, optH, o.dlgSelRadius, col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'));
+    label(ctx, env, text, size, x + w / 2, cy, optH, sel ? col(t, 'dlg.option') : col(t, 'dlg.text'), 'center', inner);
+    cy += optH;
+  });
+  cy += 8;
+  hline(ctx, ix, cy, inner, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
+  hintRow(ctx, t, env, [['a', 'Select'], ['b', 'Back']], ix, cy + 1, inner, fbox + 16);
+  hit('ovDialog', x, y, w, h);
+}
+
+// Volume and brightness: common/ui/common.c, one set of BAR_* keys for both.
+function drawBar(ctx, t, L, env, kind) {
+  const o = L.overlay;
+  const w = o.barWidth;
+  const h = o.barHeight;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = o.barY;
+  fillBox(ctx, x, y, w, h, o.barRadius, col(t, 'bar.fill'), col(t, 'bar.fillAlpha'));
+  frame(ctx, x, y, w, h, o.barRadius, 2, col(t, 'bar.border'), col(t, 'bar.borderAlpha'));
+  // The icon is the system's bar/volume_N or bright_N glyph (replaceable in
+  // the Icons tab); this stand-in only marks its place and colour.
+  const ip = Math.min(h - 8, 28);
+  const pw = Math.min(o.barProgressWidth, w - 4);
+  const free = w - 4 - ip - pw;
+  const gap = Math.max(0, Math.floor(free / 3));
+  const icx = x + 2 + gap;
+  const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
+  ctx.save();
+  ctx.strokeStyle = iconColour;
+  ctx.fillStyle = iconColour;
+  ctx.lineWidth = 2;
+  const cy = y + h / 2;
+  if (kind === 'volume') {
+    ctx.beginPath();
+    ctx.moveTo(icx + ip * 0.15, cy - ip * 0.15);
+    ctx.lineTo(icx + ip * 0.35, cy - ip * 0.15);
+    ctx.lineTo(icx + ip * 0.6, cy - ip * 0.38);
+    ctx.lineTo(icx + ip * 0.6, cy + ip * 0.38);
+    ctx.lineTo(icx + ip * 0.35, cy + ip * 0.15);
+    ctx.lineTo(icx + ip * 0.15, cy + ip * 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(icx + ip * 0.62, cy, ip * 0.3, -0.8, 0.8);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(icx + ip / 2, cy, ip * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(icx + ip / 2 + Math.cos(a) * ip * 0.32, cy + Math.sin(a) * ip * 0.32);
+      ctx.lineTo(icx + ip / 2 + Math.cos(a) * ip * 0.46, cy + Math.sin(a) * ip * 0.46);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  const bx = icx + ip + gap;
+  const bh = o.barProgressHeight;
+  const by = Math.round(cy - bh / 2);
+  fillBox(ctx, bx, by, pw, bh, o.barProgressRadius, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, bx, by, Math.round(pw * 0.6), bh, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  hit('ovBar', x, y, w, h);
+}
+
+// Task progress (theme install, extraction): help window colours, bar colours,
+// dialogue dimming; it has no keys of its own.
+function drawProgress(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, col(t, 'dlg.dim'));
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const w = Math.round(SCREEN.w * 0.8);
+  const h = 2 + 16 + box.height + 12 + box.height + 12 + 14 + 12 + box.height + 16;
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const y = Math.floor((SCREEN.h - h) / 2);
+  fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
+  frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
+  const ix = x + 18;
+  const inner = w - 36;
+  let cy = y + 10;
+  label(ctx, env, 'Installing Theme', size, x + w / 2, cy, box.height, col(t, 'help.title'), 'center', inner);
+  cy += box.height + 12;
+  label(ctx, env, 'Extracting archive', size, ix, cy, box.height, col(t, 'item.text'), 'left', inner);
+  cy += box.height + 12;
+  fillBox(ctx, ix, cy, inner, 14, o.barProgressRadius, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
+  fillBox(ctx, ix, cy, Math.round(inner * 0.45), 14, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  cy += 14 + 12;
+  label(ctx, env, '45%', size, ix, cy, box.height, col(t, 'help.text'), 'left', inner);
+  hit('ovProgress', x, y, w, h);
+}
+
+// On-screen keyboard as the content search opens it (module/ui/ui_muxsearch.c,
+// common/ui/osk.c): a black veil at 128 over the screen, then a column of
+// the input field, the keys (5/6 by 5/9 of the screen) and a row of hints,
+// 5 px apart and centred. Compared with a console capture.
+const OSK_ROWS = [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"], ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'], ['abc', ' ', 'OK']];
+const OSK_UNITS = [null, null, null, null, [2, 7, 2]];
+function drawKeyboard(ctx, t, L, env) {
+  const o = L.overlay;
+  dim(ctx, 128);
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  const w = Math.floor((SCREEN.w * 5) / 6);
+  const h = Math.floor((SCREEN.h * 5) / 9);
+  const x = Math.floor((SCREEN.w - w) / 2);
+  const eh = box.height + 12 + 4; // line height + 12 + the 2 px border twice
+  const px = L.hint.iconPx;
+  const hh = Math.max(px, box.height + 2);
+  const ey = 5 + Math.floor((SCREEN.h - 10 - (eh + 5 + h + 5 + hh)) / 2);
+  const y = ey + eh + 5;
+  // The field: typed text starts 6 px inside the border, top-left (fixed).
+  fillBox(ctx, x, ey, w, eh, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
+  frame(ctx, x, ey, w, eh, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
+  label(ctx, env, env.oskText ?? 'aster', size, x + 2 + 6, ey + 2 + 6, box.height, col(t, 'osk.text'), 'left');
+  fillBox(ctx, x, y, w, h, o.oskRadius, col(t, 'osk.fill'), col(t, 'osk.fillAlpha'));
+  frame(ctx, x, y, w, h, o.oskRadius, 2, col(t, 'osk.border'), col(t, 'osk.borderAlpha'));
+  // lv_btnmatrix: padding 10 left/top, 5 right/bottom, 10 px gaps; widths in
+  // units (the bottom row is 2:7:2).
+  const gap = 10;
+  const cw = w - 15 - 4;
+  const ch = h - 15 - 4;
+  const rowsNoGap = ch - gap * (OSK_ROWS.length - 1);
+  OSK_ROWS.forEach((keys, r) => {
+    const ky = y + 10 + Math.floor((rowsNoGap * r) / OSK_ROWS.length) + r * gap;
+    const kh = y + 10 + Math.floor((rowsNoGap * (r + 1)) / OSK_ROWS.length) + r * gap - ky;
+    const units = OSK_UNITS[r] || keys.map(() => 1);
+    const total = units.reduce((a, b) => a + b, 0);
+    const colsNoGap = cw - gap * (keys.length - 1);
+    let before = 0;
+    keys.forEach((k, i) => {
+      const kx = x + 10 + Math.floor((colsNoGap * before) / total) + i * gap;
+      before += units[i];
+      const kw = x + 10 + Math.floor((colsNoGap * before) / total) + i * gap - kx;
+      const focused = r === 0 && i === 0;
+      fillBox(ctx, kx, ky, kw, kh, o.oskKeyRadius, focused ? col(t, 'osk.keyFocus') : col(t, 'osk.key'), focused ? col(t, 'osk.keyFocusAlpha') : col(t, 'osk.keyAlpha'));
+      if (focused) frame(ctx, kx, ky, kw, kh, o.oskKeyRadius, 3, col(t, 'osk.keyBorderFocus'), col(t, 'osk.keyBorderFocusAlpha'));
+      else frame(ctx, kx, ky, kw, kh, o.oskKeyRadius, 1, col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'));
+      if (k !== ' ') label(ctx, env, k, Math.min(size, kh - 4), kx + kw / 2, ky, kh, focused ? col(t, 'osk.textFocus') : col(t, 'osk.text'), 'center');
+    });
+  });
+  // The keyboard's own hints: footer icons, 7 px to the text, 23 px between
+  // pairs, in the key text colour.
+  const hints = [['a', 'Type'], ['b', 'Backspace'], ['x', 'Cancel'], ['y', 'Space']].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
+  const rowW = hints.reduce((n, p) => n + px + 7 + p.w, 0) + 23 * (hints.length - 1);
+  let hx = Math.floor((SCREEN.w - rowW) / 2);
+  const hy = y + h + 5;
+  for (const p of hints) {
+    const gc = col(t, `hint.${p.g}.glyph`);
+    drawGlyph(ctx, t, 'footer', p.g, hx, hy + Math.floor((hh - px) / 2), px, gc, px, gc);
+    label(ctx, env, p.text, size, hx + px + 7, hy, hh, col(t, 'osk.text'), 'left');
+    hx += px + 7 + p.w + 23;
+  }
+  hit('ovKeyboard', x, ey, w, hy + hh - ey);
+  hit('ovKeyHints', Math.floor((SCREEN.w - rowW) / 2), hy, rowW, hh);
+}
+
+// Full-screen windows: muxmessage (content loading and other waits) and
+// muxcharge, each with a band a third (a quarter) of the screen tall,
+// moved from the centre by its Y key.
+function drawFullScreen(ctx, t, L, env, kind) {
+  const o = L.overlay;
+  const p = kind === 'loading' ? 'load' : 'charge';
+  if (kind === 'charging') {
+    // muxcharge (module/ui/ui_muxcharge.c): the screen in the theme's
+    // background colour, a panel in the charger colour at its opacity, the
+    // charging wallpaper in it (tinted by IMAGE_LIST_RECOLOUR when its
+    // opacity is above 0), and the text band, in the charger colour again.
+    ctx.fillStyle = col(t, 'screen.background');
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
+    chargeWallpaper(ctx, t, env);
+  } else {
+    ctx.save();
+    ctx.globalAlpha = col(t, `${p}.fillAlpha`) / 255;
+    ctx.fillStyle = col(t, `${p}.fill`);
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    ctx.restore();
+  }
+  const bh = kind === 'loading' ? Math.floor(SCREEN.h / 3) : Math.floor(SCREEN.h / 4);
+  const by = Math.floor((SCREEN.h - bh) / 2) + (kind === 'loading' ? o.loadY : o.chargeY);
+  const size = t.font.list;
+  const box = lineBox(env.metrics, size);
+  if (kind === 'loading') {
+    // The label is as tall as the band and LVGL draws text from the top of a
+    // label, so the text sits at the top of the band, centred across.
+    label(ctx, env, 'Content is loading…', size, SCREEN.w / 2, by, box.height, col(t, 'load.text'), 'center', SCREEN.w - 25);
+  } else {
+    fillBox(ctx, 0, by, SCREEN.w, bh, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
+    // A charging screen font of its own (font/muxcharge.ttf) when one is set.
+    const ce = env.chargeFamily ? { ...env, family: env.chargeFamily, metrics: env.chargeMetrics } : env;
+    const cbox = lineBox(ce.metrics, size);
+    label(ctx, ce, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - cbox.height, cbox.height, col(t, 'charge.text'), 'center');
+    label(ctx, ce, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, cbox.height, col(t, 'charge.text'), 'center');
+  }
+  hit(kind === 'loading' ? 'ovLoading' : 'ovCharging', 0, 0, SCREEN.w, SCREEN.h);
+}
+
+// The wallpaper the charging screen finds: its own, else every screen's
+// image/wall/default.png when the theme writes one (a picture, a
+// decoration, or the first frame of an every-screen video); a flat or
+// gradient background alone writes no picture, so there is none. With an
+// every-screen video and Video Wallpaper on, the video plays here too.
+function chargeWallpaper(ctx, t, env) {
+  const own = t.wallpaper.screens.charge.kind !== 'same';
+  const m = t.wallpaper.motion;
+  if (!own && motionOn(t) && m.scope === 'all' && !env.stillBackground) {
+    paintMotionBackground(ctx, t, env);
+  } else if (own || t.wallpaper.mode === 'image' || t.wallpaper.decor) {
+    drawWallpaper(ctx, t, env, 'charge');
+  } else return;
+  const a = col(t, 'boxart.tintAlpha');
+  if (a > 0) fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'boxart.tint'), a);
+}
+
+function drawOverlay(ctx, t, L, env, kind) {
+  if (kind === 'message') drawMessage(ctx, t, L, env);
+  else if (kind === 'help') drawHelp(ctx, t, L, env);
+  else if (kind === 'dialog') drawDialog(ctx, t, L, env);
+  else if (kind === 'volume' || kind === 'brightness') drawBar(ctx, t, L, env, kind);
+  else if (kind === 'progress') drawProgress(ctx, t, L, env);
+  else if (kind === 'keyboard') drawKeyboard(ctx, t, L, env);
+  else if (kind === 'loading' || kind === 'charging') drawFullScreen(ctx, t, L, env, kind);
+  else if (kind === 'terminal') drawTerminal(ctx, t, L);
+  else if (kind === 'video') drawVideo(ctx, t, L, env);
+  else if (SPLASH_OVERLAYS[kind]) {
+    // Shown instead of the frontend: only the picture's own parts are listed.
+    if (regions) regions.length = 0;
+    drawSplash(ctx, t, env, SPLASH_OVERLAYS[kind]);
+  }
+}
+
+// ---------------------------------------------------------------- boot, charge, reboot and shutdown
+
+const CONSOLE_OWN = {
+  bootlogo: 'The console\'s own boot logo',
+  reboot: 'The console\'s own restart picture',
+  shutdown: 'The console\'s own shutdown picture',
+};
+
+// One of the pictures shown outside the frontend, as the console shows it:
+// drawn from the scene, your own picture over the background colours, or
+// (with nothing written) the console's own, only named here. With no
+// charge picture of its own the console copies the boot logo
+// (theme.sh UPDATE_BOOTLOGO).
+export function drawSplash(ctx, t, env, role, { hits = true } = {}) {
+  const b = t.boot[role];
+  if (b.kind === 'console' && role === 'charge') {
+    drawSplash(ctx, t, env, 'bootlogo', { hits: false });
+    if (hits) hit('bootConsole', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  if (b.kind === 'console') {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    label(ctx, env, CONSOLE_OWN[role], 18, SCREEN.w / 2, SCREEN.h / 2 - 12, 24, '#8a8a8a', 'center', SCREEN.w - 40);
+    if (hits) hit('bootConsole', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  const ops = splashOps(b.layers, (slot) => col(t, slot), t.name, { backdrop: true });
+  if (b.kind === 'image') {
+    const bg = ops[0];
+    fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, bg.fill, 255, bg.fillEnd);
+    const img = env.bootImages && env.bootImages[role];
+    if (img) ctx.drawImage(img, 0, 0, SCREEN.w, SCREEN.h);
+    if (hits) {
+      hit('bootBackdrop', 0, 0, SCREEN.w, SCREEN.h);
+      hit('bootPicture', 0, 0, SCREEN.w, SCREEN.h);
+    }
+    return;
+  }
+  drawSplashOps(ctx, env, ops, hits);
+}
+
+// The drawn picture alone, as exported (the page bakes it to a PNG).
+export function drawSplashOps(ctx, env, ops, hits = false) {
+  for (const o of ops) {
+    if (o.op === 'rect') fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+    else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+    }
+    if (hits) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6));
+  }
+}
+
+// ---------------------------------------------------------------- picture menu
+
+// Where a picture's text operation is drawn and how wide it may run.
+// `indent` (a list's rows without the mark keep its room) moves left-aligned
+// text right by that width and takes it off the width; it means nothing to
+// centred or right-aligned text, which keeps its place and its full width.
+export function textOpPlace(o, indentWidth = 0) {
+  const dx = o.align === 'left' ? indentWidth : 0;
+  return { x: o.align === 'left' ? o.x + dx : o.align === 'right' ? o.x + o.w : o.x + o.w / 2, maxW: o.w - dx };
+}
+
+// One menu picture: the user's own picture for the item, or the scene drawn
+// from the template. `backdrop: false` leaves the scene's backdrop out (a
+// moving background plays behind the pictures). env.menuImages holds the
+// decoded own pictures ({ own: { item: image }, backdrop: image }).
+export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
+  const item = MENU_ITEMS[focus] || MENU_ITEMS[0];
+  const imgs = env.menuImages || {};
+  const own = imgs.own && imgs.own[item];
+  if (own) {
+    ctx.drawImage(own, 0, 0, SCREEN.w, SCREEN.h);
+    hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  const ops = sceneOps(t, focus, (slot) => col(t, slot), { backdrop });
+  // The backdrop and backdrop picture cover the screen: listed as parts, but
+  // under the "Menu pictures" area so a click on empty space selects that.
+  for (const role of ['backdrop', 'image']) {
+    const l = templateLayers(t).find((x) => x.role === role);
+    if (l && (role === 'backdrop' || t.menu.backdrop)) hit(l.part, 0, 0, SCREEN.w, SCREEN.h);
+  }
+  hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
+  for (const o of ops) {
+    if (o.op === 'rect') {
+      fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+      if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
+    } else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const at = textOpPlace(o, o.indent ? textWidth(ctx, env, o.indent, o.size) : 0);
+      label(ctx, env, o.text, o.size, at.x, o.y, o.h, o.colour, o.align, at.maxW);
+    } else if (o.op === 'icon') {
+      drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour, o.size, o.colour, o.focused);
+    } else if (o.op === 'image' && imgs.backdrop) {
+      ctx.save();
+      ctx.globalAlpha = alpha(o.alpha);
+      ctx.drawImage(imgs.backdrop, o.x, o.y, o.w, o.h);
+      ctx.restore();
+    }
+    if (o.hit !== false) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6), o.name ? { name: o.name, group: o.group } : {});
+  }
+}
+
+// The main menu in the Pictures layout: the background (a moving one plays
+// under the pictures), the focused item's picture, and the header and footer
+// the frontend still draws live on top.
+function drawPicturesMain(ctx, t, env, focus) {
+  const moving = motionOn(t) && !env.stillBackground;
+  drawMenuPicture(ctx, t, env, focus, { backdrop: !motionOn(t) });
+  return moving;
+}
+
+// env: { family, metrics, wallpaper (image or null), showTitle, status, focus, overlay }
+export function drawScreen(ctx, theme, screen, env) {
+  const t = theme;
+  const L = layout(t);
+  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
+  regions = env.regions || null;
+  iconEnv = env;
+  ctx.save();
+  drawBackground(ctx, t, env, screen);
+  if (screen === 'main' && t.launcher.layout === 'pictures') {
+    drawPicturesMain(ctx, t, env, focus);
+  } else if (screen === 'main') {
+    if (L.grid) drawGrid(ctx, t, L, env, focus);
+    else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
+  } else if (screen === 'settings') {
+    drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else if (screen === 'apps') {
+    drawList(ctx, t, L, env, APPS_ITEMS, 'muxapp', L.list.width, focus);
+  } else if (screen === 'info') {
+    drawList(ctx, t, L, env, INFO_ITEMS, 'muxinfo', L.list.width, focus);
+  } else if (screen === 'passcode') {
+    drawPasscode(ctx, t, L, focus);
+  } else {
+    // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
+    // 0-2), so names that reach under it are hidden by the picture.
+    drawList(ctx, t, L, env, CONTENT_ITEMS, 'muxplore', L.plore.width, focus);
+    drawBoxArt(ctx, t, L);
+    if (env.counterVisible !== false) drawCounter(ctx, t, L, env, focus, CONTENT_ITEMS.length);
+  }
+  drawHeader(ctx, t, L, env, screen);
+  drawFooter(ctx, t, L, env, screen, focus);
+  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay);
+  ctx.restore();
+  regions = null;
+}

@@ -1,0 +1,1078 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#151311"
+fillRect(0,0,640,480)
+fillStyle="#634b28"
+fillRect(16,40,608,1)
+fillStyle="#634b28"
+fillRect(16,439,608,1)
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:132x93:[clearRect(0,0,132,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("tty1",2,22)],580,396,44,31)
+restore()
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,96,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:639x111:[clearRect(0,0,639,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Explore Content",2,26)],50,93,213,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1131x93:[clearRect(0,0,1131,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,22)],49,390,377,31)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],541,4,83,31)
+restore()
+save()
+font="16px \"musth-space-mono\""
+restore()
+save()
+font="16px \"musth-space-mono\""
+restore()
+save()
+translate(16,448)
+scale(1.5,1.5)
+fillStyle="#f9ad26"
+fill(path:d#4a76dd94fbd8e71d,"evenodd")
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x93:[clearRect(0,0,189,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Select",2,22)],44,444,63,31)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/explore
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,96,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:639x111:[clearRect(0,0,639,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Explore Content",2,26)],50,93,213,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1131x93:[clearRect(0,0,1131,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,22)],49,390,377,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/collection
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,132,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Collection",2,26)],50,129,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1158x93:[clearRect(0,0,1158,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("The games you gathered into collections",2,22)],49,390,386,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/history
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,168,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:345x111:[clearRect(0,0,345,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> History",2,26)],50,165,115,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:777x93:[clearRect(0,0,777,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Pick up where you left off",2,22)],49,390,259,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/apps
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,204,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:528x111:[clearRect(0,0,528,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Applications",2,26)],50,201,176,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:864x93:[clearRect(0,0,864,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Tools and apps on the console",2,22)],49,390,288,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/info
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,240,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Information",2,26)],50,237,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1011x93:[clearRect(0,0,1011,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("System details, activity and tests",2,22)],49,390,337,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/config
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,276,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Configuration",2,26)],50,273,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1131x93:[clearRect(0,0,1131,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Settings for the console and its menus",2,22)],49,390,377,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/reboot
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,312,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Reboot",2,26)],50,309,102,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x111:[clearRect(0,0,306,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Shutdown",2,26)],74,345,102,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:573x93:[clearRect(0,0,573,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Restart the console",2,22)],49,390,191,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/shutdown
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("~/menu $ ls",2,26)],49,50,139,37)
+restore()
+fillStyle="#634b28"
+fillRect(40,88,560,1)
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:564x111:[clearRect(0,0,564,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Explore Content",2,26)],74,93,188,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Collection",2,26)],74,129,127,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x111:[clearRect(0,0,270,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("History",2,26)],74,165,90,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x111:[clearRect(0,0,453,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Applications",2,26)],74,201,151,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:417x111:[clearRect(0,0,417,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Information",2,26)],74,237,139,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:492x111:[clearRect(0,0,492,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Configuration",2,26)],74,273,164,37)
+restore()
+save()
+font="20px \"musth-space-mono\""
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:234x111:[clearRect(0,0,234,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Reboot",2,26)],74,309,78,37)
+restore()
+save()
+globalAlpha=1
+fillStyle="#2f2416"
+beginPath()
+roundRect(40,348,560,32,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:381x111:[clearRect(0,0,381,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#fede90"; textBaseline="alphabetic"; fillText("> Shutdown",2,26)],50,345,127,37)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:660x93:[clearRect(0,0,660,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("Switch the console off",2,22)],49,390,220,31)
+restore()
+setTransform(1,0,0,1,0,0)
+## wall/all
+size 640x480
+fillStyle="#151311"
+fillRect(0,0,640,480)
+fillStyle="#634b28"
+fillRect(16,40,608,1)
+fillStyle="#634b28"
+fillRect(16,439,608,1)
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:132x93:[clearRect(0,0,132,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("tty1",2,22)],580,396,44,31)
+restore()
+## wall/charge
+size 640x480
+fillStyle="#151311"
+fillRect(0,0,640,480)
+save()
+beginPath()
+roundRect(16,16,608,448,0)
+clip()
+fillStyle="#634b28"
+lineWidth=2
+strokeStyle="#634b28"
+beginPath()
+roundRect(16,16,608,448,0)
+stroke()
+restore()
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:198x111:[clearRect(0,0,198,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Amber",2,26)],38,28,66,37)
+restore()
+fillStyle="#f9ad26"
+fillRect(40,70,12,20)
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:198x111:[clearRect(0,0,198,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Amber",2,26)],38,28,66,37)
+restore()
+fillStyle="#f9ad26"
+fillRect(40,97,12,20)
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("charging",2,22)],37,59,83,31)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:198x111:[clearRect(0,0,198,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Amber",2,26)],38,28,66,37)
+restore()
+fillStyle="#f9ad26"
+fillRect(40,97,12,20)
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x93:[clearRect(0,0,306,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("restarting",2,22)],37,59,102,31)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#151311"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="20px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:198x111:[clearRect(0,0,198,111); scale(3,3); font="20px \"musth-space-mono\""; fillStyle="#f9ad26"; textBaseline="alphabetic"; fillText("Amber",2,26)],38,28,66,37)
+restore()
+fillStyle="#f9ad26"
+fillRect(40,97,12,20)
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:396x93:[clearRect(0,0,396,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#ac803e"; textBaseline="alphabetic"; fillText("switching off",2,22)],37,59,132,31)
+restore()
