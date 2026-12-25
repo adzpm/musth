@@ -5,14 +5,14 @@
 // these on the page.
 
 import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
 import { drawScreen as composeScreenOn } from './compose.js';
 import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportMedia, exportEntries, encodePicture } from './pictures.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES } from './scene.js';
 import { SOUNDS } from './wav.js';
-import { MAX_FONT_BYTES } from './ttf.js';
+import { MAX_FONT_BYTES, fontInfo } from './ttf.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
@@ -589,7 +589,7 @@ function motionPhase(t) {
 // and return the hit regions in 640x480 coordinates. `live` adds what only
 // the main preview shows: the moving background, scrolling names and the
 // counter hiding.
-export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
+export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false, console: withConsole = true } = {}) {
   const [font, customIcons, wallpaper, menuImages, wallImages, bootImages, chargeFont] = await Promise.all([loadThemeFont(t), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t), bootImageMap(t), t.font.charge ? loadThemeFont(t, 'charge') : null]);
   // The screen is drawn at 640x480 into a frame of its own, the console's
   // way (web/exact/), and then shown at `scale`.
@@ -632,15 +632,18 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     }
     markDrawing(true);
   }
+  // A connected console's settings and own files, for this frame only (the
+  // exported pictures are composed without them, by compose.js).
+  const shown = applyConsole(t, env, withConsole ? consoleView() : null);
   try {
     env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages });
-    drawScreen(frame, t, screen, env);
+    drawScreen(frame, shown, screen, env);
     frame.toCanvas(canvas, scale);
     regions.notes = [...frame.notes];
   } catch (e) {
     // Never a blank preview: the classic drawing, with a note.
     regions.length = 0;
-    await composeFallback(canvas, t, screen, overlay, env, scale);
+    await composeFallback(canvas, shown, screen, overlay, env, scale);
     regions.notes = [`This screen could not be drawn the console’s way (${String((e && e.message) || e).slice(0, 80)}); the classic drawing is shown.`];
   } finally {
     if (live) markDrawing(false);
@@ -1874,6 +1877,92 @@ export async function checkConsole() {
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
   emit('console');
+  if (next.connected && next.state === 'ok') readConsoleAssets(next);
+  else if (!next.connected && consoleAssets.key) {
+    forgetConsoleAssets();
+    emit('preview');
+  }
+}
+
+// ---------------------------------------------------------------- the console's own files
+
+// The console's own fonts and icons (assets in console-rules.json), for the
+// preview only: kept in this object, in memory. They are never put in the
+// theme, the draft, an export or a saved file, and never sent anywhere;
+// they are dropped when the console goes away.
+export const consoleAssets = { key: '', fonts: {}, icons: {}, read: [], refused: [] };
+let assetRun = null;
+
+function forgetConsoleAssets() {
+  Object.assign(consoleAssets, { key: '', fonts: {}, icons: {}, read: [], refused: [] });
+}
+
+// The level of the preview's volume and brightness bars (60 %), as the
+// frontend names its icons (common/ui/common.c, progress_glyph).
+export const BAR_LEVEL = 2;
+
+// What the preview needs: the system font in System font mode, the font
+// of the passcode digits, and the two bar icons.
+export function wantedAssets(s) {
+  const want = ['font-default', `bar-volume-${BAR_LEVEL}`, `bar-bright-${BAR_LEVEL}`];
+  if (s.font === '2') want.unshift('font-system');
+  return want;
+}
+
+// A pulled file as the page accepts it, or an Error: a font as an own font
+// is checked, an SVG is rebuilt as an own icon is; a PNG must decode.
+export async function acceptAsset(name, kind, bytes) {
+  try {
+    if (name.startsWith('font-')) {
+      fontInfo(bytes);
+      return { kind, bytes };
+    }
+    if (bytes.length > MAX_ICON_BYTES) throw new Error('it is larger than an icon may be');
+    if (kind === 'svg') {
+      // Rebuilt as an icon of one's own is (svg-rebuild.js): only the
+      // rebuilt form is kept and drawn.
+      return { kind, svg: rebuildSvg(new TextDecoder('utf-8', { fatal: true }).decode(bytes)).svg };
+    }
+    return { kind, img: await createImageBitmap(new Blob([bytes], { type: 'image/png' })) };
+  } catch (e) {
+    return e instanceof Error ? e : new Error(String(e));
+  }
+}
+
+async function readConsoleAssets(s) {
+  const key = JSON.stringify([s.serial || '', s.active, s.font, (s.settings && s.settings.fontName) || '']);
+  if (key === consoleAssets.key || assetRun || !transport.asset) return;
+  assetRun = (async () => {
+    const next = { key, fonts: {}, icons: {}, read: [], refused: [] };
+    for (const name of wantedAssets(s)) {
+      let got;
+      try {
+        const { kind, bytes } = await transport.asset(name);
+        got = await acceptAsset(name, kind, bytes);
+      } catch (e) {
+        got = e instanceof Error ? e : new Error(String(e));
+      }
+      if (got instanceof Error) next.refused.push(name);
+      else {
+        (name.startsWith('font-') ? next.fonts : next.icons)[name] = got;
+        next.read.push(name);
+      }
+    }
+    Object.assign(consoleAssets, next);
+  })();
+  try {
+    await assetRun;
+  } finally {
+    assetRun = null;
+  }
+  emit('preview');
+}
+
+// What the frame needs from the console, or null when none is connected:
+// its further settings, font mode and the files read from it.
+export function consoleView(s = consoleState.status) {
+  if (!s || !s.connected || !consoleAssets.key) return null;
+  return { settings: s.settings || {}, font: s.font, fonts: consoleAssets.fonts, icons: consoleAssets.icons, read: consoleAssets.read, refused: consoleAssets.refused };
 }
 
 export function consoleLine(s = consoleState.status) {

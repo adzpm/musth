@@ -167,6 +167,12 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
                 return self._console_restore()
             if url.path == "/api/console/screenshot":
                 return self._send(HTTPStatus.OK, console.screenshot(), "image/png")
+            if url.path == "/api/console/asset":
+                # One of the console's own fonts or icons, for the preview
+                # only: sent to this page, never stored.
+                name = (parse_qs(url.query).get("name") or [""])[0]
+                kind, data = console.asset(name)
+                return self._send(HTTPStatus.OK, data, "application/octet-stream", {"X-Musth-Asset-Kind": kind})
             if url.path == "/api/console/remove":
                 return self._console_remove(json.loads(body or b"{}"))
             return self._error(HTTPStatus.NOT_FOUND, "no such endpoint")

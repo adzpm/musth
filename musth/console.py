@@ -108,7 +108,21 @@ def quote(value):
 
 
 PLACEHOLDER_RE = {k: re.compile(RULES["patterns"][v]) for k, v in RULES["placeholders"].items()}
-FIXED = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"]}
+FIXED = {k: RULES[k] for k in RULES["fixedKeys"]}
+PATTERN_RE = {k: re.compile(v) for k, v in RULES["patterns"].items()}
+SETTING_INT = re.compile(r"[0-9]{1,4}")
+ASSETS = RULES["assets"]["names"]
+# What an asset may be, by the file name the script found it under.
+ASSET_KINDS = {"font": ("ttf", "otf"), "icon": ("svg", "png")}
+
+
+def asset_file(name):
+    """The /tmp file an asset is copied to before it is pulled."""
+    return f"/tmp/musth-asset-{name}.bin"
+
+
+def asset_limit(name):
+    return int(RULES["maxFontBytes"]) if name.startswith("font-") else int(RULES["maxGlyphBytes"])
 RESERVED = set(RULES["reservedFolders"])
 ASCII_INT = re.compile(r"-?[0-9]{1,4}")
 
@@ -216,8 +230,8 @@ def _ascii_strip(s):
 
 
 def parse_status(out):
-    """active, font, and the console's own glyph sizes (statusLines in the
-    rules): any that is not the default overrides the theme, so the console
+    """active, font, the console's own glyph sizes and the further settings
+    (statusLines and settingLines in the rules): any that is not the default overrides the theme, so the console
     can draw icons at another size than the preview. Split on \\n only; the
     active line loses trailing \\r only (folder names may end in spaces),
     the others lose spaces, tabs and \\r; numbers are ASCII digits. The
@@ -232,7 +246,19 @@ def parse_status(out):
         v = values.get(key, "")
         if ASCII_INT.fullmatch(v) and int(v) != RULES["glyphSettings"]["default"]:
             glyphs[part] = int(v)
-    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs}
+    # The further settings (settingLines): integers only as ASCII digits
+    # within their range, text only when it matches its pattern.
+    settings = {}
+    for name, rule in RULES["settingLines"].items():
+        if name == "comment":
+            continue
+        v = values.get(name, "")
+        if "pattern" in rule:
+            if PATTERN_RE[rule["pattern"]].fullmatch(v):
+                settings[name] = v
+        elif SETTING_INT.fullmatch(v) and rule["min"] <= int(v) <= rule["max"]:
+            settings[name] = int(v)
+    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs, "settings": settings}
 
 
 class ConsoleError(Exception):
@@ -383,6 +409,32 @@ class Console:
             raise ConsoleError("only musth- themes can be removed")
         folder_for(folder[len(PREFIX):])
         self.shell(script("remove", folder=folder))
+
+    def asset(self, name):
+        """(kind, bytes) of one of the console's own files the rules list
+        (assets in the rules), read into memory: copied by the asset script
+        from its fixed folder to a /tmp/musth- file, pulled and removed. The
+        size and kind are checked again here; nothing is kept on disk."""
+        if name not in ASSETS:
+            raise ConsoleError("refused: not an asset musth reads")
+        path = asset_file(name)
+        try:
+            kind = self.shell(script("asset", asset=name, path=path), timeout=30).strip().lower()
+            allowed = ASSET_KINDS["font" if name.startswith("font-") else "icon"]
+            if kind not in allowed:
+                raise ConsoleError("the console answered with an unexpected file")
+            with tempfile.TemporaryDirectory() as tmp:
+                local = os.path.join(tmp, "asset")
+                self._adb("pull", path, local, timeout=60)
+                if os.path.getsize(local) > asset_limit(name):
+                    raise ConsoleError(RULES["exitCodes"]["14"])
+                with open(local, "rb") as f:
+                    return kind, f.read()
+        finally:
+            try:
+                self.shell(script("rmTmp", path=path))
+            except ConsoleError:
+                pass
 
     def screenshot(self):
         """PNG of what the console shows now (the frontend's own capture tool),

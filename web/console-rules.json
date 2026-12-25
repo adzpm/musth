@@ -1,11 +1,52 @@
 {
-  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). A script takes values only for the placeholders listed in placeholders, each checked against the pattern named there, and the fixed values (prefix, themeDir, activeFile) from this file; any other value, a value for a fixed key, or a {name} that is neither is refused. Values are replaced into the script as single-quoted shell words; nothing else reaches a shell. install, apply, applyFont and remove ignore SIGHUP and SIGPIPE so a pulled cable or a closed page cannot stop them half-way; FRONTEND start runs the frontend with setsid -f (service.sh), so it does not depend on the shell's hang-up handling. Each script runs as ( script ); echo <exitMarker>$? because a console without adb's shell protocol (muOS 2606.0 has none) does not pass exit codes back. Status output is split on \\n only; the active theme line loses trailing \\r only (theme folder names may end in spaces), the other lines lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
+  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). A script takes values only for the placeholders listed in placeholders, each checked against the pattern named there, and the fixed values (fixedKeys) from this file; any other value, a value for a fixed key, or a {name} that is neither is refused. Values are replaced into the script as single-quoted shell words; nothing else reaches a shell. install, apply, applyFont and remove ignore SIGHUP and SIGPIPE so a pulled cable or a closed page cannot stop them half-way; FRONTEND start runs the frontend with setsid -f (service.sh), so it does not depend on the shell's hang-up handling. Each script runs as ( script ); echo <exitMarker>$? because a console without adb's shell protocol (muOS 2606.0 has none) does not pass exit codes back. Status output is split on \\n only; the active theme line loses trailing \\r only (theme folder names may end in spaces), the other lines lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
+  "fixedKeys": [
+    "prefix",
+    "themeDir",
+    "activeFile",
+    "fontDir",
+    "glyphTheme",
+    "dim",
+    "defaultFont",
+    "maxFontBytes",
+    "maxGlyphBytes"
+  ],
   "prefix": "musth-",
   "themeDir": "/run/muos/storage/theme",
   "activeFile": "/opt/muos/config/theme/active",
+  "fontDir": "/opt/muos/share/font/internal",
+  "glyphTheme": "/opt/muos/share/theme/MustardOS",
+  "dim": "640x480",
+  "defaultFont": "Noto Sans",
+  "maxFontBytes": "2097152",
+  "maxGlyphBytes": "262144",
   "exitMarker": "__MUSTH_RC=",
-  "statusLines": ["active", "font", "glyphList", "glyphHeader", "glyphFooter", "glyphGrid"],
-  "glyphSettings": {"comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.", "default": -2},
+  "statusLines": [
+    "active",
+    "font",
+    "glyphList",
+    "glyphHeader",
+    "glyphFooter",
+    "glyphGrid",
+    "clock",
+    "headerTitle",
+    "battery",
+    "listGlyph",
+    "fontScale",
+    "fontList",
+    "fontHeader",
+    "fontFooter",
+    "fontPanel",
+    "fontName",
+    "language",
+    "fontFace",
+    "fontWidth",
+    "fontItalic"
+  ],
+  "glyphSettings": {
+    "comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.",
+    "default": -2
+  },
   "shotFile": "/tmp/musth-shot.png",
   "maxShotBytes": 1572864,
   "readTmpComment": "A file the scripts left in /tmp is never pulled as a path: readTmp prints its size and then its bytes as two-digit hex (od -An -v -tx1), which a PTY cannot corrupt, and both transports read that output as a stream with a cap (hexCap of the limit) and decode it, refusing anything that is not exactly the size it gives. It checks the size against the limit of the read (limit) before od starts, and both the size check (head -c limit+1) and od (-N limit) read no more than that even if the file is swapped after the check, so what it prints ends by itself whether or not anyone still reads it (a command on the console is not certain to end when its reader goes away). A console whose od lacks -N prints only the size line and an error: the read is refused, never left running. No name or tree from the console reaches this computer. The screenshot is a PNG of the 640x480 screen, at most maxShotBytes.",
@@ -13,14 +54,28 @@
     "slug": "^[a-z0-9][a-z0-9-]{0,39}$",
     "folder": "^(?!\\.\\.?$)[^/\\u0000-\\u001f\\u007f]{1,255}$",
     "font": "^[0-9]$",
-    "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png)$",
-    "count": "^[0-9]{1,9}$"
+    "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png|bin)$",
+    "count": "^[0-9]{1,9}$",
+    "asset": "^(font-system|font-default|bar-(volume|bright)-[0-3])$",
+    "fontName": "^[^/\\u0000-\\u001f\\u007f]{1,64}$",
+    "language": "^[A-Za-z][A-Za-z ()_-]{0,31}$"
   },
-  "placeholders": {"folder": "folder", "font": "font", "upload": "tmp", "shot": "tmp", "path": "tmp", "limit": "count"},
-  "reservedFolders": ["active", "override"],
+  "placeholders": {
+    "folder": "folder",
+    "font": "font",
+    "upload": "tmp",
+    "shot": "tmp",
+    "path": "tmp",
+    "limit": "count",
+    "asset": "asset"
+  },
+  "reservedFolders": [
+    "active",
+    "override"
+  ],
   "reservedComment": "Entries of the theme folder that are not themes. MustardOS is the stock theme and a common one to put back, so it is not reserved.",
   "scripts": {
-    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\"",
+    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\" \"$(GET_VAR config visual/clock)\" \"$(GET_VAR config visual/headertitle)\" \"$(GET_VAR config visual/battery)\" \"$(GET_VAR config visual/listglyph)\" \"$(GET_VAR config settings/font/scale)\" \"$(GET_VAR config settings/font/list_size)\" \"$(GET_VAR config settings/font/header_size)\" \"$(GET_VAR config settings/font/footer_size)\" \"$(GET_VAR config settings/font/panel_size)\" \"$(GET_VAR config settings/font/name)\" \"$(GET_VAR config settings/general/language)\" \"$(GET_VAR config settings/font/face)\" \"$(GET_VAR config settings/font/width)\" \"$(GET_VAR config settings/font/italic)\"",
     "exists": "T={themeDir}; F={folder}; if [ -d \"$T/$F\" ]; then echo yes; else echo no; fi",
     "clearUploads": "rm -f /tmp/musth-upload-*.muxthm",
     "install": "trap '' HUP PIPE; P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
@@ -29,7 +84,8 @@
     "remove": "trap '' HUP PIPE; P={prefix}; T={themeDir}; F={folder}; D=\"$T/$F\"; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; [ \"$(cat {activeFile})\" = \"$F\" ] && exit 7; rm -rf \"$D\"; sync",
     "shot": "rm -f {shot}; /opt/muos/frontend/mufbset -g {shot}",
     "readTmp": "P={path}; L={limit}; if [ ! -f \"$P\" ] || [ -L \"$P\" ]; then exit 13; fi; S=\"$(head -c $((L+1)) \"$P\" | wc -c)\"; [ \"$S\" -le \"$L\" ] || exit 14; echo $S; od -An -v -tx1 -N \"$L\" \"$P\"",
-    "rmTmp": "rm -f {path}"
+    "rmTmp": "rm -f {path}",
+    "asset": "A={asset}; O={path}; F={fontDir}; G={glyphTheme}; D={dim}; S=; M={maxGlyphBytes}; K=icon; rm -f \"$O\"; case \"$A\" in font-system) M={maxFontBytes}; K=font; . /opt/muos/script/var/service.sh; N=\"$(GET_VAR config settings/font/name)\"; N=\"${N##*/}\"; [ -n \"$N\" ] || N={defaultFont}; case \"$N\" in *.[tT][tT][fF]|*.[oO][tT][fF]|*.[tT][tT][cC]|*.[pP][cC][fF]|*.[bB][dD][fF]) ;; *) N=\"$N.ttf\" ;; esac; S=\"$F/$N\"; if [ ! -e \"$S\" ]; then C=\"$(ls -1 \"$F\" | grep -i -x -F -- \"$N\" | head -n 1)\"; [ -n \"$C\" ] && S=\"$F/$C\"; fi ;; font-default) M={maxFontBytes}; K=font; S=\"$F/\"{defaultFont}\".ttf\" ;; bar-volume-[0-3]|bar-bright-[0-3]) L=\"$(printf %s \"${A#bar-}\" | tr - _)\"; for P in \"$G/$D/glyph/bar/$L.svg\" \"$G/glyph/bar/$L.svg\" \"$G/$D/glyph/bar/$L.png\" \"$G/glyph/bar/$L.png\"; do if [ -f \"$P\" ]; then S=\"$P\"; break; fi; done ;; *) exit 9 ;; esac; if [ -z \"$S\" ] || [ ! -f \"$S\" ] || [ -L \"$S\" ]; then exit 13; fi; [ \"$(wc -c < \"$S\")\" -le \"$M\" ] || exit 14; H=\"$(head -c 4 \"$S\" | od -An -tx1 | tr -d ' \\n')\"; if [ \"$K\" = font ]; then case \"$H\" in 00010000|4f54544f|74727565) ;; *) exit 15 ;; esac; else case \"$H\" in 89504e47) ;; *) head -c 4096 \"$S\" | grep -q '<svg' || exit 15 ;; esac; fi; cp \"$S\" \"$O\" && printf '%s\\n' \"${S##*.}\""
   },
   "exitCodes": {
     "7": "the theme is active on the console, so it was not removed",
@@ -39,7 +95,99 @@
     "11": "could not set the old copy aside; nothing was changed",
     "12": "could not move the new copy into place; the old copy was put back",
     "13": "the console does not have that file",
-    "14": "that file on the console is larger than musth reads"
+    "14": "that file on the console is larger than musth reads",
+    "15": "that file on the console is not a font or an icon"
   },
-  "archive": {"maxEntries": 5000, "maxTotalBytes": 209715200, "maxRatio": 200}
+  "archive": {
+    "maxEntries": 5000,
+    "maxTotalBytes": 209715200,
+    "maxRatio": 200
+  },
+  "settingLines": {
+    "comment": "Further console settings the status script reads after the glyph sizes, each its own line, as the frontend reads them (common/config/config.c): an integer line is kept only as ASCII digits within min..max, a text line only when it matches its pattern; anything else is left out, as if the console did not say.",
+    "clock": {
+      "var": "visual/clock",
+      "min": 0,
+      "max": 1
+    },
+    "headerTitle": {
+      "var": "visual/headertitle",
+      "min": 0,
+      "max": 1
+    },
+    "battery": {
+      "var": "visual/battery",
+      "min": 0,
+      "max": 3
+    },
+    "listGlyph": {
+      "var": "visual/listglyph",
+      "min": 0,
+      "max": 1
+    },
+    "fontScale": {
+      "var": "settings/font/scale",
+      "min": 50,
+      "max": 200
+    },
+    "fontList": {
+      "var": "settings/font/list_size",
+      "min": 0,
+      "max": 200
+    },
+    "fontHeader": {
+      "var": "settings/font/header_size",
+      "min": 0,
+      "max": 200
+    },
+    "fontFooter": {
+      "var": "settings/font/footer_size",
+      "min": 0,
+      "max": 200
+    },
+    "fontPanel": {
+      "var": "settings/font/panel_size",
+      "min": 0,
+      "max": 200
+    },
+    "fontName": {
+      "var": "settings/font/name",
+      "pattern": "fontName"
+    },
+    "language": {
+      "var": "settings/general/language",
+      "pattern": "language"
+    },
+    "fontFace": {
+      "var": "settings/font/face",
+      "min": 0,
+      "max": 255
+    },
+    "fontWidth": {
+      "var": "settings/font/width",
+      "min": 0,
+      "max": 1000
+    },
+    "fontItalic": {
+      "var": "settings/font/italic",
+      "min": 0,
+      "max": 1
+    }
+  },
+  "assets": {
+    "comment": "What the page may read from the console's own files, in memory only: never stored in the draft, an export or a saved file, and never sent anywhere. Each is copied by the asset script from a fixed directory (fontDir, glyphTheme) to a /tmp/musth- file, pulled and removed; the script refuses links, files over the size limit and files that do not start like a font or an icon, and the page checks a font as it checks an own font and an SVG as it checks an own icon. font-system is the font the frontend uses in System font mode (settings/font/name in fontDir, Noto Sans when unset); font-default is Noto Sans, which the passcode digits use otherwise; bar-volume-N and bar-bright-N are the volume and brightness icons the frontend takes from its own theme when a theme has none.",
+    "names": [
+      "font-system",
+      "font-default",
+      "bar-volume-0",
+      "bar-volume-1",
+      "bar-volume-2",
+      "bar-volume-3",
+      "bar-bright-0",
+      "bar-bright-1",
+      "bar-bright-2",
+      "bar-bright-3"
+    ],
+    "maxPerRead": 10
+  }
 }
