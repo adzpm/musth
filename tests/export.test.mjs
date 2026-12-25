@@ -2521,7 +2521,7 @@ test('variant windows: keys, the chosen option and passcode rows stand apart fro
   }
 });
 
-import { lvCentre, lvShift, cellIconAt } from '../web/render.js';
+import { lvCentre, lvShift, cellIconAt, INFO_ITEMS } from '../web/render.js';
 
 // LVGL centres with C integer division (lv_obj_pos.c: parent / 2 - child / 2),
 // which puts an odd child in an even parent 1 px further right or down than
@@ -2547,4 +2547,9 @@ test('centring follows LVGL: half the parent minus half the child', () => {
   // Launcher cells: centred image, or TOP_MID below the border with labels below.
   assert.deepEqual(cellIconAt({ cell: 84, iconPx: 63, labelsBelow: false }, 18, 50), { x: 29, y: 61 });
   assert.deepEqual(cellIconAt({ cell: 120, iconPx: 63, labelsBelow: true, border: 2, imagePadTop: 6 }, 0, 0), { x: 29, y: 8 });
+});
+
+test('Information lists the frontend\'s own items in its order', () => {
+  // module/ui/ui_muxshare.h INFO_ELEMENTS with the labels of common/display/language.c.
+  assert.deepEqual(INFO_ITEMS.map(([, label]) => label), ['Community News', 'Activity Tracker', 'Screenshots', 'Storage Space', 'Input Tester', 'Device Details', 'Supporters and Credits', 'Reload Frontend', 'Third Party']);
 });

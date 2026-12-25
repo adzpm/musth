@@ -49,14 +49,19 @@ const APPS_ITEMS = [
   ['app', 'Retro Shell'],
   ['app', 'Task Runner'],
 ];
-const INFO_ITEMS = [
-  ['info', 'Activity'],
-  ['info', 'Input Tester'],
-  ['info', 'Network Details'],
+// Information is a fixed menu: the 2606.0 frontend's items in its order
+// (module/ui/ui_muxshare.h INFO_ELEMENTS) with their English labels
+// (common/display/language.c, muxinfo).
+export const INFO_ITEMS = [
+  ['info', 'Community News'],
+  ['info', 'Activity Tracker'],
   ['info', 'Screenshots'],
   ['info', 'Storage Space'],
-  ['info', 'System Details'],
-  ['info', 'Credits'],
+  ['info', 'Input Tester'],
+  ['info', 'Device Details'],
+  ['info', 'Supporters and Credits'],
+  ['info', 'Reload Frontend'],
+  ['info', 'Third Party'],
 ];
 
 // Invented titles; no real games.
