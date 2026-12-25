@@ -1,0 +1,78 @@
+#!/bin/sh
+# Rebuilds the reference vectors of the console-exact drawing (web/exact/)
+# from the C originals:
+#   exact-stbtt.json  the glyph path, stbtt-ref.c over stb_truetype 1.26 (the
+#                     version the muOS 2606.0 frontend vendors);
+#   exact-lvgl.json   corner and border fragments, gradient strips, line
+#                     breaking and dots, lvgl-ref.c over upstream LVGL v8.4.0.
+# Each output is stored as a SHA-256 of what the reference prints for every
+# bundled font at the listed sizes.
+#
+#   tools/exact/make-vectors.sh [OUT_DIR]     (default: tests/vectors)
+#
+# Needs a C compiler (cc) and curl; the sources are fetched once into a
+# cache under the temporary directory and checked against their hashes.
+# Exits 3 when the compiler or a download is not available.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+out=${1:-"$repo/tests/vectors"}
+STB_COMMIT=c0c982601f40183e74d84a61237e968dca08380e
+STB_SHA256=a34d8d536ce7c11b9163ab2d524721c1f4df1452cce6595c4f11d3048384f925
+LVGL_TAG=v8.4.0
+LVGL_SHA256=3b454d602e1667b9bd2c434f5e8156753d92cf3e71fc40a0cb0d99fca9a605be
+
+command -v cc >/dev/null 2>&1 || { echo 'no C compiler (cc)' >&2; exit 3; }
+command -v curl >/dev/null 2>&1 || { echo 'no curl' >&2; exit 3; }
+cache="${TMPDIR:-/tmp}/musth-exact-cache"
+mkdir -p "$cache"
+fetch() { # url file sha256
+  if [ ! -f "$cache/$2" ] || ! echo "$3  $cache/$2" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl -sSfL -o "$cache/$2.part" "$1" || { echo "cannot download $1" >&2; exit 3; }
+    mv "$cache/$2.part" "$cache/$2"
+  fi
+  echo "$3  $cache/$2" | shasum -a 256 -c - >/dev/null || { echo "$2 does not match its hash" >&2; exit 1; }
+}
+fetch "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_truetype.h" stb_truetype.h "$STB_SHA256"
+fetch "https://github.com/lvgl/lvgl/archive/refs/tags/$LVGL_TAG.tar.gz" "lvgl-$LVGL_TAG.tar.gz" "$LVGL_SHA256"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$cache/stb_truetype.h" "$here/stbtt-ref.c" "$here/lvgl-ref.c" "$tmp/"
+tar -xzf "$cache/lvgl-$LVGL_TAG.tar.gz" -C "$tmp"
+lv="$tmp/lvgl-${LVGL_TAG#v}"
+# No fused multiply-add: the JavaScript port rounds every product (see
+# web/exact/stbtt.js); a contracting build differs in a handful of pixels.
+cc -O2 -ffp-contract=off -o "$tmp/stbtt-ref" "$tmp/stbtt-ref.c" -lm
+# LVGL with the options of the 2606.0 frontend's lv_conf.h that these rules
+# depend on; everything else at LVGL's defaults.
+cc -O1 -ffp-contract=off -w -DLV_CONF_SKIP -DLV_COLOR_DEPTH=32 -DLV_MEM_CUSTOM=1 -DLV_USE_TINY_TTF=1 \
+  -DLV_CIRCLE_CACHE_SIZE=8 '-DLV_TXT_BREAK_CHARS=" ,.;:-"' -I"$lv" -I"$tmp" -o "$tmp/lvgl-ref" "$tmp/lvgl-ref.c" \
+  $(find "$lv/src" -name '*.c' | sort) -lm
+
+sum() { shasum -a 256 | cut -d' ' -f1; }
+fonts=$(cd "$repo/web" && ls fonts/*/*.ttf | sort)
+{
+  printf '{\n  "stb_truetype": "%s",\n  "outputs": {\n' "$STB_COMMIT"
+  first=1
+  for rel in $fonts; do
+    for size in 12 16 20 21 25 31 40; do
+      s=$("$tmp/stbtt-ref" "$repo/web/$rel" "$size" | sum)
+      [ $first = 1 ] || printf ',\n'
+      first=0
+      printf '    "%s@%s": "%s"' "$rel" "$size" "$s"
+    done
+  done
+  printf '\n  }\n}\n'
+} > "$out/exact-stbtt.json"
+{
+  printf '{\n  "lvgl": "%s",\n  "outputs": {\n' "$LVGL_TAG"
+  printf '    "shapes": "%s"' "$("$tmp/lvgl-ref" | sum)"
+  for rel in $fonts; do
+    for size in 20 25; do
+      printf ',\n    "text:%s@%s": "%s"' "$rel" "$size" "$("$tmp/lvgl-ref" "$repo/web/$rel" "$size" | sum)"
+    done
+  done
+  printf '\n  }\n}\n'
+} > "$out/exact-lvgl.json"
+echo "wrote $out/exact-stbtt.json and $out/exact-lvgl.json"

@@ -3,7 +3,7 @@ import { makeMp4, mp4VideoCodec } from '../mp4.js';
 import { paintMotion } from '../motion.js';
 import { fontById } from '../fonts.js';
 import { makeZip } from '../zip.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from '../render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, Painter } from '../render.js';
 import { ICONS } from '../icons.js';
 import { GLYPHS } from '../glyphs.js';
 import { layout } from '../scheme.js';
@@ -1149,7 +1149,7 @@ async function render() {
   await loadWallpaper();
   const customIcons = await customIconMap();
   if (mine !== renderToken) return;
-  const ctx = $('preview').getContext('2d');
+  const frame = new Painter();
   const regions = [];
   const env = {
     regions,
@@ -1159,13 +1159,15 @@ async function render() {
     counterVisible: theme.list.counterHide === 0 || performance.now() - lastMove < theme.list.counterHide * 1000,
     motionVideo: motionVideo(),
     family: font.family,
+    fontBytes: font.bytes,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
     showTitle: preview.showTitle,
     overlay: preview.overlay,
     focus: focus[screen],
   };
-  drawScreen(ctx, theme, screen, env);
+  drawScreen(frame, theme, screen, env);
+  frame.toCanvas($('preview'));
   lastAnimating = Boolean(env.animating);
   lastRegions = regions;
   if (hoverRegion && lastMouse) hoverRegion = regionAtXY(...lastMouse);
@@ -1371,11 +1373,13 @@ async function buildArchive() {
   const shot = document.createElement('canvas');
   shot.width = SCREEN.w;
   shot.height = SCREEN.h;
-  drawScreen(shot.getContext('2d'), t, 'main', {
+  const frame = new Painter();
+  drawScreen(frame, t, 'main', {
     customIcons: await customIconMap(),
-    family: font.family, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
+    family: font.family, fontBytes: font.bytes, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
     motionPhase: 0, motionVideo: motionVideo(),
   });
+  frame.toCanvas(shot);
   const wp = t.wallpaper.mode === 'image' ? wallpaperCanvas() : null;
   const entries = themeEntries(t, {
     ...(await motionAssets(t)),

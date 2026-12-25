@@ -5,7 +5,7 @@
 // these on the page.
 
 import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper, drawSplashOps, SPLASH_OVERLAYS } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper, drawSplashOps, SPLASH_OVERLAYS, Painter } from './render.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES, splashOps } from './scene.js';
 import { SOUNDS } from './wav.js';
 import { MAX_FONT_BYTES } from './ttf.js';
@@ -434,20 +434,12 @@ async function confirmOwnFont(t, where, extra = '', { session = false } = {}) {
 // background; `fill` paints the screen colour under it for thumbnails.
 export async function drawPicture(canvas, focus, { t = state.theme, scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
   const [font, customIcons, menuImages] = await Promise.all([loadThemeFont(t), customIconMap(t), menuImageMap(t)]);
-  const w = Math.round(SCREEN.w * scale);
-  const h = Math.round(SCREEN.h * scale);
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  if (fill) {
-    ctx.fillStyle = col(t, 'screen.background');
-    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  }
-  drawMenuPicture(ctx, t, { customIcons, menuImages, family: font.family, metrics: font.metrics }, focus, { backdrop });
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // Drawn in the console's way into a 640x480 frame; transparent where the
+  // picture leaves the screen open (a moving background plays there).
+  const frame = new Painter(SCREEN.w, SCREEN.h, { transparent: !fill });
+  if (fill) frame.clear(col(t, 'screen.background'));
+  drawMenuPicture(frame, t, { customIcons, menuImages, fontBytes: font.bytes, fontOwn: Boolean(font.own), family: font.family, metrics: font.metrics }, focus, { backdrop });
+  frame.toCanvas(canvas, scale);
 }
 
 // The wallpaper at 640x480 with its darkening, as exported.
@@ -515,12 +507,9 @@ function motionPhase(t) {
 // counter hiding.
 export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
   const [font, customIcons, wallpaper, menuImages, wallImages, bootImages, chargeFont] = await Promise.all([loadThemeFont(t), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t), bootImageMap(t), t.font.charge ? loadThemeFont(t, 'charge') : null]);
-  const w = Math.round(SCREEN.w * scale);
-  const h = Math.round(SCREEN.h * scale);
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  // The screen is drawn at 640x480 into a frame of its own, the console's
+  // way (web/exact/), and then shown at `scale`.
+  const frame = new Painter(SCREEN.w, SCREEN.h);
   const regions = [];
   const since = performance.now() - state.lastMove;
   const env = {
@@ -529,10 +518,11 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     menuImages,
     wallImages,
     bootImages,
+    fontBytes: font.bytes,
+    fontOwn: Boolean(font.own),
     family: font.family,
     metrics: font.metrics,
-    chargeFamily: chargeFont ? chargeFont.family : null,
-    chargeMetrics: chargeFont ? chargeFont.metrics : null,
+    chargeFontBytes: chargeFont ? chargeFont.bytes : null,
     wallpaper,
     showTitle: state.preview.showTitle,
     status: { bluetooth: state.preview.bluetooth, network: state.preview.network },
@@ -546,8 +536,9 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     env.now = since;
     env.counterVisible = t.list.counterHide === 0 || since < t.list.counterHide * 1000;
   }
-  drawScreen(ctx, t, screen, env);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  drawScreen(frame, t, screen, env);
+  frame.toCanvas(canvas, scale);
+  regions.notes = [...frame.notes];
   regions.animating = Boolean(env.animating);
   return regions;
 }
@@ -1748,20 +1739,20 @@ export async function buildArchive() {
   const walls = {};
   if (t.wallpaper.decor || ownSlots(t).length) {
     const wc = document.createElement('canvas');
-    wc.width = SCREEN.w;
-    wc.height = SCREEN.h;
-    const wctx = wc.getContext('2d');
-    const env = { family: font.family, metrics: font.metrics, wallpaper: wp, wallImages: await wallImageMap(t) };
+    const env = { fontBytes: font.bytes, family: font.family, metrics: font.metrics, wallpaper: wp, wallImages: await wallImageMap(t) };
     // With an every-screen video, image/wall/default.png is its first frame.
     if (motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster) env.poster = await createImageBitmap(new Blob([motion.motionPoster], { type: 'image/png' }));
     if (t.wallpaper.decor) {
-      drawWallpaper(wctx, t, env, null);
+      const frame = new Painter(SCREEN.w, SCREEN.h);
+      drawWallpaper(frame, t, env, null);
+      frame.toCanvas(wc);
       walls.all = await canvasPng(wc);
     }
     delete env.poster;
     for (const slot of ownSlots(t)) {
-      wctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
-      drawWallpaper(wctx, t, env, slot);
+      const frame = new Painter(SCREEN.w, SCREEN.h);
+      drawWallpaper(frame, t, env, slot);
+      frame.toCanvas(wc);
       walls[slot] = await canvasPng(wc);
     }
   }
@@ -1779,7 +1770,11 @@ export async function buildArchive() {
     if (b.kind === 'console') continue;
     bctx.clearRect(0, 0, SCREEN.w, SCREEN.h);
     if (b.kind === 'image') bctx.drawImage(bootImages[role], 0, 0, SCREEN.w, SCREEN.h);
-    else drawSplashOps(bctx, { family: font.family, metrics: font.metrics }, splashOps(b.layers, (slot) => col(t, slot), t.name));
+    else {
+      const frame = new Painter(SCREEN.w, SCREEN.h, { transparent: true });
+      drawSplashOps(frame, { fontBytes: font.bytes, family: font.family, metrics: font.metrics }, splashOps(b.layers, (slot) => col(t, slot), t.name));
+      frame.toCanvas(bc);
+    }
     boot[role] = await canvasPng(bc);
   }
   const entries = themeEntries(t, {

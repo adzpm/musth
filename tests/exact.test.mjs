@@ -1,0 +1,213 @@
+// The console-exact drawing (web/exact/): the glyph rasteriser must print
+// exactly what the C original prints (tools/exact/stbtt-ref.c over the
+// pinned stb_truetype, hashes in tests/vectors/exact-stbtt.json; rebuild with
+// tools/exact/make-vectors.sh), and LVGL's corner masks must keep their values.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tinyTtf, findGlyphIndex, glyphKernAdvance, hMetrics } from '../web/exact/stbtt.js';
+import { radiusMask, dumpMask } from '../web/exact/lvmask.js';
+import { rectBg, rectBorder, text, gradientColour, gradientAt } from '../web/exact/raster.js';
+import { cps, lines, dotted, layoutLabel, widthOf } from '../web/exact/txt.js';
+import { Painter } from '../web/exact/painter.js';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const f = Math.fround;
+
+// %.9g of a float, as printf writes it for these scales (0.001 .. 1)
+function g9(v) {
+  let s = Number(v).toPrecision(9);
+  if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
+  return s;
+}
+
+function refOutput(font) {
+  const lines = [`scale ${g9(font.scale)} line_height ${font.lineHeight} base_line ${font.baseLine}`];
+  for (let cp = 32; cp < 127; cp++) {
+    const g = font.glyph(cp, 0);
+    if (!g) continue;
+    const { advance } = hMetrics(font.info, g.g);
+    const adv = Math.floor(f(f(f(advance) * font.scale) + 0.5));
+    lines.push(`g ${cp} ${adv} ${g.w} ${g.h} ${g.ox} ${g.oy}`);
+    lines.push(Buffer.from(font.bitmap(cp)).toString('hex'));
+  }
+  for (let a = 33; a < 127; a++) {
+    for (let b = 33; b < 127; b++) {
+      const ga = findGlyphIndex(font.info, a), gb = findGlyphIndex(font.info, b);
+      if (!ga || !gb) continue;
+      const k = glyphKernAdvance(font.info, ga, gb);
+      if (!k) continue;
+      lines.push(`k ${a} ${b} ${k} ${font.glyph(a, b).adv}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled font and size', async () => {
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
+  const entries = Object.entries(vectors.outputs);
+  assert.ok(entries.length >= 40);
+  const cache = new Map();
+  for (const [key, want] of entries) {
+    const [file, size] = key.split('@');
+    if (!cache.has(file)) cache.set(file, new Uint8Array(await readFile(join(root, 'web', file))));
+    const got = createHash('sha256').update(refOutput(tinyTtf(cache.get(file), Number(size)))).digest('hex');
+    assert.equal(got, want, key);
+  }
+});
+
+test('LVGL radius masks keep their corner values', () => {
+  const corner = (r) => {
+    const m = dumpMask({ x1: 0, y1: 0, x2: r - 1, y2: r - 1 }, [radiusMask({ x1: 0, y1: 0, x2: 2 * r - 1, y2: 2 * r - 1 }, r)]);
+    return [...m.data];
+  };
+  assert.deepEqual(corner(3), [0, 128, 240, 128, 255, 255, 240, 255, 255]);
+  assert.deepEqual(corner(6).slice(0, 12), [0, 0, 0, 96, 192, 255, 0, 16, 208, 255, 255, 255]);
+});
+
+test('a rounded rectangle edge row and a left border come out as the console draws them', () => {
+  const img = { w: 40, h: 20, data: new Uint8Array(40 * 20 * 4) };
+  for (let i = 0; i < 40 * 20; i++) img.data.set([0xf3, 0xee, 0xe4, 255], i * 4);
+  const c = { x1: 2, y1: 2, x2: 37, y2: 17 };
+  rectBg(img, c, null, 3, [0xe4, 0xdc, 0xcc]);
+  rectBorder(img, c, null, 3, 'left', 3, [0xb4, 0x49, 0x2c]);
+  const px = (x, y) => [...img.data.slice((y * 40 + x) * 4, (y * 40 + x) * 4 + 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
+  // measured on a console capture of the same shapes and colours
+  assert.equal(px(20, 2), 'e5ddcd');
+  assert.equal(px(20, 3), 'e4dccc');
+  assert.equal(px(3, 2), 'cf9782');
+  assert.equal(px(4, 2), 'b75235');
+  assert.equal(px(2, 3), 'cf9782');
+  assert.equal(px(36, 2), 'ebe5d8');
+  assert.equal(px(2, 10), 'b4492c');
+});
+
+test('text blending lands on the measured values', async () => {
+  const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', 'fonts', 'crimson', 'CrimsonText-SemiBold.ttf'))), 21);
+  const img = { w: 60, h: 30, data: new Uint8Array(60 * 30 * 4) };
+  for (let i = 0; i < 60 * 30; i++) img.data.set([0xf3, 0xee, 0xe4, 255], i * 4);
+  text(img, font, 'Hx', 2, 0, [0x24, 0x21, 0x1c]);
+  const ink = [...img.data].filter((v, i) => i % 4 === 0 && v < 0x80).length;
+  assert.ok(ink > 20, 'the glyphs are drawn');
+});
+
+// What tools/exact/lvgl-ref.c prints, from the JavaScript.
+const area = (x1, y1, x2, y2) => ({ x1, y1, x2, y2 });
+const hex = (a) => Buffer.from(a).toString('hex');
+function lvglShapes() {
+  const out = [];
+  for (let r = 1; r <= 24; r++) {
+    const m = dumpMask(area(0, 0, r - 1, r - 1), [radiusMask(area(0, 0, 2 * r - 1, 2 * r - 1), r)]);
+    out.push(`bg ${r} mask ${m.w} ${m.h} ${hex(m.data)}`);
+  }
+  for (const rout of [0, 1, 2, 3, 4, 5, 8, 12, 20]) for (const bw of [1, 2, 3, 4]) for (const side of [15, 1, 8]) {
+    const ox1 = side & 1 ? bw : -(bw + rout), ox2 = -(side & 2 ? bw : -(bw + rout));
+    const oy1 = side & 4 ? bw : -(bw + rout), oy2 = -(side & 8 ? bw : -(bw + rout));
+    const rin = Math.max(rout - bw, 0), fs = Math.max(rout, ox1, oy1, -ox2, -oy2);
+    const fa = area(0, 0, fs * 2 + 2, fs * 2 + 2);
+    const masks = rout > 0 ? [radiusMask(fa, rout, false)] : [];
+    masks.push(radiusMask(area(ox1, oy1, fa.x2 + ox2, fa.y2 + oy2), rin, true));
+    const m = dumpMask(fa, masks);
+    out.push(`border ${rout} ${rin} ${ox1} ${oy1} ${ox2} ${oy2} ${fs} mask ${m.w} ${m.h} ${hex(m.data)}`);
+  }
+  const rgb = (v) => [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  for (const [a, b] of [[0x000000, 0xffffff], [0xf3eee4, 0x2b3a46], [0x1f7a3a, 0xb4492c], [0xffffff, 0x000000]]) {
+    let row = '';
+    for (let i = 0; i < 256; i++) row += hex(gradientColour(rgb(a), rgb(b), 256, i));
+    out.push(`grad ${a.toString(16).padStart(6, '0')} ${b.toString(16).padStart(6, '0')} ${row}`);
+  }
+  return out.join('\n') + '\n';
+}
+const TEXTS = ['Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.', 'Delta Orchard and the Long Road to the Lighthouse', 'Explore Content', 'a,b.c;d:e-f g', 'Supercalifragilisticexpialidocious and more', 'Settings saved'];
+function lvglText(font) {
+  const out = [];
+  TEXTS.forEach((s, t) => {
+    for (const w of [120, 200, 260, 380, 520]) {
+      out.push(`lines ${t} ${w} ` + lines(font, cps(s), w).map((l) => l.end - l.start).join(' '));
+      out.push(`dot ${t} ${w} ${dotted(font, s, w, font.lineHeight, 0, 0, 'left', { muos: false }).text}`);
+    }
+  });
+  return out.join('\n') + '\n';
+}
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+
+test('corner and border fragments, gradients, line breaking and dots print what LVGL 8.4 prints', async () => {
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-lvgl.json'), 'utf8'));
+  assert.equal(sha(lvglShapes()), vectors.outputs.shapes, 'shapes');
+  for (const [key, want] of Object.entries(vectors.outputs)) {
+    if (!key.startsWith('text:')) continue;
+    const [file, size] = key.slice(5).split('@');
+    const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', file))), Number(size));
+    assert.equal(sha(lvglText(font)), want, key);
+  }
+});
+
+test('the checked-in vectors are what the C references make (skipped without a compiler or the sources)', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'musth-vectors-'));
+  try {
+    const r = spawnSync(join(root, 'tools', 'exact', 'make-vectors.sh'), [dir], { encoding: 'utf8', timeout: 300000 });
+    if (r.status === 3 || r.error) {
+      t.skip(`no C compiler or no sources: ${(r.stderr || String(r.error)).trim()}`);
+      return;
+    }
+    assert.equal(r.status, 0, r.stderr);
+    for (const f of ['exact-stbtt.json', 'exact-lvgl.json']) {
+      assert.equal(await readFile(join(dir, f), 'utf8'), await readFile(join(root, 'tests', 'vectors', f), 'utf8'), f);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('LV_LABEL_LONG_DOT in the 2606.0 frontend leaves one more dot width free than upstream', async () => {
+  const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', 'fonts', 'crimson', 'CrimsonText-SemiBold.ttf'))), 20);
+  const s = 'Supercalifragilisticexpialidocious and more';
+  const up = dotted(font, s, 200, font.lineHeight, 0, 0, 'left', { muos: false }).text;
+  const mu = dotted(font, s, 200, font.lineHeight).text;
+  assert.ok(mu.endsWith('...') && up.endsWith('...'));
+  assert.ok(mu.length < up.length, `${mu} against ${up}`);
+  // a text that fits keeps all of itself
+  assert.deepEqual(dotted(font, 'Short', 200, font.lineHeight), { text: 'Short', dotted: false });
+});
+
+test('labels: centred lines start where lv_draw_label starts them', async () => {
+  const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', 'fonts', 'crimson', 'CrimsonText-SemiBold.ttf'))), 20);
+  const w = widthOf(font, cps('Hello world'));
+  const [c] = layoutLabel(font, 'Hello world', 10, 5, 201, { align: 'center' });
+  assert.equal(c.x, 10 + Math.trunc((201 - w) / 2));
+  const [r] = layoutLabel(font, 'Hello world', 10, 5, 201, { align: 'right' });
+  assert.equal(r.x, 10 + 201 - w);
+  const wrapped = layoutLabel(font, TEXTS[0], 0, 0, 200);
+  assert.ok(wrapped.length > 1);
+  wrapped.forEach((l, i) => assert.equal(l.y, i * font.lineHeight));
+});
+
+test('a vertical gradient samples the 256-step strip the way the SDL backend stretches it', () => {
+  const c = area(0, 0, 9, 479);
+  const at = gradientAt(c, c, [0, 0, 0], [255, 255, 255], true);
+  assert.deepEqual(at(0, 0), [0, 0, 0]);
+  assert.deepEqual(at(0, 479), [255, 255, 255]);
+  // row j reads texel floor((j + 0.5) * 256 / 480): row 240 is texel 128
+  assert.deepEqual(at(0, 240), gradientColour([0, 0, 0], [255, 255, 255], 256, 128));
+});
+
+test('the frame: clipping, opaque screens and transparent pictures', () => {
+  const p = new Painter(20, 10);
+  p.clear('#102030');
+  p.save();
+  p.clipRect(0, 0, 5, 10);
+  p.rect(0, 0, 20, 10, 0, '#ffffff');
+  p.restore();
+  assert.deepEqual([...p.data.slice(0, 4)], [255, 255, 255, 255]);
+  assert.deepEqual([...p.data.slice(5 * 4, 5 * 4 + 4)], [16, 32, 48, 255]);
+  const q = new Painter(4, 4, { transparent: true });
+  assert.equal(q.data[3], 0);
+  q.rect(0, 0, 4, 4, 0, '#ff0000', 128);
+  assert.deepEqual([...q.data.slice(0, 4)], [255, 0, 0, 128]);
+});

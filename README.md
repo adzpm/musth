@@ -54,6 +54,15 @@ committed files and never pushes. `.github/workflows/ci.yml` runs the tests,
 builds the image and checks it as a running container, lints the workflows
 with actionlint and zizmor, and scans for secrets with Trivy.
 
+## The preview
+
+The preview draws each screen the way muOS 2606.0 draws it, pixel for pixel:
+the console's own drawing rules (its font rasteriser, LVGL's layout, corner
+and border shapes, and the GPU's blending) re-implemented in `web/exact/`,
+and checked against captures from a real console. What is not yet drawn that
+way (icons, pictures, moving backgrounds, the console's own fonts) is drawn
+by the browser, and a small note above the preview says so.
+
 ## The page
 
 One window in three columns:
@@ -940,6 +949,8 @@ shows nothing there.
 
 The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
 License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
+`web/exact/` re-implements rules of LVGL (MIT) and stb_truetype (public
+domain); their notices are in `web/exact/LICENSE-LVGL.txt`.
 
 ## Tests
 
@@ -948,6 +959,12 @@ node --test 'tests/*.test.mjs'
 python3 -m unittest tests.test_server
 (cd docker/server && go vet ./... && go test ./...)
 ```
+
+`tests/exact.test.mjs` checks the console-exact drawing against reference
+output of the C originals (stb_truetype 1.26 and LVGL 8.4) kept in
+`tests/vectors/exact-*.json`. `tools/exact/make-vectors.sh` rebuilds them (it
+needs a C compiler and fetches the pinned sources); the test runs it too and
+is skipped where no compiler is available.
 
 `scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
 running image from outside: status, headers, MIME types, the ETag, `/healthz`,

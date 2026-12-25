@@ -3,11 +3,16 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { builtInIcon } from './icons.js';
-import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen } from './scheme.js';
+import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
+import { Painter } from './exact/painter.js';
+import { tinyTtf } from './exact/stbtt.js';
+import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt.js';
+import { scaleEm } from './ttf.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
+export { Painter };
 
 // Clickable areas of the last drawn screen, for the quick editor. Each entry
 // is { id, x, y, w, h, ...details }; later entries sit on top.
@@ -176,37 +181,32 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // `color2` makes it a top-to-bottom gradient (LV_GRAD_DIR_VER).
+// Where LVGL puts an object aligned to the middle of its parent: half the
+// parent minus half the object, each halved on its own (lv_obj_align_to).
+function mid(parent, size) {
+  return Math.trunc(parent / 2) - Math.trunc(size / 2);
+}
+
 function fillBox(ctx, x, y, w, h, r, color, a, color2 = color) {
   if (a <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = alpha(a);
-  if (color2 !== color) {
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, color);
-    g.addColorStop(1, color2);
-    ctx.fillStyle = g;
-  } else ctx.fillStyle = color;
-  roundRect(ctx, x, y, w, h, r);
-  ctx.fill();
-  ctx.restore();
+  ctx.rect(x, y, w, h, r, color, a, color2);
 }
 
 // LVGL border on chosen sides, drawn inside the box and clipped to its radius.
-function borderBox(ctx, x, y, w, h, r, side, width, color) {
+function borderBox(ctx, x, y, w, h, r, side, width, color, a = 255) {
   if (side === 'none' || width <= 0) return;
-  ctx.save();
-  roundRect(ctx, x, y, w, h, r);
-  ctx.clip();
-  ctx.fillStyle = color;
-  if (side === 'left') ctx.fillRect(x, y, width, h);
-  else if (side === 'bottom') ctx.fillRect(x, y + h - width, w, width);
-  else {
-    ctx.lineWidth = width * 2;
-    ctx.strokeStyle = color;
-    roundRect(ctx, x, y, w, h, r);
-    ctx.stroke();
-  }
-  ctx.restore();
+  ctx.border(x, y, w, h, r, side === 'frame' ? 'full' : side, width, color, a);
+}
+
+// A short stable name for an object (icon parts, a picture), so what the
+// canvas fallback drew for it can be reused (Painter.approx keys).
+const ids = new WeakMap();
+let nextId = 0;
+function idOf(o) {
+  if (!o || typeof o !== 'object') return String(o);
+  let v = ids.get(o);
+  if (v === undefined) ids.set(o, (v = ++nextId));
+  return v;
 }
 
 const pathCache = new Map();
@@ -224,6 +224,13 @@ function path2d(d) {
 // icons stroke at `stroke` units.
 export function drawIcon(ctx, icon, x, y, size, color, stroke) {
   if (!icon) return;
+  // Not yet drawn the console's way (plutosvg): the browser's paths.
+  if (ctx instanceof Painter) {
+    note(ctx, 'Icons are drawn by the browser for now, not yet the console’s way.');
+    const m = Math.ceil(stroke) + 1;
+    ctx.approx({ x: x - m, y: y - m, w: size + 2 * m, h: size + 2 * m }, (c) => drawIcon(c, icon, x, y, size, color, stroke), `icon:${idOf(Array.isArray(icon) ? icon : icon.parts)}:${size}:${color}:${stroke}`);
+    return;
+  }
   const box = Array.isArray(icon) ? 24 : icon.box;
   const parts = Array.isArray(icon) ? icon : icon.parts;
   ctx.save();
@@ -273,8 +280,10 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
   const s = Math.min(size / iw, size / ih);
   const w = Math.max(1, Math.round(iw * s));
   const h = Math.max(1, Math.round(ih * s));
+  const box = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h };
+  note(ctx, 'Icons are drawn by the browser for now, not yet the console’s way.');
   if (!tint) {
-    ctx.drawImage(user.img, Math.round(cx - w / 2), Math.round(cy - h / 2), w, h);
+    ctx.approx(box, (c) => c.drawImage(user.img, box.x, box.y, w, h), `img:${idOf(user.img)}`);
     return;
   }
   // LVGL recolouring at full strength keeps only the picture's alpha.
@@ -288,83 +297,104 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
   tc.fillStyle = colour;
   tc.fillRect(0, 0, w, h);
   tc.globalCompositeOperation = 'source-over';
-  ctx.drawImage(tintCanvas, Math.round(cx - w / 2), Math.round(cy - h / 2));
+  ctx.approx(box, (c) => c.drawImage(tintCanvas, box.x, box.y), `tint:${idOf(user.img)}:${colour}`);
 }
 
-function fitText(ctx, text, maxW) {
-  if (ctx.measureText(text).width <= maxW) return text;
-  let s = text;
-  while (s.length > 1 && ctx.measureText(s + '...').width > maxW) s = s.slice(0, -1);
-  return s + '...';
-}
+// ---------------------------------------------------------------- text
 
-// Text label vertically centred in [top, top + h], like an LVGL label with
-// LV_ALIGN_*_MID. align: 'left' | 'center' | 'right'.
-const SS = 3;
-let textCanvas = null;
-
-// Browser text is dilated by font smoothing and looks heavier than the
-// console's plain greyscale rasteriser. Drawing it three times larger and
-// scaling down brings the stroke weight close to what the console shows.
-function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity) {
-  const box = lineBox(env.metrics, size);
-  ctx.save();
-  ctx.font = `${size}px "${env.family}"`;
-  const shown = fitText(ctx, text, maxW);
-  const w = Math.min(2048, Math.ceil(ctx.measureText(shown).width) + 4);
-  // Measured against console captures: the console puts text 1 px higher.
-  const y0 = top + Math.floor((h - box.height) / 2) - 1;
-  const left = align === 'left' ? x : align === 'right' ? x - w + 2 : x - w / 2 + 2; // text starts 2 px into the strip
-  if (!textCanvas) textCanvas = document.createElement('canvas');
-  const tc = textCanvas;
-  tc.width = w * SS;
-  tc.height = (box.height + 8) * SS;
-  const t = tc.getContext('2d');
-  t.clearRect(0, 0, tc.width, tc.height);
-  t.scale(SS, SS);
-  t.font = `${size}px "${env.family}"`;
-  t.fillStyle = color;
-  t.textBaseline = 'alphabetic';
-  t.fillText(shown, 2, 4 + box.ascent);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(tc, Math.round(left - 2), y0 - 4, w, box.height + 8);
-  ctx.restore();
-}
-
-// LV_LABEL_LONG_WRAP: the name breaks onto further lines, centred in the row
-// and cut off by it.
-function wrapLabel(ctx, env, text, size, x, top, h, color, maxW) {
-  ctx.save();
-  ctx.font = `${size}px "${env.family}"`;
-  const lines = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const next = line ? line + ' ' + word : word;
-    if (line && ctx.measureText(next).width > maxW) {
-      lines.push(line);
-      line = word;
-    } else line = next;
+// The font the console draws `size` px text with (web/exact/stbtt.js): the
+// theme font, or for list text (panel: true) the em-scaled copy the export
+// writes, at the size the frontend gives the panel section.
+const fontCache = new WeakMap();
+function consoleFont(env, size, panel = false) {
+  const bytes = env.fontBytes;
+  let per = fontCache.get(bytes);
+  if (!per) fontCache.set(bytes, (per = new Map()));
+  const key = `${panel ? 'p' : 'd'}${size}`;
+  let f = per.get(key);
+  if (f === undefined) {
+    try {
+      const src = panel && size !== PANEL_DEFAULT_SIZE ? scaleEm(bytes, PANEL_DEFAULT_SIZE / size) : bytes;
+      f = tinyTtf(src, panel ? PANEL_DEFAULT_SIZE : size);
+    } catch {
+      f = null; // outlines the port does not read yet (CFF): see label()
+    }
+    per.set(key, f);
   }
-  if (line) lines.push(line);
-  ctx.restore();
+  return f;
+}
+
+// Notes for the page about what this frame could not draw the console's way.
+function note(ctx, text) {
+  if (ctx.notes) ctx.notes.add(text);
+}
+
+// A label the port cannot draw: the browser's text, said so on the page.
+function browserLabel(ctx, env, text, size, x, top, h, color, align, maxW) {
+  note(ctx, 'Text in this font is drawn by the browser, not yet the console’s way.');
   const box = lineBox(env.metrics, size);
-  const total = lines.length * box.height;
-  const y0 = top + Math.floor((h - total) / 2);
+  ctx.approx({ x: Number.isFinite(maxW) && align !== 'left' ? x - maxW : x - (align === 'left' ? 0 : SCREEN.w), y: top - 8, w: Number.isFinite(maxW) ? maxW * 2 : SCREEN.w * 2, h: h + 16 }, (c) => {
+    c.font = `${size}px "${env.family}"`;
+    c.fillStyle = color;
+    c.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
+    c.textBaseline = 'alphabetic';
+    c.fillText(text, x, top + Math.floor((h - box.height) / 2) + box.ascent - 1, Number.isFinite(maxW) ? maxW : undefined);
+  });
+}
+
+// An LVGL label, one line tall, centred in [top, top + h]: its pen starts
+// where lv_draw_label starts it. x is the left edge ('left'), the right
+// edge ('right') or the centre ('center') of a box maxW wide; a text wider
+// than its box is cut with dots as LV_LABEL_LONG_DOT cuts it. Without a box
+// the label is as wide as its text.
+function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity, panel = false) {
+  const font = consoleFont(env, size, panel);
+  if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
+  if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters on the console (ligatures, alternates); the preview shows them unchanged.');
+  const tw = widthOf(font, cps(text));
+  const py = top + Math.floor((h - font.lineHeight) / 2);
+  let x1, W;
+  if (Number.isFinite(maxW)) {
+    W = Math.round(maxW);
+    x1 = Math.round(align === 'left' ? x : align === 'right' ? x - maxW : x - maxW / 2);
+  } else {
+    W = tw;
+    x1 = align === 'left' ? Math.round(x) : align === 'right' ? Math.round(x - tw) : Math.floor(x - tw / 2);
+  }
+  const shown = tw > W ? dotted(font, text, W, font.lineHeight, 0, 0, align).text : text;
+  const [line] = layoutLabel(font, shown, x1, py, W, { align, wrap: false });
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, top, maxW + 8, h);
-  ctx.clip();
-  lines.forEach((ln, i) => label(ctx, env, ln, size, x, y0 + i * box.height, box.height, color, 'left'));
+  if (Number.isFinite(maxW)) ctx.clipRect(x1, top, W, h);
+  if (line) ctx.text(font, line.text, line.x, line.y, color);
   ctx.restore();
 }
 
-function textWidth(ctx, env, text, size) {
+// LV_LABEL_LONG_WRAP: the text breaks onto further lines (LVGL's rules),
+// centred in the row and cut off by it.
+function wrapLabel(ctx, env, text, size, x, top, h, color, maxW, panel = false) {
+  const font = consoleFont(env, size, panel);
+  if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, 'left', maxW);
+  const ls = layoutLabel(font, text, Math.round(x), 0, Math.round(maxW), { wrap: true });
+  const y0 = top + Math.floor((h - ls.length * font.lineHeight) / 2);
   ctx.save();
-  ctx.font = `${size}px "${env.family}"`;
-  const w = ctx.measureText(text).width;
+  ctx.clipRect(x, top, maxW + 8, h);
+  for (const l of ls) ctx.text(font, l.text, l.x, y0 + l.y, color);
   ctx.restore();
-  return w;
+}
+
+// lv_txt_get_width: the width LVGL lays the text out with.
+function textWidth(ctx, env, text, size, panel = false) {
+  const font = consoleFont(env, size, panel);
+  if (font) return widthOf(font, cps(text));
+  const c = measureCanvas();
+  c.font = `${size}px "${env.family}"`;
+  return c.measureText(text).width;
+}
+
+let measureCtx = null;
+function measureCanvas() {
+  if (!measureCtx) measureCtx = (typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')).getContext('2d');
+  return measureCtx;
 }
 
 // Whether the theme's moving background plays on this screen (with the
@@ -378,13 +408,18 @@ function motionHere(t, env, screen) {
 function paintMotionBackground(ctx, t, env) {
   const { w: W, h: H } = SCREEN;
   const m = t.wallpaper.motion;
-  if (m.kind === 'video') {
-    ctx.fillStyle = col(t, 'screen.background');
-    ctx.fillRect(0, 0, W, H);
-    if (env.motionVideo && env.motionVideo.readyState >= 2) ctx.drawImage(env.motionVideo, 0, 0, W, H);
-  } else {
-    paintMotion(ctx, t, m.kind, env.motionPhase || 0, W, H);
-  }
+  // A video on the console: decoded and colour-converted there, so the
+  // preview can only show the frames as the browser draws them.
+  note(ctx, 'The moving background is shown as the browser draws it; the console plays it as video.');
+  ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => {
+    if (m.kind === 'video') {
+      c.fillStyle = col(t, 'screen.background');
+      c.fillRect(0, 0, W, H);
+      if (env.motionVideo && env.motionVideo.readyState >= 2) c.drawImage(env.motionVideo, 0, 0, W, H);
+    } else {
+      paintMotion(c, t, m.kind, env.motionPhase || 0, W, H);
+    }
+  });
 }
 
 // A wallpaper: its fill, gradient or picture, then its decoration. `slot`
@@ -397,19 +432,16 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
   env.footerDecor = null;
   const w = effectiveWall(t, slot);
   const imgs = env.wallImages || {};
-  ctx.fillStyle = col(t, w.bg);
-  ctx.fillRect(0, 0, W, H);
+  ctx.clear(col(t, w.bg));
   if (w.source === 'all' && env.poster) {
-    ctx.drawImage(env.poster, 0, 0, W, H);
+    ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => c.drawImage(env.poster, 0, 0, W, H), `img:${idOf(env.poster)}`);
   } else if (w.kind === 'gradient') {
-    const g = w.direction === 'horizontal' ? ctx.createLinearGradient(0, 0, W, 0) : ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, col(t, w.bg));
-    g.addColorStop(1, col(t, w.bgEnd));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    // The screen's own background gradient (BACKGROUND_GRADIENT_*), as
+    // LVGL's SDL backend draws an object's gradient.
+    ctx.rect(0, 0, W, H, 0, col(t, w.bg), 255, col(t, w.bgEnd), w.direction !== 'horizontal');
   } else if (w.kind === 'image') {
     const img = w.source === 'all' ? env.wallpaper : imgs[w.source];
-    if (img) ctx.drawImage(img, 0, 0, W, H);
+    if (img) ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => c.drawImage(img, 0, 0, W, H), `img:${idOf(img)}`);
   }
   if (!w.decor) return;
   const ops = decorOps(w.layers, (sl) => col(t, sl), { hh: t.header.height, fh: t.footer.height, W, H });
@@ -418,8 +450,7 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
       fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
       if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
     } else if (o.op === 'line') {
-      ctx.fillStyle = o.colour;
-      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.rect(o.x, o.y, o.w, o.h, 0, o.colour, 255);
     } else if (o.op === 'text') {
       const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
       label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
@@ -612,9 +643,7 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   // right by the border width of the row's state.
   const dy = 0;
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, L.content.y, SCREEN.w, view);
-  ctx.clip();
+  ctx.clipRect(0, L.content.y, SCREEN.w, view);
   items.forEach(([glyph, text], index) => {
     const y = L.content.y + index * pitch - scroll;
     if (y + itemH < L.content.y || y > L.content.y + view) return;
@@ -624,7 +653,7 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     let x = L.list.x;
     let width = listWidth;
     if (fit) {
-      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
+      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
       x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
     }
     fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
@@ -632,10 +661,7 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
     if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
     else if (col(t, 'item.markAlpha') > 0) {
-      ctx.save();
-      ctx.globalAlpha = col(t, 'item.markAlpha') / 255;
-      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'));
-      ctx.restore();
+      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'), col(t, 'item.markAlpha'));
     }
     if (t.list.glyphs) {
       const gs = L.list.glyphSize;
@@ -645,13 +671,13 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     const tx = x + dx + L.list.textX;
     const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
     const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
-    const tw = textWidth(ctx, env, text, t.font.list);
+    const tw = textWidth(ctx, env, text, t.font.list, true);
     // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
     // text moves down by the padding and loses as much at the bottom; a
     // wrapping label grows instead and, centred in the row, moves by half.
     const pad = L.list.textPadTop;
     const wrapMode = t.list.longNames === 'wrap';
-    const lineH = lineBox(env.metrics, t.font.list).height;
+    const lineH = consoleFont(env, t.font.list, true).lineHeight;
     // The row's label is centred by LVGL (LEFT_MID), which puts a line of
     // odd height 1 px lower in a row of even height than label() alone.
     const lv = tw > avail && wrapMode ? 0 : lvShift(itemH, lineH);
@@ -659,12 +685,10 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     const lineTop = y + dy + lv + Math.floor((itemH - lineH) / 2);
     ctx.save();
     if (pad > 0 && !wrapMode) {
-      ctx.beginPath();
-      ctx.rect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
-      ctx.clip();
+      ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
     }
     if (tw > avail && wrapMode) {
-      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail);
+      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail, true);
     } else if (tw > avail && focused && env.now !== undefined) {
       // The console's default name scrolling: bounce at 60 px/s with a 2 s
       // pause at each end (Interface Options can change or stop it).
@@ -674,12 +698,10 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
       const cycle = 2 * (2000 + move);
       const ph = env.now % cycle;
       const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
-      ctx.beginPath();
-      ctx.rect(tx, y, avail, itemH);
-      ctx.clip();
-      label(ctx, env, text, t.font.list, tx - off, ty, itemH, colour, 'left');
+      ctx.clipRect(tx, y, avail, itemH);
+      label(ctx, env, text, t.font.list, tx - Math.round(off), ty, itemH, colour, 'left', Infinity, true);
     } else {
-      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail);
+      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail, true);
     }
     ctx.restore();
   });
@@ -696,15 +718,10 @@ function drawCounter(ctx, t, L, env, focus, n) {
   const inset = k.pad + k.border;
   const w = Math.ceil(textWidth(ctx, env, text, size)) + inset * 2;
   const h = box.height + inset * 2;
-  const x = k.align === 'left' ? k.side : k.align === 'center' ? Math.floor((SCREEN.w - w) / 2) : SCREEN.w - k.side - w;
+  const x = k.align === 'left' ? k.side : k.align === 'center' ? mid(SCREEN.w, w) : SCREEN.w - k.side - w;
   const y = k.top;
   fillBox(ctx, x, y, w, h, k.radius, col(t, 'counter.fill'), col(t, 'counter.fillAlpha'));
-  if (k.border > 0 && col(t, 'counter.borderAlpha') > 0) {
-    ctx.save();
-    ctx.globalAlpha = col(t, 'counter.borderAlpha') / 255;
-    borderBox(ctx, x, y, w, h, k.radius, 'frame', k.border, col(t, 'counter.border'));
-    ctx.restore();
-  }
+  if (k.border > 0 && col(t, 'counter.borderAlpha') > 0) borderBox(ctx, x, y, w, h, k.radius, 'frame', k.border, col(t, 'counter.border'), col(t, 'counter.borderAlpha'));
   hit('counter', x, y, w, h);
   label(ctx, env, text, size, x + inset, y, h, col(t, 'counter.text'), 'left');
 }
@@ -730,37 +747,40 @@ export function boxArtBox(t, L = layout(t)) {
 function drawBoxArt(ctx, t, L) {
   const { x, y, w, h } = boxArtBox(t, L);
   const r = L.boxart.radius;
-  // A neutral stand-in for box art: soft bands, no real artwork.
-  ctx.save();
+  // A neutral stand-in for box art: soft bands, no real artwork. It is a
+  // picture on the console too, so it is drawn by the browser here.
   hit('boxart', x, y, w, h);
-  roundRect(ctx, x, y, w, h, r);
-  ctx.clip();
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  g.addColorStop(0, '#5d6b7a');
-  g.addColorStop(1, '#2b323b');
-  ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = 'rgba(255,255,255,0.10)';
-  ctx.beginPath();
-  ctx.arc(x + w * 0.7, y + h * 0.3, w * 0.28, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.beginPath();
-  ctx.moveTo(x, y + h * 0.78);
-  ctx.lineTo(x + w * 0.4, y + h * 0.55);
-  ctx.lineTo(x + w * 0.75, y + h * 0.72);
-  ctx.lineTo(x + w, y + h * 0.6);
-  ctx.lineTo(x + w, y + h);
-  ctx.lineTo(x, y + h);
-  ctx.fill();
-  // IMAGE_LIST_RECOLOUR: LVGL mixes the tint into every pixel of the art.
-  const tint = col(t, 'boxart.tintAlpha');
-  if (tint > 0) {
-    ctx.globalAlpha = tint / 255;
-    ctx.fillStyle = col(t, 'boxart.tint');
+  ctx.approx({ x, y, w, h }, (ctx) => {
+    ctx.save();
+    roundRect(ctx, x, y, w, h, r);
+    ctx.clip();
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, '#5d6b7a');
+    g.addColorStop(1, '#2b323b');
+    ctx.fillStyle = g;
     ctx.fillRect(x, y, w, h);
-  }
-  ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.7, y + h * 0.3, w * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + h * 0.78);
+    ctx.lineTo(x + w * 0.4, y + h * 0.55);
+    ctx.lineTo(x + w * 0.75, y + h * 0.72);
+    ctx.lineTo(x + w, y + h * 0.6);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.fill();
+    // IMAGE_LIST_RECOLOUR: LVGL mixes the tint into every pixel of the art.
+    const tint = col(t, 'boxart.tintAlpha');
+    if (tint > 0) {
+      ctx.globalAlpha = tint / 255;
+      ctx.fillStyle = col(t, 'boxart.tint');
+      ctx.fillRect(x, y, w, h);
+    }
+    ctx.restore();
+  }, `boxart:${r}:${col(t, 'boxart.tint')}:${col(t, 'boxart.tintAlpha')}`);
 }
 
 function drawGrid(ctx, t, L, env, focus) {
@@ -792,17 +812,12 @@ function drawGrid(ctx, t, L, env, focus) {
     }
     // TOP_MID images sit below the cell's border plus CELL_IMAGE_PADDING_TOP.
     const { x: ix, y: iy } = cellIconAt(g, x, y);
-    if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) {
-      ctx.save();
-      ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
-      borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cell.mark'));
-      ctx.restore();
-    }
+    if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cell.mark'), col(t, 'cell.markAlpha'));
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
     drawGlyph(ctx, t, 'muxlaunch', glyph, ix, iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
     hit('cellIcon', ix, iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
-      const box = lineBox(env.metrics, t.font.panel);
+      const box = { height: consoleFont(env, t.font.panel).lineHeight };
       const top = y + g.cell - g.border - g.textPadBottom - box.height;
       label(ctx, env, abbr, t.font.panel, x + g.cell / 2, top, box.height, s.focused ? col(t, 'cellFocus.text') : col(t, 'cell.text'), 'center', g.cell - 2 * g.textPadSide);
     }
@@ -811,15 +826,10 @@ function drawGrid(ctx, t, L, env, focus) {
     const { w: W, h: H } = SCREEN;
     const lab = g.label;
     // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
-    const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
-    const ly = lab.align === 7 ? lvCentre(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
+    const lx = lab.align === 7 ? lab.offsetX : mid(W, lab.w) + lab.offsetX;
+    const ly = lab.align === 7 ? mid(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
     fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
-    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) {
-      ctx.save();
-      ctx.globalAlpha = col(t, 'label.borderAlpha') / 255;
-      borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'));
-      ctx.restore();
-    }
+    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'), col(t, 'label.borderAlpha'));
     hit('nameLabel', lx, ly, lab.w, lab.h);
     // The text fills the content area (inside border and padding), centred in it, 2 px up.
     const cx = lx + lab.border + lab.padLeft;
@@ -862,23 +872,26 @@ function drawPasscode(ctx, t, L, focus) {
     const focused = i === focus;
     const value = [0, 4, 9, 2, 0, 7][i];
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, rw, rh);
-    ctx.clip();
+    ctx.clipRect(x, y, rw, rh);
     if (focused) fillBox(ctx, x, selY, rw, selH, Math.min(R.selectRadius, selH / 2), col(t, 'roll.selectFill'), col(t, 'roll.selectFillAlpha'));
     else fillBox(ctx, x, selY, rw, selH, Math.min(R.radius, selH / 2), col(t, 'roll.fill'), col(t, 'roll.fillAlpha'));
-    ctx.font = `${ROLL_SIZE}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    // The digits are in the console's own font, which a theme does not
+    // set: a stand-in drawn by the browser.
+    note(ctx, 'The passcode digits are in the console’s own font; a stand-in is shown.');
     const mid = selY + selH / 2;
-    for (let k = -3; k <= 3; k++) {
-      const d = ROLL_DIGITS[(value + k + 16) % 16];
-      const cy = mid + k * pitch;
-      const chosen = k === 0;
-      ctx.globalAlpha = (chosen ? col(t, 'roll.selectTextAlpha') : col(t, 'roll.textAlpha')) / 255;
-      ctx.fillStyle = chosen ? col(t, 'roll.selectText') : col(t, 'roll.text');
-      ctx.fillText(d, x + rw / 2, cy + 1);
-    }
+    ctx.approx({ x, y, w: rw, h: rh }, (c) => {
+      c.font = `${ROLL_SIZE}px sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      for (let k = -3; k <= 3; k++) {
+        const d = ROLL_DIGITS[(value + k + 16) % 16];
+        const cy = mid + k * pitch;
+        const chosen = k === 0;
+        c.globalAlpha = (chosen ? col(t, 'roll.selectTextAlpha') : col(t, 'roll.textAlpha')) / 255;
+        c.fillStyle = chosen ? col(t, 'roll.selectText') : col(t, 'roll.text');
+        c.fillText(d, x + rw / 2, cy + 1);
+      }
+    });
     ctx.restore();
     if (focused) {
       const r = Math.min(R.borderRadius, 45) + 2;
@@ -892,17 +905,18 @@ function drawPasscode(ctx, t, L, focus) {
 // the console's own monospace font unless the theme ships font/muterm.ttf
 // (musth does not). Settings in the console's own terminal options win.
 function drawTerminal(ctx, t, L) {
-  ctx.save();
-  ctx.fillStyle = col(t, 'terminal.background');
-  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  const size = L.terminal.size;
-  ctx.font = `${size}px ui-monospace, Menlo, monospace`;
-  ctx.fillStyle = col(t, 'terminal.text');
-  ctx.textBaseline = 'top';
-  const lines = ['Terminal', '', '$ ls', 'apps  docs  notes.txt  scripts', '$ uptime', ' 10:24:07 up  1:12,  load average: 0.08, 0.12, 0.09', '$ echo hello', 'hello', '$ _'];
-  const lh = Math.round(size * 1.25);
-  lines.forEach((ln, i) => ctx.fillText(ln, 4, 4 + i * lh));
-  ctx.restore();
+  ctx.clear(col(t, 'terminal.background'));
+  // The console's own terminal font: a stand-in drawn by the browser.
+  note(ctx, 'The terminal uses the console’s own font; a stand-in is shown.');
+  ctx.approx({ x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, (c) => {
+    const size = L.terminal.size;
+    c.font = `${size}px ui-monospace, Menlo, monospace`;
+    c.fillStyle = col(t, 'terminal.text');
+    c.textBaseline = 'top';
+    const lines = ['Terminal', '', '$ ls', 'apps  docs  notes.txt  scripts', '$ uptime', ' 10:24:07 up  1:12,  load average: 0.08, 0.12, 0.09', '$ echo hello', 'hello', '$ _'];
+    const lh = Math.round(size * 1.25);
+    lines.forEach((ln, i) => c.fillText(ln, 4, 4 + i * lh));
+  });
   hit('ovTerminal', 0, 0, SCREEN.w, SCREEN.h);
 }
 
@@ -914,24 +928,27 @@ function drawTerminal(ctx, t, L) {
 function drawVideo(ctx, t, L, env) {
   const W = SCREEN.w;
   const H = SCREEN.h;
-  ctx.save();
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#2b3a46');
-  g.addColorStop(1, '#0e1317');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.beginPath();
-  ctx.moveTo(0, H * 0.72);
-  ctx.lineTo(W * 0.35, H * 0.45);
-  ctx.lineTo(W * 0.6, H * 0.62);
-  ctx.lineTo(W, H * 0.38);
-  ctx.lineTo(W, H);
-  ctx.lineTo(0, H);
-  ctx.fill();
-  ctx.restore();
+  // A stand-in for the video picture itself.
+  ctx.approx({ x: 0, y: 0, w: W, h: H }, (ctx) => {
+    ctx.save();
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#2b3a46');
+    g.addColorStop(1, '#0e1317');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.72);
+    ctx.lineTo(W * 0.35, H * 0.45);
+    ctx.lineTo(W * 0.6, H * 0.62);
+    ctx.lineTo(W, H * 0.38);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.fill();
+    ctx.restore();
+  }, 'video');
   const size = t.font.footer;
-  const box = lineBox(env.metrics, size);
+  const box = { height: consoleFont(env, size).lineHeight };
   const px = L.hint.iconPx;
   const text = col(t, 'footer.text');
   // Playtime badge: glyph + label, 4 px padding and gap, 4 px from the corner.
@@ -990,28 +1007,17 @@ export const SPLASH_OVERLAYS = { bootlogo: 'bootlogo', reboot: 'reboot', shutdow
 
 function dim(ctx, a) {
   if (a <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = a / 255;
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  ctx.restore();
+  ctx.rect(0, 0, SCREEN.w, SCREEN.h, 0, '#000000', a);
 }
 
 function frame(ctx, x, y, w, h, r, width, colour, a) {
   if (a <= 0 || width <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = a / 255;
-  borderBox(ctx, x, y, w, h, r, 'frame', width, colour);
-  ctx.restore();
+  borderBox(ctx, x, y, w, h, r, 'frame', width, colour, a);
 }
 
 function hline(ctx, x, y, w, colour, a) {
   if (a <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = a / 255;
-  ctx.fillStyle = colour;
-  ctx.fillRect(x, y, w, 1);
-  ctx.restore();
+  ctx.rect(x, y, w, 1, 0, colour, a);
 }
 
 // A row of footer-style hints (glyph + text), centred in [x, x + w].
@@ -1041,20 +1047,9 @@ function L_hint(t) {
 
 // Wrap text into lines no wider than maxW.
 function wrapLines(ctx, env, text, size, maxW) {
-  ctx.save();
-  ctx.font = `${size}px "${env.family}"`;
-  const lines = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && ctx.measureText(next).width > maxW) {
-      lines.push(line);
-      line = word;
-    } else line = next;
-  }
-  if (line) lines.push(line);
-  ctx.restore();
-  return lines;
+  const font = consoleFont(env, size);
+  if (!font) return [text];
+  return layoutLabel(font, text, 0, 0, Math.round(maxW), { wrap: true }).map((l) => l.text);
 }
 
 // The message box (toasts and notices): common/ui/common.c build_message_panel.
@@ -1064,7 +1059,7 @@ function drawMessage(ctx, t, L, env) {
   const box = lineBox(env.metrics, size);
   const w = SCREEN.w - 25;
   const h = 2 * 2 + o.msgPadTop + box.height + o.msgPadBottom;
-  const x = Math.floor((SCREEN.w - w) / 2);
+  const x = mid(SCREEN.w, w);
   const y = SCREEN.h - L.footer.h - 5 - h;
   fillBox(ctx, x, y, w, h, o.msgRadius, col(t, 'msg.fill'), col(t, 'msg.fillAlpha'));
   frame(ctx, x, y, w, h, o.msgRadius, 2, col(t, 'msg.border'), col(t, 'msg.borderAlpha'));
@@ -1081,8 +1076,8 @@ function drawHelp(ctx, t, L, env) {
   dim(ctx, 155);
   const w = Math.round(SCREEN.w * 0.9);
   const h = Math.round(SCREEN.h * 0.9);
-  const x = Math.floor((SCREEN.w - w) / 2);
-  const y = Math.floor((SCREEN.h - h) / 2);
+  const x = mid(SCREEN.w, w);
+  const y = mid(SCREEN.h, h);
   fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
   frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
   const size = t.font.list;
@@ -1119,8 +1114,8 @@ function drawDialog(ctx, t, L, env) {
   const w = Math.round(SCREEN.w * 0.6);
   const optH = box.height + 12;
   const h = 2 + (box.height + 16) + 8 + 2 * optH + 8 + 1 + (fbox + 16);
-  const x = Math.floor((SCREEN.w - w) / 2);
-  const y = Math.floor((SCREEN.h - h) / 2);
+  const x = mid(SCREEN.w, w);
+  const y = mid(SCREEN.h, h);
   fillBox(ctx, x, y, w, h, o.dlgRadius, col(t, 'dlg.fill'), col(t, 'dlg.fillAlpha'));
   frame(ctx, x, y, w, h, o.dlgRadius, 1, col(t, 'dlg.border'), col(t, 'dlg.borderAlpha'));
   const ix = x + 1 + 16;
@@ -1146,7 +1141,7 @@ function drawBar(ctx, t, L, env, kind) {
   const o = L.overlay;
   const w = o.barWidth;
   const h = o.barHeight;
-  const x = Math.floor((SCREEN.w - w) / 2);
+  const x = mid(SCREEN.w, w);
   const y = o.barY;
   fillBox(ctx, x, y, w, h, o.barRadius, col(t, 'bar.fill'), col(t, 'bar.fillAlpha'));
   frame(ctx, x, y, w, h, o.barRadius, 2, col(t, 'bar.border'), col(t, 'bar.borderAlpha'));
@@ -1158,37 +1153,39 @@ function drawBar(ctx, t, L, env, kind) {
   const gap = Math.max(0, Math.floor(free / 3));
   const icx = x + 2 + gap;
   const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
-  ctx.save();
-  ctx.strokeStyle = iconColour;
-  ctx.fillStyle = iconColour;
-  ctx.lineWidth = 2;
   const cy = y + h / 2;
-  if (kind === 'volume') {
-    ctx.beginPath();
-    ctx.moveTo(icx + ip * 0.15, cy - ip * 0.15);
-    ctx.lineTo(icx + ip * 0.35, cy - ip * 0.15);
-    ctx.lineTo(icx + ip * 0.6, cy - ip * 0.38);
-    ctx.lineTo(icx + ip * 0.6, cy + ip * 0.38);
-    ctx.lineTo(icx + ip * 0.35, cy + ip * 0.15);
-    ctx.lineTo(icx + ip * 0.15, cy + ip * 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(icx + ip * 0.62, cy, ip * 0.3, -0.8, 0.8);
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.arc(icx + ip / 2, cy, ip * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
+  ctx.approx({ x: icx - 2, y: y, w: ip + 4, h }, (ctx) => {
+    ctx.save();
+    ctx.strokeStyle = iconColour;
+    ctx.fillStyle = iconColour;
+    ctx.lineWidth = 2;
+    if (kind === 'volume') {
       ctx.beginPath();
-      ctx.moveTo(icx + ip / 2 + Math.cos(a) * ip * 0.32, cy + Math.sin(a) * ip * 0.32);
-      ctx.lineTo(icx + ip / 2 + Math.cos(a) * ip * 0.46, cy + Math.sin(a) * ip * 0.46);
+      ctx.moveTo(icx + ip * 0.15, cy - ip * 0.15);
+      ctx.lineTo(icx + ip * 0.35, cy - ip * 0.15);
+      ctx.lineTo(icx + ip * 0.6, cy - ip * 0.38);
+      ctx.lineTo(icx + ip * 0.6, cy + ip * 0.38);
+      ctx.lineTo(icx + ip * 0.35, cy + ip * 0.15);
+      ctx.lineTo(icx + ip * 0.15, cy + ip * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(icx + ip * 0.62, cy, ip * 0.3, -0.8, 0.8);
       ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(icx + ip / 2, cy, ip * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(icx + ip / 2 + Math.cos(a) * ip * 0.32, cy + Math.sin(a) * ip * 0.32);
+        ctx.lineTo(icx + ip / 2 + Math.cos(a) * ip * 0.46, cy + Math.sin(a) * ip * 0.46);
+        ctx.stroke();
+      }
     }
-  }
-  ctx.restore();
+    ctx.restore();
+  });
   const bx = icx + ip + gap;
   const bh = o.barProgressHeight;
   const by = Math.round(cy - bh / 2);
@@ -1206,8 +1203,8 @@ function drawProgress(ctx, t, L, env) {
   const box = lineBox(env.metrics, size);
   const w = Math.round(SCREEN.w * 0.8);
   const h = 2 + 16 + box.height + 12 + box.height + 12 + 14 + 12 + box.height + 16;
-  const x = Math.floor((SCREEN.w - w) / 2);
-  const y = Math.floor((SCREEN.h - h) / 2);
+  const x = mid(SCREEN.w, w);
+  const y = mid(SCREEN.h, h);
   fillBox(ctx, x, y, w, h, o.helpRadius, col(t, 'help.fill'), col(t, 'help.fillAlpha'));
   frame(ctx, x, y, w, h, o.helpRadius, 2, col(t, 'help.border'), col(t, 'help.borderAlpha'));
   const ix = x + 18;
@@ -1237,6 +1234,7 @@ function drawKeyboard(ctx, t, L, env) {
   const box = lineBox(env.metrics, size);
   const w = Math.floor((SCREEN.w * 5) / 6);
   const h = Math.floor((SCREEN.h * 5) / 9);
+  // in a flex column, centred by the flex rule, not by alignment
   const x = Math.floor((SCREEN.w - w) / 2);
   const eh = box.height + 12 + 4; // line height + 12 + the 2 px border twice
   const px = L.hint.iconPx;
@@ -1300,19 +1298,14 @@ function drawFullScreen(ctx, t, L, env, kind) {
     // background colour, a panel in the charger colour at its opacity, the
     // charging wallpaper in it (tinted by IMAGE_LIST_RECOLOUR when its
     // opacity is above 0), and the text band, in the charger colour again.
-    ctx.fillStyle = col(t, 'screen.background');
-    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    ctx.clear(col(t, 'screen.background'));
     fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
     chargeWallpaper(ctx, t, env);
   } else {
-    ctx.save();
-    ctx.globalAlpha = col(t, `${p}.fillAlpha`) / 255;
-    ctx.fillStyle = col(t, `${p}.fill`);
-    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-    ctx.restore();
+    fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, `${p}.fill`), col(t, `${p}.fillAlpha`));
   }
   const bh = kind === 'loading' ? Math.floor(SCREEN.h / 3) : Math.floor(SCREEN.h / 4);
-  const by = Math.floor((SCREEN.h - bh) / 2) + (kind === 'loading' ? o.loadY : o.chargeY);
+  const by = mid(SCREEN.h, bh) + (kind === 'loading' ? o.loadY : o.chargeY);
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
   if (kind === 'loading') {
@@ -1322,8 +1315,8 @@ function drawFullScreen(ctx, t, L, env, kind) {
   } else {
     fillBox(ctx, 0, by, SCREEN.w, bh, 0, col(t, 'charge.fill'), col(t, 'charge.fillAlpha'));
     // A charging screen font of its own (font/muxcharge.ttf) when one is set.
-    const ce = env.chargeFamily ? { ...env, family: env.chargeFamily, metrics: env.chargeMetrics } : env;
-    const cbox = lineBox(ce.metrics, size);
+    const ce = env.chargeFontBytes ? { ...env, fontBytes: env.chargeFontBytes } : env;
+    const cbox = { height: consoleFont(ce, size).lineHeight };
     label(ctx, ce, 'Capacity: 86%', size, SCREEN.w / 2, by + bh / 2 - cbox.height, cbox.height, col(t, 'charge.text'), 'center');
     label(ctx, ce, 'Voltage: 4.02 V', size, SCREEN.w / 2, by + bh / 2, cbox.height, col(t, 'charge.text'), 'center');
   }
@@ -1385,8 +1378,7 @@ export function drawSplash(ctx, t, env, role, { hits = true } = {}) {
     return;
   }
   if (b.kind === 'console') {
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
+    ctx.clear('#000000');
     label(ctx, env, CONSOLE_OWN[role], 18, SCREEN.w / 2, SCREEN.h / 2 - 12, 24, '#8a8a8a', 'center', SCREEN.w - 40);
     if (hits) hit('bootConsole', 0, 0, SCREEN.w, SCREEN.h);
     return;
@@ -1396,7 +1388,7 @@ export function drawSplash(ctx, t, env, role, { hits = true } = {}) {
     const bg = ops[0];
     fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, bg.fill, 255, bg.fillEnd);
     const img = env.bootImages && env.bootImages[role];
-    if (img) ctx.drawImage(img, 0, 0, SCREEN.w, SCREEN.h);
+    if (img) ctx.approx({ x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, (c) => c.drawImage(img, 0, 0, SCREEN.w, SCREEN.h), `img:${idOf(img)}`);
     if (hits) {
       hit('bootBackdrop', 0, 0, SCREEN.w, SCREEN.h);
       hit('bootPicture', 0, 0, SCREEN.w, SCREEN.h);
@@ -1411,8 +1403,7 @@ export function drawSplashOps(ctx, env, ops, hits = false) {
   for (const o of ops) {
     if (o.op === 'rect') fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
     else if (o.op === 'line') {
-      ctx.fillStyle = o.colour;
-      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.rect(o.x, o.y, o.w, o.h, 0, o.colour, 255);
     } else if (o.op === 'text') {
       const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
       label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
@@ -1441,7 +1432,7 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
   const imgs = env.menuImages || {};
   const own = imgs.own && imgs.own[item];
   if (own) {
-    ctx.drawImage(own, 0, 0, SCREEN.w, SCREEN.h);
+    ctx.approx({ x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, (c) => c.drawImage(own, 0, 0, SCREEN.w, SCREEN.h), `img:${idOf(own)}`);
     hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
     return;
   }
@@ -1458,18 +1449,17 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
       fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
       if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
     } else if (o.op === 'line') {
-      ctx.fillStyle = o.colour;
-      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.rect(o.x, o.y, o.w, o.h, 0, o.colour, 255);
     } else if (o.op === 'text') {
       const at = textOpPlace(o, o.indent ? textWidth(ctx, env, o.indent, o.size) : 0);
       label(ctx, env, o.text, o.size, at.x, o.y, o.h, o.colour, o.align, at.maxW);
     } else if (o.op === 'icon') {
       drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour, o.size, o.colour, o.focused);
     } else if (o.op === 'image' && imgs.backdrop) {
-      ctx.save();
-      ctx.globalAlpha = alpha(o.alpha);
-      ctx.drawImage(imgs.backdrop, o.x, o.y, o.w, o.h);
-      ctx.restore();
+      ctx.approx({ x: o.x, y: o.y, w: o.w, h: o.h }, (c) => {
+        c.globalAlpha = alpha(o.alpha);
+        c.drawImage(imgs.backdrop, o.x, o.y, o.w, o.h);
+      }, `backdrop:${idOf(imgs.backdrop)}:${o.alpha}`);
     }
     if (o.hit !== false) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6), o.name ? { name: o.name, group: o.group } : {});
   }

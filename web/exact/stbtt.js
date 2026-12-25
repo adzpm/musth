@@ -1,0 +1,624 @@
+// The console's glyph rasteriser, re-implemented in JavaScript: the TrueType
+// path of stb_truetype v1.26 (public domain / MIT, Sean Barrett) as LVGL's
+// tiny_ttf calls it in the muOS 2606.0 frontend. Every float operation is
+// rounded to IEEE single precision (Math.fround) in the order the C code
+// performs it, so the 8-bit coverage matches the C build bit for bit.
+// Glyph outlines from glyf only (CFF/OTF outlines are not ported yet).
+
+const f = Math.fround;
+
+// ---------------------------------------------------------------- font tables
+
+function u16(d, o) { return (d[o] << 8) | d[o + 1]; }
+function s16(d, o) { const v = u16(d, o); return v & 0x8000 ? v - 0x10000 : v; }
+function u32(d, o) { return ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0; }
+function s8(d, o) { const v = d[o]; return v & 0x80 ? v - 0x100 : v; }
+
+function findTable(d, tag) {
+  const n = u16(d, 4);
+  for (let i = 0; i < n; i++) {
+    const o = 12 + 16 * i;
+    if (String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]) === tag) return u32(d, o + 8);
+  }
+  return 0;
+}
+
+export function initFont(bytes) {
+  const d = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const info = { data: d };
+  const cmap = findTable(d, 'cmap');
+  info.loca = findTable(d, 'loca');
+  info.head = findTable(d, 'head');
+  info.glyf = findTable(d, 'glyf');
+  info.hhea = findTable(d, 'hhea');
+  info.hmtx = findTable(d, 'hmtx');
+  info.kern = findTable(d, 'kern');
+  info.gpos = findTable(d, 'GPOS');
+  info.gsub = findTable(d, 'GSUB'); // only looked at, never applied
+  if (!cmap || !info.head || !info.hhea || !info.hmtx) throw new Error('not a TrueType font stb_truetype accepts');
+  if (!info.glyf || !info.loca) throw new Error('CFF outlines are not supported by this port');
+  const maxp = findTable(d, 'maxp');
+  info.numGlyphs = maxp ? u16(d, maxp + 4) : 0xffff;
+  info.indexMap = 0;
+  const nt = u16(d, cmap + 2);
+  for (let i = 0; i < nt; i++) {
+    const rec = cmap + 4 + 8 * i;
+    const pid = u16(d, rec);
+    if (pid === 3) {
+      const eid = u16(d, rec + 2);
+      if (eid === 1 || eid === 10) info.indexMap = cmap + u32(d, rec + 4);
+    } else if (pid === 0) info.indexMap = cmap + u32(d, rec + 4);
+  }
+  if (!info.indexMap) throw new Error('no Unicode cmap');
+  info.indexToLocFormat = u16(d, info.head + 50);
+  return info;
+}
+
+export function findGlyphIndex(info, cp) {
+  const d = info.data, m = info.indexMap, format = u16(d, m);
+  if (format === 0) {
+    const bytes = u16(d, m + 2);
+    return cp < bytes - 6 ? d[m + 6 + cp] : 0;
+  }
+  if (format === 6) {
+    const first = u16(d, m + 6), count = u16(d, m + 8);
+    return cp >= first && cp < first + count ? u16(d, m + 10 + (cp - first) * 2) : 0;
+  }
+  if (format === 4) {
+    if (cp > 0xffff) return 0;
+    const segcount = u16(d, m + 6) >> 1;
+    let searchRange = u16(d, m + 8) >> 1;
+    let entrySelector = u16(d, m + 10);
+    const rangeShift = u16(d, m + 12) >> 1;
+    const endCount = m + 14;
+    let search = endCount;
+    if (cp >= u16(d, search + rangeShift * 2)) search += rangeShift * 2;
+    search -= 2;
+    while (entrySelector) {
+      searchRange >>= 1;
+      const end = u16(d, search + searchRange * 2);
+      if (cp > end) search += searchRange * 2;
+      --entrySelector;
+    }
+    search += 2;
+    const item = (search - endCount) >> 1;
+    const start = u16(d, m + 14 + segcount * 2 + 2 + 2 * item);
+    const last = u16(d, endCount + 2 * item);
+    if (cp < start || cp > last) return 0;
+    const offset = u16(d, m + 14 + segcount * 6 + 2 + 2 * item);
+    if (offset === 0) return (cp + s16(d, m + 14 + segcount * 4 + 2 + 2 * item)) & 0xffff;
+    return u16(d, offset + (cp - start) * 2 + m + 14 + segcount * 6 + 2 + 2 * item);
+  }
+  if (format === 12 || format === 13) {
+    const ngroups = u32(d, m + 12);
+    let low = 0, high = ngroups;
+    while (low < high) {
+      const mid = low + ((high - low) >> 1);
+      const s = u32(d, m + 16 + mid * 12), e = u32(d, m + 16 + mid * 12 + 4);
+      if (cp < s) high = mid;
+      else if (cp > e) low = mid + 1;
+      else {
+        const g = u32(d, m + 16 + mid * 12 + 8);
+        return format === 12 ? g + cp - s : g;
+      }
+    }
+    return 0;
+  }
+  return 0;
+}
+
+function glyfOffset(info, g) {
+  const d = info.data;
+  if (g >= info.numGlyphs || info.indexToLocFormat >= 2) return -1;
+  let g1, g2;
+  if (info.indexToLocFormat === 0) {
+    g1 = info.glyf + u16(d, info.loca + g * 2) * 2;
+    g2 = info.glyf + u16(d, info.loca + g * 2 + 2) * 2;
+  } else {
+    g1 = info.glyf + u32(d, info.loca + g * 4);
+    g2 = info.glyf + u32(d, info.loca + g * 4 + 4);
+  }
+  return g1 === g2 ? -1 : g1;
+}
+
+export function glyphBox(info, g) {
+  const o = glyfOffset(info, g);
+  if (o < 0) return null;
+  const d = info.data;
+  return { x0: s16(d, o + 2), y0: s16(d, o + 4), x1: s16(d, o + 6), y1: s16(d, o + 8) };
+}
+
+export function hMetrics(info, g) {
+  const d = info.data, n = u16(d, info.hhea + 34);
+  if (g < n) return { advance: s16(d, info.hmtx + 4 * g), lsb: s16(d, info.hmtx + 4 * g + 2) };
+  return { advance: s16(d, info.hmtx + 4 * (n - 1)), lsb: s16(d, info.hmtx + 4 * n + 2 * (g - n)) };
+}
+
+export function vMetrics(info) {
+  const d = info.data;
+  return { ascent: s16(d, info.hhea + 4), descent: s16(d, info.hhea + 6), lineGap: s16(d, info.hhea + 8) };
+}
+
+export function scaleForMappingEmToPixels(info, px) {
+  return f(px / u16(info.data, info.head + 18));
+}
+
+// ---------------------------------------------------------------- kerning
+
+function kernInfo(info, g1, g2) {
+  const d = info.data, k = info.kern;
+  if (!k || u16(d, k + 2) < 1 || u16(d, k + 8) !== 1) return 0;
+  let l = 0, r = u16(d, k + 10) - 1;
+  const needle = ((g1 << 16) | g2) >>> 0;
+  while (l <= r) {
+    const m = (l + r) >> 1, straw = u32(d, k + 18 + m * 6);
+    if (needle < straw) r = m - 1;
+    else if (needle > straw) l = m + 1;
+    else return s16(d, k + 22 + m * 6);
+  }
+  return 0;
+}
+
+function coverageIndex(d, t, glyph) {
+  const fmt = u16(d, t);
+  if (fmt === 1) {
+    let l = 0, r = u16(d, t + 2) - 1;
+    while (l <= r) {
+      const m = (l + r) >> 1, id = u16(d, t + 4 + 2 * m);
+      if (glyph < id) r = m - 1; else if (glyph > id) l = m + 1; else return m;
+    }
+    return -1;
+  }
+  if (fmt === 2) {
+    let l = 0, r = u16(d, t + 2) - 1;
+    while (l <= r) {
+      const m = (l + r) >> 1, rec = t + 4 + 6 * m, s = u16(d, rec), e = u16(d, rec + 2);
+      if (glyph < s) r = m - 1; else if (glyph > e) l = m + 1; else return u16(d, rec + 4) + glyph - s;
+    }
+    return -1;
+  }
+  return -1;
+}
+
+function glyphClass(d, t, glyph) {
+  const fmt = u16(d, t);
+  if (fmt === 1) {
+    const start = u16(d, t + 2), count = u16(d, t + 4);
+    if (glyph >= start && glyph < start + count) return u16(d, t + 6 + 2 * (glyph - start));
+    return 0;
+  }
+  if (fmt === 2) {
+    let l = 0, r = u16(d, t + 2) - 1;
+    while (l <= r) {
+      const m = (l + r) >> 1, rec = t + 4 + 6 * m, s = u16(d, rec), e = u16(d, rec + 2);
+      if (glyph < s) r = m - 1; else if (glyph > e) l = m + 1; else return u16(d, rec + 4);
+    }
+    return 0;
+  }
+  return -1;
+}
+
+function gposInfo(info, g1, g2) {
+  const d = info.data, base = info.gpos;
+  if (!base || u16(d, base) !== 1 || u16(d, base + 2) !== 0) return 0;
+  const list = base + u16(d, base + 8), count = u16(d, list);
+  for (let i = 0; i < count; i++) {
+    const lt = list + u16(d, list + 2 + 2 * i);
+    if (u16(d, lt) !== 2) continue;
+    const nsub = u16(d, lt + 4);
+    for (let s = 0; s < nsub; s++) {
+      const t = lt + u16(d, lt + 6 + 2 * s);
+      const fmt = u16(d, t);
+      const ci = coverageIndex(d, t + u16(d, t + 2), g1);
+      if (ci === -1) continue;
+      const vf1 = u16(d, t + 4), vf2 = u16(d, t + 6);
+      if (fmt === 1) {
+        if (!(vf1 === 4 && vf2 === 0)) return 0;
+        const setCount = u16(d, t + 8);
+        const pv = t + u16(d, t + 10 + 2 * ci);
+        const n = u16(d, pv);
+        if (ci >= setCount) return 0;
+        let l = 0, r = n - 1;
+        while (l <= r) {
+          const m = (l + r) >> 1, rec = pv + 2 + 4 * m, second = u16(d, rec);
+          if (g2 < second) r = m - 1; else if (g2 > second) l = m + 1; else return s16(d, rec + 2);
+        }
+      } else if (fmt === 2) {
+        if (!(vf1 === 4 && vf2 === 0)) return 0;
+        const c1 = glyphClass(d, t + u16(d, t + 8), g1), c2 = glyphClass(d, t + u16(d, t + 10), g2);
+        const n1 = u16(d, t + 12), n2 = u16(d, t + 14);
+        if (c1 < 0 || c1 >= n1 || c2 < 0 || c2 >= n2) return 0;
+        return s16(d, t + 16 + 2 * (c1 * n2) + 2 * c2);
+      } else return 0;
+    }
+  }
+  return 0;
+}
+
+export function glyphKernAdvance(info, g1, g2) {
+  if (info.gpos) return gposInfo(info, g1, g2);
+  if (info.kern) return kernInfo(info, g1, g2);
+  return 0;
+}
+
+// ---------------------------------------------------------------- outlines
+
+const VMOVE = 1, VLINE = 2, VCURVE = 3;
+const i16 = (v) => ((v << 16) >> 16);
+
+function glyphShape(info, g) {
+  const d = info.data, o = glyfOffset(info, g);
+  if (o < 0) return [];
+  const nc = s16(d, o);
+  const out = [];
+  const setv = (type, x, y, cx, cy) => out.push({ type, x: i16(x), y: i16(y), cx: i16(cx), cy: i16(cy) });
+  if (nc > 0) {
+    const endPts = o + 10;
+    const ins = u16(d, o + 10 + nc * 2);
+    let p = o + 10 + nc * 2 + 2 + ins;
+    const n = 1 + u16(d, endPts + nc * 2 - 2);
+    const fl = new Uint8Array(n), xs = new Int16Array(n), ys = new Int16Array(n);
+    let flags = 0, fc = 0;
+    for (let i = 0; i < n; i++) {
+      if (fc === 0) { flags = d[p++]; if (flags & 8) fc = d[p++]; } else --fc;
+      fl[i] = flags;
+    }
+    let x = 0;
+    for (let i = 0; i < n; i++) {
+      const fg = fl[i];
+      if (fg & 2) { const dx = d[p++]; x += fg & 16 ? dx : -dx; }
+      else if (!(fg & 16)) { x = x + i16(d[p] * 256 + d[p + 1]); p += 2; }
+      xs[i] = x;
+    }
+    let y = 0;
+    for (let i = 0; i < n; i++) {
+      const fg = fl[i];
+      if (fg & 4) { const dy = d[p++]; y += fg & 32 ? dy : -dy; }
+      else if (!(fg & 32)) { y = y + i16(d[p] * 256 + d[p + 1]); p += 2; }
+      ys[i] = y;
+    }
+    let nextMove = 0, wasOff = 0, startOff = 0, j = 0;
+    let sx = 0, sy = 0, cx = 0, cy = 0, scx = 0, scy = 0;
+    const close = () => {
+      if (startOff) {
+        if (wasOff) setv(VCURVE, (cx + scx) >> 1, (cy + scy) >> 1, cx, cy);
+        setv(VCURVE, sx, sy, scx, scy);
+      } else if (wasOff) setv(VCURVE, sx, sy, cx, cy);
+      else setv(VLINE, sx, sy, 0, 0);
+    };
+    for (let i = 0; i < n; i++) {
+      const fg = fl[i], px = xs[i], py = ys[i];
+      if (nextMove === i) {
+        if (i !== 0) close();
+        startOff = !(fg & 1) ? 1 : 0;
+        if (startOff) {
+          scx = px; scy = py;
+          if (!(fl[i + 1] & 1)) { sx = (px + xs[i + 1]) >> 1; sy = (py + ys[i + 1]) >> 1; }
+          else { sx = xs[i + 1]; sy = ys[i + 1]; ++i; }
+        } else { sx = px; sy = py; }
+        setv(VMOVE, sx, sy, 0, 0);
+        wasOff = 0;
+        nextMove = 1 + u16(d, endPts + j * 2);
+        ++j;
+      } else if (!(fg & 1)) {
+        if (wasOff) setv(VCURVE, (cx + px) >> 1, (cy + py) >> 1, cx, cy);
+        cx = px; cy = py; wasOff = 1;
+      } else {
+        if (wasOff) setv(VCURVE, px, py, cx, cy); else setv(VLINE, px, py, 0, 0);
+        wasOff = 0;
+      }
+    }
+    close();
+  } else if (nc < 0) {
+    let c = o + 10, more = 1;
+    while (more) {
+      const flags = u16(d, c); c += 2;
+      const gidx = u16(d, c); c += 2;
+      const mtx = [1, 0, 0, 1, 0, 0];
+      if (flags & 2) {
+        if (flags & 1) { mtx[4] = s16(d, c); mtx[5] = s16(d, c + 2); c += 4; }
+        else { mtx[4] = s8(d, c); mtx[5] = s8(d, c + 1); c += 2; }
+      }
+      if (flags & 8) { mtx[0] = mtx[3] = f(s16(d, c) / 16384); mtx[1] = mtx[2] = 0; c += 2; }
+      else if (flags & 64) { mtx[0] = f(s16(d, c) / 16384); mtx[1] = mtx[2] = 0; mtx[3] = f(s16(d, c + 2) / 16384); c += 4; }
+      else if (flags & 128) { for (let k = 0; k < 4; k++) mtx[k] = f(s16(d, c + 2 * k) / 16384); c += 8; }
+      const m = f(Math.sqrt(f(f(mtx[0] * mtx[0]) + f(mtx[1] * mtx[1]))));
+      const nn = f(Math.sqrt(f(f(mtx[2] * mtx[2]) + f(mtx[3] * mtx[3]))));
+      const tr = (x, y, a, b, e) => i16(Math.trunc(f(m * f(f(f(a * x) + f(b * y)) + e))));
+      for (const v of glyphShape(info, gidx)) {
+        out.push({
+          type: v.type,
+          x: tr(v.x, v.y, mtx[0], mtx[2], mtx[4]), y: i16(Math.trunc(f(nn * f(f(f(mtx[1] * v.x) + f(mtx[3] * v.y)) + mtx[5])))),
+          cx: tr(v.cx, v.cy, mtx[0], mtx[2], mtx[4]), cy: i16(Math.trunc(f(nn * f(f(f(mtx[1] * v.cx) + f(mtx[3] * v.cy)) + mtx[5])))),
+        });
+      }
+      more = flags & 32;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- flattening
+
+function tesselateCurve(pts, x0, y0, x1, y1, x2, y2, flat2, n) {
+  const mx = f(f(f(x0 + f(2 * x1)) + x2) / 4);
+  const my = f(f(f(y0 + f(2 * y1)) + y2) / 4);
+  const dx = f(f(f(x0 + x2) / 2) - mx);
+  const dy = f(f(f(y0 + y2) / 2) - my);
+  if (n > 16) return;
+  if (f(f(dx * dx) + f(dy * dy)) > flat2) {
+    tesselateCurve(pts, x0, y0, f(f(x0 + x1) / 2), f(f(y0 + y1) / 2), mx, my, flat2, n + 1);
+    tesselateCurve(pts, mx, my, f(f(x1 + x2) / 2), f(f(y1 + y2) / 2), x2, y2, flat2, n + 1);
+  } else pts.push(x2, y2);
+}
+
+function flattenCurves(verts, flatness) {
+  const flat2 = f(flatness * flatness);
+  const contours = [];
+  let pts = null, x = 0, y = 0;
+  for (const v of verts) {
+    if (v.type === VMOVE) {
+      pts = [];
+      contours.push(pts);
+      x = v.x; y = v.y;
+      pts.push(x, y);
+    } else if (v.type === VLINE) {
+      x = v.x; y = v.y;
+      pts.push(x, y);
+    } else if (v.type === VCURVE) {
+      tesselateCurve(pts, x, y, v.cx, v.cy, v.x, v.y, flat2, 0);
+      x = v.x; y = v.y;
+    }
+  }
+  return contours;
+}
+
+// ---------------------------------------------------------------- edges
+
+function sortEdgesQuick(p, lo, n) {
+  const less = (a, b) => p[a].y0 < p[b].y0;
+  const swap = (a, b) => { const t = p[a]; p[a] = p[b]; p[b] = t; };
+  while (n > 12) {
+    const m = n >> 1;
+    const c01 = less(lo, lo + m), c12 = less(lo + m, lo + n - 1);
+    if (c01 !== c12) {
+      const c = less(lo, lo + n - 1);
+      const z = c === c12 ? 0 : n - 1;
+      swap(lo + z, lo + m);
+    }
+    swap(lo, lo + m);
+    let i = 1, j = n - 1;
+    for (;;) {
+      for (;; ++i) if (!less(lo + i, lo)) break;
+      for (;; --j) if (!less(lo, lo + j)) break;
+      if (i >= j) break;
+      swap(lo + i, lo + j);
+      ++i; --j;
+    }
+    if (j < n - i) { sortEdgesQuick(p, lo, j); lo += i; n -= i; }
+    else { sortEdgesQuick(p, lo + i, n - i); n = j; }
+  }
+}
+
+function sortEdgesIns(p, n) {
+  for (let i = 1; i < n; ++i) {
+    const t = p[i];
+    let j = i;
+    while (j > 0) {
+      if (!(t.y0 < p[j - 1].y0)) break;
+      p[j] = p[j - 1];
+      --j;
+    }
+    if (i !== j) p[j] = t;
+  }
+}
+
+function handleClippedEdge(sl, base, x, e, x0, y0, x1, y1) {
+  if (y0 === y1) return;
+  if (y0 > e.ey) return;
+  if (y1 < e.sy) return;
+  if (y0 < e.sy) { x0 = f(x0 + f(f(f(x1 - x0) * f(e.sy - y0)) / f(y1 - y0))); y0 = e.sy; }
+  if (y1 > e.ey) { x1 = f(x1 + f(f(f(x1 - x0) * f(e.ey - y1)) / f(y1 - y0))); y1 = e.ey; }
+  if (x0 <= x && x1 <= x) sl[base + x] = f(sl[base + x] + f(e.direction * f(y1 - y0)));
+  else if (x0 >= x + 1 && x1 >= x + 1);
+  else sl[base + x] = f(sl[base + x] + f(f(e.direction * f(y1 - y0)) * f(1 - f(f(f(x0 - x) + f(x1 - x)) / 2))));
+}
+
+const trap = (h, tw, bw) => f(f(f(tw + bw) / 2) * h);
+const tri = (h, w) => f(f(h * w) / 2);
+
+// scanline: Float32Array(len); fill: Float32Array(len + 1), used as stb's scanline2
+function fillActiveEdges(sl, fill, len, active, yTop) {
+  const yBottom = f(yTop + 1);
+  for (const e of active) {
+    if (e.fdx === 0) {
+      const x0 = e.fx;
+      if (x0 < len) {
+        if (x0 >= 0) {
+          handleClippedEdge(sl, 0, Math.trunc(x0), e, x0, yTop, x0, yBottom);
+          handleClippedEdge(fill, 0, Math.trunc(x0) + 1, e, x0, yTop, x0, yBottom);
+        } else handleClippedEdge(fill, 0, 0, e, x0, yTop, x0, yBottom);
+      }
+      continue;
+    }
+    let x0 = e.fx, dx = e.fdx, xb = f(x0 + dx), dy = e.fdy, xTop, xBottom, sy0, sy1;
+    if (e.sy > yTop) { xTop = f(x0 + f(dx * f(e.sy - yTop))); sy0 = e.sy; } else { xTop = x0; sy0 = yTop; }
+    if (e.ey < yBottom) { xBottom = f(x0 + f(dx * f(e.ey - yTop))); sy1 = e.ey; } else { xBottom = xb; sy1 = yBottom; }
+    if (xTop >= 0 && xBottom >= 0 && xTop < len && xBottom < len) {
+      if (Math.trunc(xTop) === Math.trunc(xBottom)) {
+        const x = Math.trunc(xTop);
+        const height = f(f(sy1 - sy0) * e.direction);
+        sl[x] = f(sl[x] + trap(height, f(f(x + 1) - xTop), f(f(x + 1) - xBottom)));
+        fill[x + 1] = f(fill[x + 1] + height);
+      } else {
+        if (xTop > xBottom) {
+          sy0 = f(yBottom - f(sy0 - yTop));
+          sy1 = f(yBottom - f(sy1 - yTop));
+          let t = sy0; sy0 = sy1; sy1 = t;
+          t = xBottom; xBottom = xTop; xTop = t;
+          dx = -dx; dy = -dy;
+          t = x0; x0 = xb; xb = t;
+        }
+        const x1 = Math.trunc(xTop), x2 = Math.trunc(xBottom);
+        let yCrossing = f(yTop + f(dy * f((x1 + 1) - x0)));
+        let yFinal = f(yTop + f(dy * f(x2 - x0)));
+        if (yCrossing > yBottom) yCrossing = yBottom;
+        const sign = e.direction;
+        let area = f(sign * f(yCrossing - sy0));
+        sl[x1] = f(sl[x1] + tri(area, f((x1 + 1) - xTop)));
+        if (yFinal > yBottom) {
+          yFinal = yBottom;
+          dy = f(f(yFinal - yCrossing) / (x2 - (x1 + 1)));
+        }
+        const step = f(f(sign * dy) * 1);
+        for (let x = x1 + 1; x < x2; ++x) {
+          sl[x] = f(sl[x] + f(area + f(step / 2)));
+          area = f(area + step);
+        }
+        sl[x2] = f(sl[x2] + f(area + f(sign * trap(f(sy1 - yFinal), f(f(x2 + 1) - x2), f(f(x2 + 1) - xBottom)))));
+        fill[x2 + 1] = f(fill[x2 + 1] + f(sign * f(sy1 - sy0)));
+      }
+    } else {
+      for (let x = 0; x < len; ++x) {
+        const y0 = yTop, x1 = x, x2 = x + 1, x3 = xb, y3 = yBottom;
+        const y1 = f(f(f(x - x0) / dx) + yTop);
+        const y2 = f(f(f((x + 1) - x0) / dx) + yTop);
+        const h = (ax, ay, bx, by) => handleClippedEdge(sl, 0, x, e, ax, ay, bx, by);
+        if (x0 < x1 && x3 > x2) { h(x0, y0, x1, y1); h(x1, y1, x2, y2); h(x2, y2, x3, y3); }
+        else if (x3 < x1 && x0 > x2) { h(x0, y0, x2, y2); h(x2, y2, x1, y1); h(x1, y1, x3, y3); }
+        else if (x0 < x1 && x3 > x1) { h(x0, y0, x1, y1); h(x1, y1, x3, y3); }
+        else if (x3 < x1 && x0 > x1) { h(x0, y0, x1, y1); h(x1, y1, x3, y3); }
+        else if (x0 < x2 && x3 > x2) { h(x0, y0, x2, y2); h(x2, y2, x3, y3); }
+        else if (x3 < x2 && x0 > x2) { h(x0, y0, x2, y2); h(x2, y2, x3, y3); }
+        else h(x0, y0, x3, y3);
+      }
+    }
+  }
+}
+
+function rasterizeSortedEdges(out, w, h, stride, edges, n, offX, offY) {
+  const sl = new Float32Array(w), fill = new Float32Array(w + 1);
+  let active = [];
+  let y = offY, j = 0, ei = 0;
+  edges[n] = { y0: f(f(offY + h) + 1), y1: 0, x0: 0, x1: 0, invert: 0 };
+  while (j < h) {
+    const yTop = f(y + 0), yBot = f(y + 1);
+    sl.fill(0); fill.fill(0);
+    active = active.filter((z) => !(z.ey <= yTop));
+    while (edges[ei].y0 <= yBot) {
+      const e = edges[ei];
+      if (e.y0 !== e.y1) {
+        const dxdy = f(f(e.x1 - e.x0) / f(e.y1 - e.y0));
+        const z = {
+          fdx: dxdy,
+          fdy: dxdy !== 0 ? f(1 / dxdy) : 0,
+          fx: f(f(e.x0 + f(dxdy * f(yTop - e.y0))) - offX),
+          direction: e.invert ? 1 : -1,
+          sy: e.y0,
+          ey: e.y1,
+        };
+        if (j === 0 && offY !== 0 && z.ey < yTop) z.ey = yTop;
+        active.unshift(z);
+      }
+      ++ei;
+    }
+    if (active.length) fillActiveEdges(sl, fill, w, active, yTop);
+    let sum = 0;
+    for (let i = 0; i < w; ++i) {
+      sum = f(sum + fill[i]);
+      let k = f(sl[i] + sum);
+      k = f(f(Math.abs(k) * 255) + 0.5);
+      let m = Math.trunc(k);
+      if (m > 255) m = 255;
+      out[j * stride + i] = m;
+    }
+    for (const z of active) z.fx = f(z.fx + z.fdx);
+    ++y; ++j;
+  }
+}
+
+function rasterize(out, w, h, stride, contours, scale, offX, offY) {
+  const yScaleInv = -scale;
+  const edges = [];
+  for (const p of contours) {
+    const cnt = p.length / 2;
+    for (let k = 0, j = cnt - 1; k < cnt; j = k++) {
+      if (p[2 * j + 1] === p[2 * k + 1]) continue;
+      let a = k, b = j, invert = 0;
+      if (p[2 * j + 1] > p[2 * k + 1]) { invert = 1; a = j; b = k; }
+      edges.push({
+        invert,
+        x0: f(f(p[2 * a] * scale) + 0), y0: f(f(f(p[2 * a + 1] * yScaleInv) + 0) * 1),
+        x1: f(f(p[2 * b] * scale) + 0), y1: f(f(f(p[2 * b + 1] * yScaleInv) + 0) * 1),
+      });
+    }
+  }
+  const n = edges.length;
+  sortEdgesQuick(edges, 0, n);
+  sortEdgesIns(edges, n);
+  rasterizeSortedEdges(out, w, h, stride, edges, n, offX, offY);
+}
+
+// stbtt_GetGlyphBitmapBox with shift 0.
+export function glyphBitmapBox(info, g, scale) {
+  const b = glyphBox(info, g);
+  if (!b) return { x0: 0, y0: 0, x1: 0, y1: 0 };
+  return {
+    x0: Math.floor(f(b.x0 * scale)), y0: Math.floor(f(-b.y1 * scale)),
+    x1: Math.ceil(f(b.x1 * scale)), y1: Math.ceil(f(-b.y0 * scale)),
+  };
+}
+
+// stbtt_MakeGlyphBitmap into a w x h buffer (stride w).
+export function makeGlyphBitmap(info, g, scale, w, h) {
+  const out = new Uint8Array(w * h);
+  const box = glyphBitmapBox(info, g, scale);
+  const verts = glyphShape(info, g);
+  if (!w || !h || !verts.length) return out;
+  const contours = flattenCurves(verts, f(f(0.35) / scale));
+  rasterize(out, w, h, w, contours, scale, box.x0, box.y0);
+  return out;
+}
+
+// ---------------------------------------------------------------- tiny_ttf
+
+// LVGL tiny_ttf as patched in the 2606.0 frontend, for a font stb_truetype
+// reads (shaping only applies to fonts whose default features substitute
+// glyphs; none of the bundled fonts do, see the report).
+export function tinyTtf(bytes, size) {
+  const info = initFont(bytes);
+  const vm = vMetrics(info);
+  const scale = scaleForMappingEmToPixels(info, size);
+  const lineHeight = Math.trunc(f(scale * (vm.ascent - vm.descent + vm.lineGap)));
+  let baseLine = Math.trunc(f(scale * (vm.lineGap - vm.descent)));
+  if (baseLine < 0) baseLine = 0;
+  if (baseLine > lineHeight) baseLine = lineHeight;
+  const bitmaps = new Map();
+  const font = {
+    info, scale, size, lineHeight, baseLine,
+    glyph(cp, next = 0) {
+      if (cp < 0x20 || cp === 0xf8ff || cp === 0x200c) return { adv: 0, w: 0, h: 0, ox: 0, oy: 0 };
+      const g1 = findGlyphIndex(info, cp);
+      if (!g1) return null;
+      const g2 = next ? findGlyphIndex(info, next) : 0;
+      const b = glyphBitmapBox(info, g1, scale);
+      const { advance } = hMetrics(info, g1);
+      const k = g2 > 0 ? glyphKernAdvance(info, g1, g2) : 0;
+      return {
+        adv: Math.floor(f(f(f(f(advance) + f(k)) * scale) + 0.5)) & 0xffff,
+        w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1, ox: b.x0, oy: -b.y1, g: g1,
+      };
+    },
+    bitmap(cp) {
+      let bm = bitmaps.get(cp);
+      if (bm) return bm;
+      const g1 = findGlyphIndex(info, cp);
+      const b = glyphBitmapBox(info, g1, scale);
+      const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
+      bm = makeGlyphBitmap(info, g1, scale, w, h);
+      bitmaps.set(cp, bm);
+      return bm;
+    },
+  };
+  return font;
+}

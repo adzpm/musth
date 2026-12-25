@@ -198,6 +198,7 @@ let wrap;
 let marks;
 let zoomOut;
 let overlayChip;
+let previewNote;
 let z = 1;
 
 function buildStage() {
@@ -221,7 +222,9 @@ function buildStage() {
   const zoomBox = el('div', 'zoom');
   zoomBox.append(minus, zoomOut, plus, fit, one);
   overlayChip = el('span', 'chip-overlay');
-  bar.append(zoomBox, overlayChip, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
+  previewNote = el('span', 'preview-note');
+  previewNote.hidden = true;
+  bar.append(zoomBox, overlayChip, previewNote, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
 
   wrap = $('view-wrap');
   viewport = $('viewport');
@@ -455,6 +458,10 @@ async function drawMain() {
   let ok = true;
   try {
     regions = await K.draw(viewC, { live: true });
+    // What this screen could not draw the console's way, in plain words.
+    const notes = regions.notes || [];
+    previewNote.textContent = notes.join(' ');
+    previewNote.hidden = !notes.length;
   } catch (e) {
     ok = false;
     K.fail(e);
