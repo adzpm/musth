@@ -19,6 +19,7 @@ import { gunzipSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePath } from './icon-geom.mjs';
+import { parsePathData, printPathData } from '../web/svg-rebuild.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -105,7 +106,9 @@ export function svgParts(name, text) {
     else {
       const [cx, cy, r] = [a.cx, a.cy, a.r].map(Number);
       // Two half arcs, as plutosvg and a browser both draw a circle.
-      d = `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+      // Printed as web/svg-rebuild.js prints path data (no space before a
+      // minus sign), so the export's rebuild leaves it as it is.
+      d = printPathData(parsePathData(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`));
     }
     parsePath(d); // refuses path data the geometry tools cannot read
     const rule = a['fill-rule'];

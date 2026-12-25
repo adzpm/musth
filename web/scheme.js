@@ -6,6 +6,7 @@
 // browser and under Node (tests and tools/export.mjs).
 
 import { ICONS, iconSvg, filledSvg, builtInIcon, replaceableIcons, BOOTSTRAP_VERSION, BOOTSTRAP_LICENSE } from './icons.js';
+import { rebuildSvg, rebuildSvgUrlWith, ICON_WORK } from './svg-rebuild.js';
 import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
@@ -802,107 +803,66 @@ export const ICON_KEYS = new Set([
 const WALLPAPER_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 const MAX_WALLPAPER_BYTES = 4 * 1024 * 1024;
 
-// SVG elements the console's renderer (plutosvg) draws; the page's upload
-// sanitizer keeps only these. An SVG from an opened file must already be
-// made of them alone, with no event handlers, external references or
-// entities, or it is dropped.
-export const SVG_ALLOWED = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'use', 'symbol', 'clipPath', 'linearGradient', 'radialGradient', 'stop', 'title', 'desc']);
-export function svgIsClean(url) {
-  let text;
-  try {
-    const bin = atob(url.slice(url.indexOf(',') + 1));
-    text = new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  } catch {
-    return false;
+// An SVG icon of one's own is kept only as the page rebuilt it
+// (svg-rebuild.js): read with a strict XML reader and written again from
+// what was understood, by allow-list. The rebuilt form is what is stored,
+// drawn and exported; an SVG that cannot be rebuilt is dropped. Rebuilding
+// its own output gives the same text, and results (refusals too) are kept
+// in one cache, so nothing is rebuilt twice however often a theme is
+// normalised. The icons of one theme share a work budget (THEME_WORK, a
+// second or so at most), so opening any theme file stays quick; an icon
+// past it is left out, and named.
+export const THEME_WORK = 30000000;
+const rebuilt = new Map();
+// The work spent rebuilding icons so far (the tests read it).
+let rebuildWork = 0;
+export function iconRebuildWork() {
+  return rebuildWork;
+}
+function rebuildCached(url, budget) {
+  if (rebuilt.has(url)) return { ...rebuilt.get(url), work: 0 };
+  const r = rebuildSvgUrlWith(url, { budget: Math.min(ICON_WORK, budget) });
+  rebuildWork += r.work;
+  // A refusal for lack of the theme's budget is not the icon's own; it is
+  // not kept, so the icon is rebuilt on its own budget another time.
+  if (r.url || r.work < budget) {
+    rebuilt.set(url, r.url ? { url: r.url } : { error: r.error });
+    if (r.url) rebuilt.set(r.url, { url: r.url });
+    while (rebuilt.size > 512) rebuilt.delete(rebuilt.keys().next().value);
   }
-  if (/<!(DOCTYPE|ENTITY)|<\?xml-stylesheet/i.test(text)) return false;
-  for (const m of text.matchAll(/<\s*([A-Za-z][\w:.-]*)/g)) if (!SVG_ALLOWED.has(m[1])) return false;
-  if (/\son[a-z]+\s*=/i.test(text)) return false;
-  if (/(^|\s)([\w.-]+:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
-  if (/url\(\s*['"]?\s*(?!#)/i.test(text)) return false;
-  if (!(svgDrawnNodes(text) <= MAX_SVG_NODES)) return false;
-  return /<\s*svg[\s>]/.test(text);
+  return r;
+}
+export function ownSvgUrl(url) {
+  return rebuildCached(url, ICON_WORK).url || null;
 }
 
-// How many elements drawing an SVG takes, with every <use> counted as a
-// copy of what it points at (copies of copies included), or Infinity for a
-// <use> that points at itself, an id used twice, or an SVG nested past
-// MAX_SVG_DEPTH. A few hundred bytes of nested <use> can stand for a
-// million elements, which holds the browser for many seconds when it
-// decodes the picture; such an icon is refused before it gets there.
-export const MAX_SVG_NODES = 10000;
-const MAX_SVG_DEPTH = 256;
-// An attribute value as the XML parser gives it: character and the five
-// predefined entity references decoded.
-function xmlText(v) {
-  return v.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(amp|lt|gt|quot|apos));/g, (m, hex, dec, name) => {
-    if (name) return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name];
-    const cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
-    return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
-  });
-}
-export function svgDrawnNodes(text) {
-  const root = { kids: [], uses: [] };
-  const byId = new Map();
-  const stack = [root];
-  for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<\s*(\/?)\s*([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
-    const [, close, name, rest] = m;
-    if (close) {
-      if (stack.length > 1) stack.pop();
-      continue;
-    }
-    const node = { kids: [], uses: [] };
-    // Ids as the browser reads them (character references decoded). A
-    // repeated id is refused: browsers resolve a reference to the first
-    // element with it, and a well-formed icon has none.
-    for (const a of rest.matchAll(/(?:^|\s)(?:xml:)?id\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-      const id = xmlText(a[1] ?? a[2]);
-      if (byId.has(id)) return Infinity;
-      byId.set(id, node);
-    }
-    if (name === 'use') {
-      // Every reference counts, under any prefix (one bound to XLink works
-      // as xlink:), with the white space a URL may carry around it.
-      for (const h of rest.matchAll(/(?:^|\s)(?:[\w.-]+:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-        const ref = xmlText(h[1] ?? h[2]).trim();
-        if (ref.startsWith('#')) node.uses.push(ref.slice(1));
-      }
-    }
-    stack[stack.length - 1].kids.push(node);
-    if (!/\/\s*$/.test(rest)) {
-      stack.push(node);
-      if (stack.length > MAX_SVG_DEPTH) return Infinity;
-    }
-  }
-  const memo = new Map();
-  const visiting = new Set();
-  const count = (node, depth) => {
-    if (memo.has(node)) return memo.get(node);
-    if (visiting.has(node) || depth > MAX_SVG_DEPTH) return Infinity;
-    visiting.add(node);
-    let n = 1;
-    for (const k of node.kids) {
-      n += count(k, depth + 1);
-      if (!(n <= MAX_SVG_NODES)) break;
-    }
-    for (const u of node.uses) {
-      const target = byId.get(u);
-      if (target) n += count(target, depth + 1);
-      if (!(n <= MAX_SVG_NODES)) break;
-    }
-    visiting.delete(node);
-    memo.set(node, n);
-    return n;
-  };
-  return count(root, 0) - 1;
+// What the last normalize() left out of the icons it was given, as
+// [{ key, reason }] (ui.js says so when a file is opened).
+let lastIconRefusals = [];
+export function iconRefusals() {
+  return lastIconRefusals;
 }
 
 function cleanCustomIcons(v) {
   const out = {};
+  lastIconRefusals = [];
   if (!v || typeof v !== 'object') return out;
   const allowed = ICON_KEYS;
+  let budget = THEME_WORK;
   for (const [key, url] of Object.entries(v)) {
-    if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4 && (url.startsWith('data:image/png') || svgIsClean(url))) out[key] = url;
+    if (!(allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4)) continue;
+    if (url.startsWith('data:image/png')) {
+      out[key] = url;
+      continue;
+    }
+    if (budget <= 0 && !rebuilt.has(url)) {
+      lastIconRefusals.push({ key, reason: 'the icons before it took the work a theme may take to rebuild' });
+      continue;
+    }
+    const r = rebuildCached(url, budget);
+    budget -= r.work;
+    if (r.url) out[key] = r.url;
+    else lastIconRefusals.push({ key, reason: r.error });
   }
   return out;
 }
@@ -1825,8 +1785,10 @@ export function themeEntries(input, assets = {}) {
     // network icon has to be an empty picture.
     const icon = builtInIcon(t.icons, group, name);
     const colour = builtInColour(group, name, dir);
-    if (icon.filled) add(`${dir}/${name}.svg`, filledSvg(hidden ? { ...icon, parts: [] } : icon, colour));
-    else add(`${dir}/${name}.svg`, iconSvg(hidden ? [] : icon.parts, stroke, colour));
+    // musth's own icons go through the same rebuild as one's own (and come
+    // out of it as they went in).
+    if (icon.filled) add(`${dir}/${name}.svg`, rebuildSvg(filledSvg(hidden ? { ...icon, parts: [] } : icon, colour)).svg);
+    else add(`${dir}/${name}.svg`, rebuildSvg(iconSvg(hidden ? [] : icon.parts, stroke, colour)).svg);
   };
   for (const [group, icons] of Object.entries(ICONS)) {
     for (const name of Object.keys(icons)) iconFile(`glyph/${group}`, group, name);
