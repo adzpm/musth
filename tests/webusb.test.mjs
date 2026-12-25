@@ -268,7 +268,7 @@ test('a command past its own time limit is stopped on the console (CLSE) and the
       shell: async (cmd) => (cmd === 'hang' ? new Promise(() => {}) : { out: 'ok\n', code: 0 }),
     });
     const c = await client(fake);
-    await assert.rejects(c.exec('hang', { timeout: 50 }), (e) => e.kind === 'timeout' && /so it was stopped/.test(e.message));
+    await assert.rejects(c.exec('hang', { timeout: 50 }), (e) => e.kind === 'late' && /closed the command's stream/.test(e.message));
     await waitFor(() => fake.streams.size === 0, 'the console closing the stream');
     assert.equal(c.error, null, 'the connection is kept');
     assert.equal((await c.shell('echo')).replace(/\r/g, ''), 'ok\n');
@@ -558,6 +558,29 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
     assert.equal(storage.getItem('musth.console.v1:CONSOLE42'), null);
     t.close();
   } finally {
+    await con.cleanup();
+  }
+});
+
+test('an install past its time limit keeps the pending note: the script ignores the hang-up and may still finish', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    // unzip waits at its gate past the install's time limit.
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /closed the command's stream/.test(e.message));
+    assert.equal((JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')) || {}).pending, 'musth-lost', 'the answer was lost, not refused');
+    // The script goes on and finishes; the next status records the theme as sent from here.
+    await writeFile(con.p('go'), '');
+    await con.done();
+    assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-lost']);
+    const st = await t.status();
+    assert.deepEqual(st.installed, ['musth-lost']);
+    t.close();
+  } finally {
+    // The gate opens whatever happened, so a failure cannot leave unzip waiting.
+    await writeFile(con.p('go'), '');
     await con.cleanup();
   }
 });

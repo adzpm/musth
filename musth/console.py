@@ -42,6 +42,7 @@ SHOT_LIMIT = int(RULES["maxShotBytes"])
 
 # What a script other than readTmp may print before it is cut off.
 SHELL_CAP = 65536
+SHELL_TOO_MUCH = "the console printed far more than that command prints, so it was cut off"
 
 
 class _Answer:
@@ -309,7 +310,7 @@ class Console:
         it runs commands under a PTY (\r\n line ends). The output is read
         with a cap (SHELL_CAP), as WebUSB reads it: none of these scripts
         prints more than a few lines."""
-        return self.shell_capped(command, SHELL_CAP, timeout=timeout)
+        return self.shell_capped(command, SHELL_CAP, timeout=timeout, too_much=SHELL_TOO_MUCH)
 
     def status(self):
         """What is going on with the console, as one of these states:
@@ -398,7 +399,7 @@ class Console:
             except ConsoleError:
                 pass
 
-    def shell_capped(self, command, cap, timeout=60):
+    def shell_capped(self, command, cap, timeout=60, too_much=None):
         """Run a script with its output read as a stream and stopped past
         `cap` bytes (the console is cut off, not waited for). Returns the text
         before the exit marker; a non-zero exit code is an error, and no
@@ -446,7 +447,7 @@ class Console:
                     break
                 total += len(chunk)
                 if total > cap + len(marker) + 8:
-                    raise ConsoleError(RULES["exitCodes"]["14"])
+                    raise ConsoleError(too_much or RULES["exitCodes"]["14"])
                 chunks.append(chunk)
         finally:
             timer.cancel()

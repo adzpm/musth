@@ -29,7 +29,8 @@ export const ADB_SUBCLASS = 0x42;
 export const ADB_PROTOCOL = 0x01;
 
 export class AdbError extends Error {
-  // kind: 'auth' | 'closed' | 'timeout' | 'protocol' | 'refused' | 'fail' | 'busy' | 'no-interface'
+  // kind: 'auth' | 'closed' | 'timeout' | 'late' | 'protocol' | 'refused' | 'fail' | 'busy' | 'no-interface'
+  // ('late': a command ran past its own time limit; the connection is kept)
   constructor(kind, message) {
     super(message);
     this.kind = kind;
@@ -223,7 +224,7 @@ export class AdbConnection {
     const t = new Promise((_, reject) => {
       timer = this.clock.setTimeout(() => {
         s.close().finally(() => s._wake());
-        reject(new AdbError('timeout', `${what}: the console did not finish within ${Math.round(ms / 1000)} s, so it was stopped`));
+        reject(new AdbError('late', `${what}: the console did not finish within ${Math.round(ms / 1000)} s, so musth closed the command's stream`));
       }, ms);
     });
     return Promise.race([promise, t, this.closed.promise]).finally(() => this.clock.clearTimeout(timer));

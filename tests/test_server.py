@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,31 @@ sys.path.insert(0, ROOT)
 
 from musth.console import Console, ConsoleError, folder_for  # noqa: E402
 from musth.server import State, make_server  # noqa: E402
+
+
+def sh(cmd, timeout=30, env=None, text=False, limit_mb=16):
+    """A console script run here: in its own process group, with every file
+    it writes (its output included, which goes to a file) capped by
+    ulimit -f, a time limit that kills the whole group, and the group killed
+    when it ends. A regression can fail a test, but can never fill the disk
+    or the memory, or leave a process (an od on /dev/zero) running."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(["sh", "-c", f"ulimit -f {limit_mb * 2048}; {cmd}"], stdout=out, stderr=err,
+                             start_new_session=True, env=env)
+        try:
+            p.wait(timeout=timeout)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            p.wait()
+        out.seek(0)
+        err.seek(0)
+        o, e = out.read(), err.read()
+    if text:
+        o, e = o.decode("utf-8", "replace"), e.decode("utf-8", "replace")
+    return subprocess.CompletedProcess(p.args, p.returncode, o, e)
 
 
 def theme_zip(extra=None):
@@ -506,7 +532,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
 
     def run_script(self, name, **values):
         cmd = self.cmod.script(name, fixed={"themeDir": self.T, "activeFile": os.path.join(self.tmp, "active")}, **values)
-        return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).returncode
+        return sh(cmd, text=True).returncode
 
     def write(self, path, data):
         with open(path, "wb") as f:
@@ -550,8 +576,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
         for name in ("install", "apply", "applyFont"):
             self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
-        out = subprocess.run(["sh", "-c", "trap '' HUP PIPE; kill -HUP $$; echo still-here; echo done"],
-                             capture_output=True, text=True).stdout
+        out = sh("trap '' HUP PIPE; kill -HUP $$; echo still-here; echo done", text=True).stdout
         self.assertEqual(out.split(), ["still-here", "done"])
 
     def test_the_screenshot_is_a_capped_stream_and_writes_nothing_here(self):
@@ -572,7 +597,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             seen.append(cmd)
             if cmd[1] == "devices":
                 return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
-            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
+            p = sh(mapped(cmd[-1]), text=True)
             return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
 
         class Stream:
@@ -590,7 +615,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
 
         def stream(cmd, **kw):
             seen.append(cmd)
-            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True)
+            p = sh(mapped(cmd[-1]))
             return Stream(p.stdout.replace(b"\n", b"\r\n"))
         before = set(os.listdir(tempfile.gettempdir()))
         c = self.cmod.Console(adb="/bin/true", runner=runner, popen=stream)
@@ -626,7 +651,8 @@ class ConsoleScriptsInShell(unittest.TestCase):
 
             def wait(self):
                 return -9
-        c.popen = Endless
+        # Only the read floods; the capture tool and the removal answer as before.
+        c.popen = lambda cmd, **kw: Endless(cmd) if "od -An -v" in cmd[-1] else stream(cmd, **kw)
         with self.assertRaises(ConsoleError) as e:
             c.screenshot()
         self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
@@ -649,11 +675,11 @@ class ConsoleScriptsInShell(unittest.TestCase):
         data = bytes(range(256)) * 9 + b"\x00" * 40
         self.write(os.path.join(self.tmp, "musth-shot.png"), data)
         cmd = self.cmod.script("readTmp", path="/tmp/musth-shot.png", limit=str(self.cmod.SHOT_LIMIT)).replace("/tmp/", self.tmp + "/")
-        out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
+        out = sh(cmd).stdout.replace(b"\n", b"\r\n")
         self.assertEqual(self.cmod.decode_hex(out.decode(), self.cmod.SHOT_LIMIT), data)
         os.remove(os.path.join(self.tmp, "musth-shot.png"))
         os.makedirs(os.path.join(self.tmp, "musth-shot.png"))
-        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
+        self.assertEqual(sh(cmd).returncode, 13)
 
     def test_a_read_ends_by_itself_when_its_reader_stops(self):
         """A command on the console is not certain to end when its reader
@@ -668,22 +694,30 @@ class ConsoleScriptsInShell(unittest.TestCase):
         # At the limit: the reader takes 4 KB and stops; the rest of the file
         # is read to its end and the command ends without anyone reading.
         self.write(path, os.urandom(limit))
-        p = subprocess.Popen(["sh", "-c", like_the_console], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        self.assertEqual(len(p.stdout.read(4096)), 4096)
-        p.stdout.close()
-        p.wait(timeout=30)
+        p = subprocess.Popen(["sh", "-c", "ulimit -f 32768; " + like_the_console], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            self.assertEqual(len(p.stdout.read(4096)), 4096)
+            p.stdout.close()
+            p.wait(timeout=30)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            p.wait()
         # One byte over: refused before od starts, nothing printed at all.
         self.write(path, b"\0" * (limit + 1))
-        r = subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=30)
+        r = sh(like_the_console, timeout=30)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (14, b"", b""))
         # Nothing endless is read: a FIFO or a link to a device is refused
         # without being opened.
         os.remove(path)
         os.mkfifo(path)
-        self.assertEqual(subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=10).returncode, 13)
+        self.assertEqual(sh(like_the_console, timeout=10).returncode, 13)
         os.remove(path)
         os.symlink("/dev/zero", path)
-        self.assertEqual(subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=10).returncode, 13)
+        self.assertEqual(sh(like_the_console, timeout=10).returncode, 13)
         # A file swapped after the size check (here by a wc that swaps it as
         # soon as it has counted) is still read no further than the limit:
         # a link to an endless device, or a far larger file.
@@ -700,7 +734,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 f.write(f"#!/bin/sh\n{real_wc} \"$@\"\nrm -f '{path}'; ln -s '{target}' '{path}'\n")
             os.chmod(os.path.join(shim, "wc"), 0o755)
             env = {**os.environ, "PATH": shim + os.pathsep + os.environ["PATH"]}
-            r = subprocess.run(["sh", "-c", like_the_console], capture_output=True, timeout=30, env=env)
+            r = sh(like_the_console, timeout=30, env=env)
             lines = r.stdout.split(b"\n")
             self.assertEqual(lines[0].strip(), b"1000", target)
             self.assertEqual(len(b" ".join(lines[1:]).split()), limit, f"{target}: od stopped at the limit")
@@ -747,7 +781,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
         c = self.cmod.Console(adb="/bin/true", runner=devices, popen=Endless)
         s = c.status()
-        self.assertEqual((s["state"], s["message"]), ("error", self.cmod.RULES["exitCodes"]["14"]))
+        self.assertEqual((s["state"], s["message"]), ("error", self.cmod.SHELL_TOO_MUCH))
         self.assertLessEqual(sum(read), self.cmod.SHELL_CAP + 2 * 65536, "cut off within a read of the cap")
 
         class Silent(Endless):
@@ -779,7 +813,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         for n in ("musth-upload-aaaa.muxthm", "musth-upload-bbbb.muxthm", "musth-shot.png", "keep.txt"):
             self.write(os.path.join(tmp, n), b"x")
         cmd = self.cmod.script("clearUploads").replace("/tmp/", tmp + "/")
-        self.assertEqual(subprocess.run(["sh", "-c", cmd]).returncode, 0)
+        self.assertEqual(sh(cmd).returncode, 0)
         self.assertEqual(sorted(os.listdir(tmp)), ["keep.txt", "musth-shot.png"])
         # The local server clears them before every push.
         seen = []
@@ -811,7 +845,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             if cmd[1] == "devices":
                 return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
             script = cmd[-1].replace(self.cmod.RULES["activeFile"], os.path.join(self.tmp, "active")).replace(self.cmod.THEME_DIR, self.T)
-            p = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            p = sh(script, text=True)
             return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
         for f in ("musth-a", "musth-b"):
             os.makedirs(os.path.join(self.T, f))
@@ -880,7 +914,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             self.cmod.check_folder(name)
             # The script's first statement assigns the quoted name.
             first = self.cmod.script("apply", folder=name).split("; T=")[0].split("PIPE; ", 1)[1]
-            out = subprocess.run(["sh", "-c", first + '; printf %s "$F"'], capture_output=True, text=True).stdout
+            out = sh(first + '; printf %s "$F"', text=True).stdout
             self.assertEqual(out, name)
         for name in names["folder"]["bad"]:
             with self.assertRaises(ConsoleError, msg=repr(name)):
