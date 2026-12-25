@@ -818,7 +818,7 @@ export function svgIsClean(url) {
   if (/<!(DOCTYPE|ENTITY)|<\?xml-stylesheet/i.test(text)) return false;
   for (const m of text.matchAll(/<\s*([A-Za-z][\w:.-]*)/g)) if (!SVG_ALLOWED.has(m[1])) return false;
   if (/\son[a-z]+\s*=/i.test(text)) return false;
-  if (/(^|\s)(xlink:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
+  if (/(^|\s)([\w.-]+:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
   if (/url\(\s*['"]?\s*(?!#)/i.test(text)) return false;
   if (!(svgDrawnNodes(text) <= MAX_SVG_NODES)) return false;
   return /<\s*svg[\s>]/.test(text);
@@ -826,12 +826,21 @@ export function svgIsClean(url) {
 
 // How many elements drawing an SVG takes, with every <use> counted as a
 // copy of what it points at (copies of copies included), or Infinity for a
-// <use> that points at itself or an SVG nested past MAX_SVG_DEPTH. A few
-// hundred bytes of nested <use> can stand for a million elements, which
-// holds the browser for many seconds when it decodes the picture; such an
-// icon is refused before it gets there.
+// <use> that points at itself, an id used twice, or an SVG nested past
+// MAX_SVG_DEPTH. A few hundred bytes of nested <use> can stand for a
+// million elements, which holds the browser for many seconds when it
+// decodes the picture; such an icon is refused before it gets there.
 export const MAX_SVG_NODES = 10000;
 const MAX_SVG_DEPTH = 256;
+// An attribute value as the XML parser gives it: character and the five
+// predefined entity references decoded.
+function xmlText(v) {
+  return v.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(amp|lt|gt|quot|apos));/g, (m, hex, dec, name) => {
+    if (name) return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name];
+    const cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+  });
+}
 export function svgDrawnNodes(text) {
   const root = { kids: [], uses: [] };
   const byId = new Map();
@@ -843,11 +852,21 @@ export function svgDrawnNodes(text) {
       continue;
     }
     const node = { kids: [], uses: [] };
-    const id = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(rest);
-    if (id) byId.set(id[1] ?? id[2], node);
+    // Ids as the browser reads them (character references decoded). A
+    // repeated id is refused: browsers resolve a reference to the first
+    // element with it, and a well-formed icon has none.
+    for (const a of rest.matchAll(/(?:^|\s)(?:xml:)?id\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const id = xmlText(a[1] ?? a[2]);
+      if (byId.has(id)) return Infinity;
+      byId.set(id, node);
+    }
     if (name === 'use') {
-      const href = /(?:^|\s)(?:xlink:)?href\s*=\s*(?:"#([^"]*)"|'#([^']*)')/.exec(rest);
-      if (href) node.uses.push(href[1] ?? href[2]);
+      // Every reference counts, under any prefix (one bound to XLink works
+      // as xlink:), with the white space a URL may carry around it.
+      for (const h of rest.matchAll(/(?:^|\s)(?:[\w.-]+:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+        const ref = xmlText(h[1] ?? h[2]).trim();
+        if (ref.startsWith('#')) node.uses.push(ref.slice(1));
+      }
     }
     stack[stack.length - 1].kids.push(node);
     if (!/\/\s*$/.test(rest)) {
