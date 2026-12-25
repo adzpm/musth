@@ -1556,7 +1556,17 @@ function trimLater(saved) {
   // Colours of later parts that are still what their defaults work out to.
   const later = (id) => /^(wall|deco|boot)\./.test(id);
   const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
-  for (const id of Object.keys(saved.links)) if (later(id) && probe.links[id] === saved.links[id]) delete saved.links[id];
+  // A later slot may follow another later slot (the boot pictures' bottom
+  // colour follows their top colour): a link is left out only if the file
+  // still opens to the same links without it, checked until none changes.
+  const dropped = new Set(Object.keys(saved.links).filter((id) => later(id) && probe.links[id] === saved.links[id]));
+  for (let round = 0; round < 8 && dropped.size; round++) {
+    const reopened = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !dropped.has(id))) });
+    const changed = [...dropped].filter((id) => reopened.links[id] !== saved.links[id]);
+    if (!changed.length) break;
+    for (const id of changed) dropped.delete(id);
+  }
+  for (const id of dropped) delete saved.links[id];
   for (const id of Object.keys(saved.overrides)) if (later(id) && probe.overrides[id] === saved.overrides[id]) delete saved.overrides[id];
   const w = saved.wallpaper;
   if (w) {

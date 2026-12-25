@@ -2587,3 +2587,17 @@ test('drawn pictures: the line follows an alignment and every layer can move acr
   assert.equal(t.boot.reboot.layers.line.x, 40);
   assert.equal(t.boot.reboot.layers.title.x, -40);
 });
+
+test('musth.json keeps a later colour link that another later link would otherwise take over', async () => {
+  // The boot pictures' bottom colour follows their top colour by default;
+  // with the top linked elsewhere, a bottom left on the screen background
+  // must survive the save.
+  const theme = { colors: [{ id: 'bg', name: 'Bg', value: '#101010' }, { id: 'top', name: 'Top', value: '#f0f0f0' }], links: { 'screen.background': 'bg', 'boot.background': 'top', 'boot.gradient': 'bg' }, boot: { reboot: { kind: 'drawn' } } };
+  const files = unzip(await exportAny(theme, { boot: { reboot: SCREEN_PNG } }));
+  const reopened = normalize(JSON.parse(new TextDecoder().decode(files.get('musth.json'))));
+  assert.equal(col(reopened, 'boot.gradient'), '#101010');
+  assert.equal(col(reopened, 'boot.background'), '#f0f0f0');
+  // An untouched later link is still left out of the file.
+  const plain = JSON.parse(new TextDecoder().decode(unzip(await exportAny({ colors: theme.colors, links: { 'screen.background': 'bg' } })).get('musth.json')));
+  assert.ok(!('boot.gradient' in plain.links) && !('boot.background' in plain.links));
+});
