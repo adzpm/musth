@@ -992,6 +992,14 @@ to main's renderer and, in the browser build named in
 `tests/vectors/picture-exports.json` (canvas text differs between builds),
 exports every variant and a set of edited themes covering each picture
 kind and compares every PNG with main's (`tools/picture-exports.mjs`).
+Elsewhere, CI included, that comparison is skipped. What runs everywhere is
+the record of drawing operations: `tools/picture-ops.mjs` draws every
+exported picture of the same themes in Node with a canvas that only writes
+down each call and setting (`web/pictures.js` through `web/compose.js`),
+and the test compares that with `tests/vectors/picture-ops/`, one text file
+per theme. A change that moves anything in an exported picture regenerates
+those files in the same commit (`node tools/picture-ops.mjs web
+tests/vectors/picture-ops`), so its diff shows what moved.
 
 `scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
 running image from outside: status, headers, MIME types, the ETag, `/healthz`,

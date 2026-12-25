@@ -6,7 +6,7 @@
 // only the designs as approved; their exported bytes must not change.
 // What the console draws live is drawn by render.js, the console-exact
 // engine (web/exact/), which places these pictures without resampling.
-// Below this header the file is the renderer of main at 3aafe67
+// Below this header the file is the renderer of main at 10757c2
 // (web/render.js), unchanged; tests/exact.test.mjs holds it to that.
 // ---- the renderer, unchanged, below ----
 // Canvas preview of a theme at 640x480, drawn from the same layout numbers

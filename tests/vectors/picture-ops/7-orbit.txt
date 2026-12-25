@@ -1,0 +1,1126 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#0e3a3f"
+fillRect(0,0,640,480)
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+fillRect(0,0,640,480)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:795x144:[clearRect(0,0,795,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Explore Content",2,35)],188,70,265,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:261x87:[clearRect(0,0,261,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Power off",2,20)],93,315,87,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:207x87:[clearRect(0,0,207,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Explore",2,20)],286,315,69,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x87:[clearRect(0,0,270,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Collection",2,20)],459,315,90,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1062x87:[clearRect(0,0,1062,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,20)],143,380,354,29)
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x87:[clearRect(0,0,270,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("10:24 AM",2,20)],22,10,90,29)
+restore()
+save()
+font="18px \"musth-varela-round\""
+restore()
+save()
+font="18px \"musth-varela-round\""
+restore()
+save()
+translate(584,8)
+scale(2,2)
+fillStyle="#f1e5cc"
+fill(path:d(M2 6h8v4H2z),"nonzero")
+fill(path:d#dd1382a943714b90,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:126x87:[clearRect(0,0,126,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("86%",2,20)],537,10,42,29)
+restore()
+save()
+font="18px \"musth-varela-round\""
+restore()
+save()
+translate(533.584,446)
+scale(1.5,1.5)
+fillStyle="#fca443"
+fill(path:d#4a76dd94fbd8e71d,"evenodd")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:171x87:[clearRect(0,0,171,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Select",2,20)],562,444,57,29)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/explore
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:795x144:[clearRect(0,0,795,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Explore Content",2,35)],188,70,265,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:261x87:[clearRect(0,0,261,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Power off",2,20)],93,315,87,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:207x87:[clearRect(0,0,207,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Explore",2,20)],286,315,69,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x87:[clearRect(0,0,270,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Collection",2,20)],459,315,90,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1062x87:[clearRect(0,0,1062,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Browse your games by system and folder",2,20)],143,380,354,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/collection
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:495x144:[clearRect(0,0,495,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Collection",2,35)],238,70,165,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:207x87:[clearRect(0,0,207,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Explore",2,20)],102,315,69,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x87:[clearRect(0,0,270,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Collection",2,20)],275,315,90,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:195x87:[clearRect(0,0,195,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("History",2,20)],472,315,65,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:1050x87:[clearRect(0,0,1050,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("The games you gathered into collections",2,20)],145,380,350,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/history
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:357x144:[clearRect(0,0,357,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("History",2,35)],261,70,119,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x87:[clearRect(0,0,270,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Collection",2,20)],91,315,90,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:195x87:[clearRect(0,0,195,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("History",2,20)],288,315,65,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:147x87:[clearRect(0,0,147,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Apps",2,20)],480,315,49,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:666x87:[clearRect(0,0,666,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Pick up where you left off",2,20)],209,380,222,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/apps
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:615x144:[clearRect(0,0,615,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Applications",2,35)],218,70,205,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:195x87:[clearRect(0,0,195,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("History",2,20)],104,315,65,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:147x87:[clearRect(0,0,147,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Apps",2,20)],296,315,49,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:111x87:[clearRect(0,0,111,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Info",2,20)],486,315,37,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:786x87:[clearRect(0,0,786,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Tools and apps on the console",2,20)],189,380,262,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/info
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:579x144:[clearRect(0,0,579,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Information",2,35)],224,70,193,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:147x87:[clearRect(0,0,147,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Apps",2,20)],112,315,49,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:111x87:[clearRect(0,0,111,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Info",2,20)],302,315,37,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:225x87:[clearRect(0,0,225,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Settings",2,20)],467,315,75,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:843x87:[clearRect(0,0,843,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("System details, activity and tests",2,20)],180,380,281,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/config
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:681x144:[clearRect(0,0,681,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Configuration",2,35)],207,70,227,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:111x87:[clearRect(0,0,111,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Info",2,20)],118,315,37,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:225x87:[clearRect(0,0,225,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Settings",2,20)],283,315,75,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+translate(0,0.845)
+fillStyle="#c5ded4"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:204x87:[clearRect(0,0,204,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Reboot",2,20)],470,315,68,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:993x87:[clearRect(0,0,993,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Settings for the console and its menus",2,20)],155,380,331,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/reboot
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:372x144:[clearRect(0,0,372,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Reboot",2,35)],258,70,124,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:225x87:[clearRect(0,0,225,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Settings",2,20)],99,315,75,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+translate(0,0.845)
+fillStyle="#0e3a3f"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:204x87:[clearRect(0,0,204,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Reboot",2,20)],286,315,68,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:261x87:[clearRect(0,0,261,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Power off",2,20)],461,315,87,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:510x87:[clearRect(0,0,510,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Restart the console",2,20)],235,380,170,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## menu/shutdown
+size 640x480
+setTransform(1,0,0,1,0,0)
+clearRect(0,0,640,480)
+setTransform(1,0,0,1,0,0)
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:507x144:[clearRect(0,0,507,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Shutdown",2,35)],236,70,169,48)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(-104,144,144,208,20)
+fill()
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(64,144,144,208,20)
+fill()
+restore()
+save()
+translate(104,204)
+scale(4,4)
+translate(0,0.845)
+fillStyle="#c5ded4"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:204x87:[clearRect(0,0,204,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Reboot",2,20)],102,315,68,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#f1e5cc"
+beginPath()
+roundRect(232,128,176,240,36)
+fill()
+restore()
+save()
+beginPath()
+roundRect(232,128,176,240,36)
+clip()
+fillStyle="#fca443"
+lineWidth=8
+strokeStyle="#fca443"
+beginPath()
+roundRect(232,128,176,240,36)
+stroke()
+restore()
+save()
+translate(280,196)
+scale(5,5)
+fillStyle="#0e3a3f"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:261x87:[clearRect(0,0,261,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#0e3a3f"; textBaseline="alphabetic"; fillText("Power off",2,20)],277,315,87,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(432,144,144,208,20)
+fill()
+restore()
+save()
+translate(472,204)
+scale(4,4)
+fillStyle="#c5ded4"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:207x87:[clearRect(0,0,207,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#c5ded4"; textBaseline="alphabetic"; fillText("Explore",2,20)],470,315,69,29)
+restore()
+save()
+globalAlpha=1
+fillStyle="#1f5359"
+beginPath()
+roundRect(600,144,144,208,20)
+fill()
+restore()
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:579x87:[clearRect(0,0,579,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Switch the console off",2,20)],224,380,193,29)
+restore()
+setTransform(1,0,0,1,0,0)
+## wall/content
+size 640x480
+fillStyle="#1f5359"
+fillRect(0,0,640,480)
+fillStyle=gradient:linear(0,0,0,480)[0 #1f5359;1 #011d1f]
+fillRect(0,0,640,480)
+fillStyle="#457274"
+fillRect(0,48,640,1)
+fillStyle="#457274"
+fillRect(0,435,640,1)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:264x144:[clearRect(0,0,264,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Orbit",2,35)],276,206,88,48)
+restore()
+fillStyle="#fca443"
+fillRect(40,261,560,2)
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:264x144:[clearRect(0,0,264,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Orbit",2,35)],276,192,88,48)
+restore()
+fillStyle="#fca443"
+fillRect(40,247,560,2)
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x87:[clearRect(0,0,249,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Charging",2,20)],279,257,83,29)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:264x144:[clearRect(0,0,264,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Orbit",2,35)],276,192,88,48)
+restore()
+fillStyle="#fca443"
+fillRect(40,247,560,2)
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:282x87:[clearRect(0,0,282,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Restarting",2,20)],273,257,94,29)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle=gradient:linear(0,0,0,480)[0 #0e3a3f;1 #011d1f]
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="34px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:264x144:[clearRect(0,0,264,144); scale(3,3); font="34px \"musth-varela-round\""; fillStyle="#f1e5cc"; textBaseline="alphabetic"; fillText("Orbit",2,35)],276,192,88,48)
+restore()
+fillStyle="#fca443"
+fillRect(40,247,560,2)
+save()
+font="18px \"musth-varela-round\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:351x87:[clearRect(0,0,351,87); scale(3,3); font="18px \"musth-varela-round\""; fillStyle="#86aea6"; textBaseline="alphabetic"; fillText("Switching off",2,20)],262,257,117,29)
+restore()

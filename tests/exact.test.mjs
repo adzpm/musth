@@ -261,6 +261,28 @@ test('exported pictures are composed exactly as on main (compose.js is main rend
   assert.deepEqual(got.themes, V.themes);
 });
 
+// The same pictures without a browser: every drawing operation of every
+// exported picture (tools/picture-ops.mjs, a recording canvas in Node),
+// against the log in tests/vectors/picture-ops/. A change that moves
+// anything in an exported picture regenerates that log in the same commit:
+//   node tools/picture-ops.mjs web tests/vectors/picture-ops
+test('exported pictures draw the recorded operations (no browser needed)', async () => {
+  const { pictureOps, opsText } = await import('../tools/picture-ops.mjs');
+  const dir = join(root, 'tests', 'vectors', 'picture-ops');
+  const ops = await pictureOps(join(root, 'web'));
+  const { readdir } = await import('node:fs/promises');
+  assert.deepEqual((await readdir(dir)).filter((f) => f.endsWith('.txt')).sort(), Object.keys(ops).map((n) => `${n}.txt`).sort(), 'one recorded log per theme');
+  for (const [name, pics] of Object.entries(ops)) {
+    const want = (await readFile(join(dir, `${name}.txt`), 'utf8')).split('\n');
+    const got = opsText(pics).split('\n');
+    const at = got.findIndex((l, i) => l !== want[i]);
+    if (at < 0 && got.length === want.length) continue;
+    const i = at < 0 ? Math.min(got.length, want.length) : at;
+    const picture = got.slice(0, i + 1).reverse().find((l) => l.startsWith('## ')) || '';
+    assert.fail(`${name} ${picture}: line ${i + 1} drawn as\n  ${got[i]}\nrecorded as\n  ${want[i]}`);
+  }
+});
+
 test('the fitted blend: sample values where half precision and the rounding point each decide the result', async () => {
   const { blend } = await import('../web/exact/raster.js');
   // [src, dst, coverage, out]: grey levels. The first three change if the

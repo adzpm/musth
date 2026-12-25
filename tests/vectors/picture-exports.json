@@ -1,6 +1,6 @@
 {
-  "comment": "The PNG pictures main exports (tools/picture-exports.mjs on main at 3aafe67), as SHA-256 per archive entry, for the bundled variants and edited themes covering every picture kind. Canvas text differs between browser builds, so the pictures are compared only in the browser named here; compose.js is held to main renderer in every run.",
-  "main": "3aafe67",
+  "comment": "The PNG pictures main exports (tools/picture-exports.mjs on main at 10757c2), as SHA-256 per archive entry, for the bundled variants and edited themes covering every picture kind. Canvas text differs between browser builds, so the pictures are compared only in the browser named here; compose.js is held to main renderer in every run.",
+  "main": "10757c2",
   "renderSha256": "4f9aae900c4c0ff47013743860f0dac051e89bcfe6e2431345b9d0a5a5c03095",
   "browser": "HeadlessChrome/161.0.8219.4",
   "themes": {

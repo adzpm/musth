@@ -4,12 +4,13 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
-import { drawScreen as composeScreenOn, drawMenuPicture, drawWallpaper, drawSplashOps } from './compose.js';
-import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES, splashOps } from './scene.js';
+import { drawScreen as composeScreenOn } from './compose.js';
+import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportPictures } from './pictures.js';
+import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES } from './scene.js';
 import { SOUNDS } from './wav.js';
 import { MAX_FONT_BYTES } from './ttf.js';
 import { fontById } from './fonts.js';
@@ -448,20 +449,7 @@ async function confirmOwnFont(t, where, extra = '', { session = false } = {}) {
 // background; `fill` paints the screen colour under it for thumbnails.
 export async function drawPicture(canvas, focus, { t = state.theme, scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
   const [font, customIcons, menuImages] = await Promise.all([loadThemeFont(t), customIconMap(t), menuImageMap(t)]);
-  const w = Math.round(SCREEN.w * scale);
-  const h = Math.round(SCREEN.h * scale);
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  if (fill) {
-    ctx.fillStyle = col(t, 'screen.background');
-    ctx.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  }
-  drawMenuPicture(ctx, t, { customIcons, menuImages, family: font.family, metrics: font.metrics }, focus, { backdrop });
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  composeMenuPicture(canvas, t, focus, { font, customIcons, menuImages }, { scale, backdrop, fill });
 }
 
 // A 640x480 canvas.
@@ -470,58 +458,6 @@ function screenCanvas() {
   c.width = SCREEN.w;
   c.height = SCREEN.h;
   return c;
-}
-
-// A wallpaper picture as exported: every screen's with its decoration
-// (slot null; with an every-screen video over its first frame, `poster`),
-// or one screen's own.
-async function composeWall(t, slot, { font, wp, wallImages, poster = null }) {
-  const c = screenCanvas();
-  const env = { family: font.family, metrics: font.metrics, wallpaper: wp, wallImages };
-  if (poster) env.poster = poster;
-  drawWallpaper(c.getContext('2d'), t, env, slot);
-  return c;
-}
-
-// A boot, charge, reboot or shutdown picture as exported.
-function composeSplash(t, role, { font, bootImages }) {
-  const c = screenCanvas();
-  const ctx = c.getContext('2d');
-  const b = t.boot[role];
-  if (b.kind === 'image') ctx.drawImage(bootImages[role], 0, 0, SCREEN.w, SCREEN.h);
-  else drawSplashOps(ctx, { family: font.family, metrics: font.metrics }, splashOps(b.layers, (slot) => col(t, slot), t.name));
-  return c;
-}
-
-// The Theme Picker preview picture as exported: the main menu as the
-// classic drawing makes it.
-async function composePreview(canvas, t) {
-  const [font, customIcons, wallpaper, menuImages, wallImages, bootImages, chargeFont] = await Promise.all([loadThemeFont(t), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t), bootImageMap(t), t.font.charge ? loadThemeFont(t, 'charge') : null]);
-  canvas.width = SCREEN.w;
-  canvas.height = SCREEN.h;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const env = {
-    regions: [],
-    customIcons,
-    menuImages,
-    wallImages,
-    bootImages,
-    family: font.family,
-    metrics: font.metrics,
-    chargeFamily: chargeFont ? chargeFont.family : null,
-    chargeMetrics: chargeFont ? chargeFont.metrics : null,
-    wallpaper,
-    showTitle: state.preview.showTitle,
-    status: { bluetooth: state.preview.bluetooth, network: state.preview.network },
-    overlay: 'none',
-    focus: 0,
-    motionPhase: 0,
-    motionVideo: null,
-    stillBackground: t.wallpaper.motion.kind === 'video',
-  };
-  composeScreenOn(ctx, t, 'main', env);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // The screen as the classic drawing makes it, when the console-exact
@@ -567,8 +503,13 @@ async function framePictures(t, screen, overlay, focus, media) {
   const slots = [slotOfScreen(screen), overlay === 'charging' ? 'charge' : null].filter(Boolean);
   for (const slot of slots) {
     const w = effectiveWall(t, slot);
-    if (w.source === slot) out.wall[slot] = await once(`wall:${slot}`, () => composeWall(t, slot, media));
-    else if (t.wallpaper.decor) out.wall.all = await once('wall:all', () => composeWall(t, null, media));
+    const wall = (s) => async () => {
+      const c = screenCanvas();
+      composeWall(c, t, s, media);
+      return c;
+    };
+    if (w.source === slot) out.wall[slot] = await once(`wall:${slot}`, wall(slot));
+    else if (t.wallpaper.decor) out.wall.all = await once('wall:all', wall(null));
     else if (t.wallpaper.mode === 'image' && media.wp) out.wall.all = await once('wall:image', async () => media.wp);
   }
   if (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.own[MENU_ITEMS[focus]]) {
@@ -580,7 +521,13 @@ async function framePictures(t, screen, overlay, focus, media) {
   }
   let role = SPLASH_OVERLAYS[overlay];
   if (role === 'charge' && t.boot.charge.kind === 'console') role = 'bootlogo';
-  if (role && t.boot[role].kind !== 'console') out.splash[role] = await once(`splash:${role}`, async () => composeSplash(t, role, media));
+  if (role && t.boot[role].kind !== 'console') {
+    out.splash[role] = await once(`splash:${role}`, async () => {
+      const c = screenCanvas();
+      composeSplash(c, t, role, media);
+      return c;
+    });
+  }
   return out;
 }
 
@@ -591,14 +538,7 @@ async function wallpaperCanvas(t) {
   const img = await safeImage(t.wallpaper.image);
   if (!img) return null;
   const c = document.createElement('canvas');
-  c.width = SCREEN.w;
-  c.height = SCREEN.h;
-  const x = c.getContext('2d');
-  x.drawImage(img, 0, 0, SCREEN.w, SCREEN.h);
-  if (t.wallpaper.darken > 0) {
-    x.fillStyle = `rgba(0,0,0,${t.wallpaper.darken / 255})`;
-    x.fillRect(0, 0, SCREEN.w, SCREEN.h);
-  }
+  composeWallpaper(c, t, img);
   return c;
 }
 
@@ -1879,44 +1819,40 @@ export async function buildArchive() {
   }
   const font = await loadThemeFont(t, 'main', { strict: true });
   const chargeFont = t.font.charge ? await loadThemeFont(t, 'charge', { strict: true }) : null;
-  const shot = document.createElement('canvas');
-  await composePreview(shot, t);
   const wp = await wallpaperCanvas(t);
-  // The eight menu pictures as PNG bytes the page wrote: drawn from the
-  // scene, or the own picture re-encoded above.
+  const motion = await motionAssets(t);
+  // musth's own pictures (pictures.js), each drawn into a canvas and kept as
+  // the PNG this page wrote.
+  const media = {
+    font,
+    chargeFont,
+    customIcons: await customIconMap(t),
+    menuImages: await menuImageMap(t),
+    wp,
+    wallImages: await wallImageMap(t),
+    bootImages: await bootImageMap(t),
+    // With an every-screen video, image/wall/default.png is its first frame.
+    poster: motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster ? await createImageBitmap(new Blob([motion.motionPoster], { type: 'image/png' })) : null,
+  };
+  const drawn = {};
+  for (const p of exportPictures(t, media, state.preview)) {
+    const c = document.createElement('canvas');
+    p.draw(c);
+    drawn[p.key] = await canvasPng(c);
+  }
+  const pick = (prefix) => Object.fromEntries(Object.entries(drawn).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
+  // The eight menu pictures: drawn from the scene, or the own picture
+  // re-encoded above.
   let menuPictures;
   if (t.launcher.layout === 'pictures') {
     menuPictures = {};
-    const pc = document.createElement('canvas');
-    for (const [i, item] of MENU_ITEMS.entries()) {
-      if (t.menu.own[item]) {
-        menuPictures[item] = dataUrlBytes(t.menu.own[item]);
-        continue;
-      }
-      await drawPicture(pc, i, { t, scale: 1, backdrop: !motionOn(t) });
-      menuPictures[item] = await canvasPng(pc);
-    }
+    for (const item of MENU_ITEMS) menuPictures[item] = t.menu.own[item] ? dataUrlBytes(t.menu.own[item]) : drawn[`menu/${item}`];
   }
-  // Wallpapers drawn into pictures: every screen's with its decoration, and
-  // each screen's own (scheme.js WALL_SLOTS).
-  const motion = await motionAssets(t);
-  const walls = {};
-  if (t.wallpaper.decor || ownSlots(t).length) {
-    const media = { font, wp, wallImages: await wallImageMap(t) };
-    // With an every-screen video, image/wall/default.png is its first frame.
-    const poster = motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster ? await createImageBitmap(new Blob([motion.motionPoster], { type: 'image/png' })) : null;
-    if (t.wallpaper.decor) walls.all = await canvasPng(await composeWall(t, null, { ...media, poster }));
-    for (const slot of ownSlots(t)) walls[slot] = await canvasPng(await composeWall(t, slot, media));
-  }
+  const walls = pick('wall/');
   // Boot, charge, reboot and shutdown pictures: drawn here, or the user's
   // own picture drawn again through a canvas, so the console's converter
   // only ever sees a 640x480 PNG this page wrote.
-  const boot = {};
-  const bootImages = await bootImageMap(t);
-  for (const role of Object.keys(SPLASH_ROLES)) {
-    if (t.boot[role].kind === 'console') continue;
-    boot[role] = await canvasPng(composeSplash(t, role, { font, bootImages }));
-  }
+  const boot = pick('boot/');
   const entries = themeEntries(t, {
     menuPictures,
     walls,
@@ -1926,7 +1862,7 @@ export async function buildArchive() {
     ...motion,
     font: font.bytes,
     fontLicense: font.license,
-    preview: await canvasPng(shot),
+    preview: drawn.preview,
     wallpaper: wp ? await canvasPng(wp) : undefined,
   });
   return makeZip(entries);
