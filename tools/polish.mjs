@@ -221,6 +221,24 @@ export async function run(o) {
   }
 }
 
+// node tools/polish.mjs ink in.png x,y,w,h [x,y,w,h ...]: ink bounds per box
+async function inkFile([file, ...boxes]) {
+  const srv = await serve(join(repo, 'web'), 8743);
+  const b = await launch();
+  try {
+    await b.send('Page.navigate', { url: 'http://127.0.0.1:8743/__polish.html' });
+    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+    const url = `data:image/png;base64,${(await readFile(file)).toString('base64')}`;
+    for (const bx of boxes) {
+      const [x, y, w, h] = bx.split(',').map(Number);
+      console.log(bx, JSON.stringify(await evaluate(b, `polish.inkOf(${JSON.stringify(url)}, ${JSON.stringify({ x, y, w, h })})`)));
+    }
+  } finally {
+    await b.close();
+    srv.close();
+  }
+}
+
 // node tools/polish.mjs zoom in.png x y w h scale out.png
 async function zoomFile([file, x, y, w, h, scale, out]) {
   const srv = await serve(join(repo, 'web'), 8742);
@@ -238,7 +256,7 @@ async function zoomFile([file, x, y, w, h, scale, out]) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  (argv[0] === 'zoom' ? zoomFile(argv.slice(1)) : run(args(argv))).catch((e) => {
+  (argv[0] === 'zoom' ? zoomFile(argv.slice(1)) : argv[0] === 'ink' ? inkFile(argv.slice(1)) : run(args(argv))).catch((e) => {
     console.error(e.message);
     process.exit(1);
   });

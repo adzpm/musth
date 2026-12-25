@@ -260,5 +260,18 @@ export async function optics(theme) {
   return out;
 }
 
-window.polish = { optics, zoom, shoot, sheet, diffBox, inkBox, histogram, facts, box, textInk };
+// Ink bounds inside a box of a PNG (data URL), as inkBox.
+export async function inkOf(url, box, tol = 40) {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  c.getContext('2d').drawImage(img, 0, 0);
+  shots.set('__ink', c);
+  return inkBox('__ink', box, tol);
+}
+
+window.polish = { inkOf, optics, zoom, shoot, sheet, diffBox, inkBox, histogram, facts, box, textInk };
 window.polishReady = true;
