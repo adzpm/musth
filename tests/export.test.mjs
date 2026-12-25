@@ -1101,11 +1101,78 @@ test('a console Glyph Sizes setting that differs from the theme is named, one th
   const { themeGlyphSizes } = await import('../web/scheme.js');
   const own = themeGlyphSizes(normalize({}));
   // Measured on the console on 2026-12-24: list 12, header Auto, footer Native, grid Auto.
-  const text = glyphWarning({ list: 12, header: 0, footer: -1, grid: 0 }, own);
-  assert.match(text, /list icons 12 px/);
+  const text = glyphWarning({ list: 16, header: 0, footer: -1, grid: 28 }, own);
+  assert.match(text, /list icons 16 px/);
   assert.match(text, /footer icons Native/);
   assert.doesNotMatch(text, /header icons/, 'Auto is what this theme asks for anyway');
   assert.match(text, /Configuration › Customisation › Glyph Sizes back to Default/);
   assert.equal(glyphWarning({}, own), '');
   assert.equal(glyphWarning({ list: own.list }, own), '');
+});
+
+test('stored page state is untrusted input: tampered values keep their defaults and never throw', async () => {
+  const { readSaved } = await import('../web/saved.js');
+  const good = JSON.stringify({ theme: { name: 'Mine' }, screen: 'content', overlay: 'help', focus: { main: 2 }, preview: { showTitle: true }, ui: { zoom: 2, open: { 'left:Screens': false }, group: 'Lists' }, dirty: true, baseName: 'Paper' });
+  const g = readSaved(good, { overlays: ['none', 'help'] });
+  assert.equal(g.theme.name, 'Mine');
+  assert.deepEqual([g.screen, g.overlay, g.focus.main, g.preview.showTitle, g.ui.zoom, g.ui.group, g.dirty, g.baseName], ['content', 'help', 2, true, 2, 'Lists', true, 'Paper']);
+  // Every key tampered: wrong types, huge values, prototype keys, scripts.
+  const bad = [
+    'not json', 'null', '[]', '42', '"x"',
+    JSON.stringify({ theme: 'x', screen: 'admin', overlay: '<img>', focus: { main: 1e9, content: -1, settings: 'a', __proto__: { x: 1 } }, preview: { showTitle: 'yes' }, ui: { zoom: 1e9, open: [true], group: { a: 1 } }, dirty: 'true', baseName: { toString: 1 } }),
+    JSON.stringify({ theme: { name: "'; reboot; '", colors: 'x', links: [], overrides: { 'item.text': 'red' }, geo: null, icons: { custom: { 'muxlaunch/explore': 'data:image/svg+xml;base64,PHNjcmlwdD4=' } } }, base: 7 }),
+    JSON.stringify({ ui: { zoom: -1, open: { ['x'.repeat(500)]: true } } }),
+  ];
+  for (const raw of bad) {
+    const s = readSaved(raw, { overlays: ['none', 'help'] });
+    assert.ok(!s.screen && !s.overlay && !s.ui?.zoom && !s.ui?.group, raw.slice(0, 40));
+    assert.deepEqual(s.focus || {}, {}, raw.slice(0, 40));
+    if (s.theme) {
+      // The name only ever reaches a console as a slug of safe characters.
+      assert.match(slug(s.theme.name), /^[a-z0-9-]+$/);
+      assert.deepEqual(s.theme.icons.custom, {}, 'a scripted SVG is dropped');
+      assert.equal(typeof s.baseName, 'string');
+    }
+  }
+});
+
+test('the page carries a content security policy and loads nothing inline or from another origin', async () => {
+  const html = await readFile(join(root, 'web', 'index.html'), 'utf8');
+  const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/) || [])[1];
+  assert.ok(csp, 'CSP meta');
+  const dirs = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  for (const k of ['default-src', 'script-src', 'style-src', 'connect-src', 'font-src']) assert.deepEqual(dirs[k], ["'self'"], k);
+  assert.deepEqual(dirs['object-src'], ["'none'"]);
+  assert.deepEqual(dirs['base-uri'], ["'none'"]);
+  for (const [k, v] of Object.entries(dirs)) {
+    assert.ok(!v.some((x) => /^https?:|^\*|'unsafe-|^wss?:/.test(x)), `${k}: ${v.join(' ')}`);
+  }
+  // No inline script, no inline handlers, no external origins in any page.
+  const pages = ['index.html', 'classic/index.html'];
+  for (const page of pages) {
+    const text = await readFile(join(root, 'web', page), 'utf8');
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+      assert.match(m[1], /\bsrc="/, `${page}: inline script`);
+      assert.equal(m[2].trim(), '', `${page}: inline script body`);
+    }
+    assert.doesNotMatch(text, /\son[a-z]+\s*=/i, `${page}: inline event handler`);
+    assert.doesNotMatch(text, /(src|href)="(https?:)?\/\//, `${page}: another origin`);
+    assert.doesNotMatch(text, /\sstyle="/, `${page}: inline style attribute`);
+  }
+  // The scripts themselves fetch and import only by relative path.
+  for (const f of (await readdir(join(root, 'web'))).filter((n) => n.endsWith('.js'))) {
+    const src = await readFile(join(root, 'web', f), 'utf8');
+    assert.doesNotMatch(src, /(fetch|import)\(\s*['"`](https?:)?\/\//, `${f}: loads from another origin`);
+    assert.doesNotMatch(src, /\beval\(|new Function\(/, `${f}: evaluates strings`);
+  }
+});
+
+test('nothing assumes the /musth/ path or a github.io host', async () => {
+  for (const dir of ['web', 'web/classic']) {
+    for (const f of (await readdir(join(root, dir))).filter((n) => /\.(js|html|json|css)$/.test(n))) {
+      // Code only: comments may name the address the page is published at.
+      const src = (await readFile(join(root, dir, f), 'utf8')).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      assert.doesNotMatch(src, /github\.io|['"`(]\/musth\//, `${dir}/${f}`);
+    }
+  }
 });

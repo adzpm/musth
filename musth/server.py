@@ -15,7 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .console import Console, ConsoleError, check_archive, folder_for
+from .console import Console, ConsoleError, ConsoleTimeout, check_archive, folder_for
 from . import rules
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -63,7 +63,7 @@ class State:
         self.data.setdefault("devices", {})[serial or "unknown"] = rec
 
 
-def make_handler(token, console, state, port_holder):
+def make_handler(token, console, state, port_holder, static=False):
     # One adb conversation at a time. Actions wait for it; a status check that
     # finds it taken answers "busy" with the last known state instead of
     # starting a second adb call that would be slow or fail.
@@ -126,6 +126,8 @@ def make_handler(token, console, state, port_holder):
                 return self._error(HTTPStatus.FORBIDDEN, "bad host")
             url = urlparse(self.path)
             if url.path.startswith("/api/"):
+                if static:
+                    return self._error(HTTPStatus.NOT_FOUND, "static mode: no API")
                 if not self._token_ok():
                     return self._error(HTTPStatus.FORBIDDEN, "missing token")
                 if url.path == "/api/variants":
@@ -138,6 +140,8 @@ def make_handler(token, console, state, port_holder):
         def do_POST(self):
             if not self._host_ok():
                 return self._error(HTTPStatus.FORBIDDEN, "bad host")
+            if static:
+                return self._error(HTTPStatus.NOT_FOUND, "static mode: no API")
             if not self._token_ok():
                 return self._error(HTTPStatus.FORBIDDEN, "missing token")
             url = urlparse(self.path)
@@ -185,7 +189,7 @@ def make_handler(token, console, state, port_holder):
                 return self._error(HTTPStatus.NOT_FOUND, "not found")
             with open(full, "rb") as f:
                 data = f.read()
-            if full.endswith("index.html"):
+            if full.endswith("index.html") and not static:
                 data = data.replace(b"__MUSTH_TOKEN__", token.encode())
             ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
             # Always revalidate: the page is edited while the server runs.
@@ -213,6 +217,17 @@ def make_handler(token, console, state, port_holder):
                 s = {**(last["status"] or {"adb": True, "connected": False}), "state": "busy"}
             s = dict(s)
             rec = state.device(s.get("serial")) if s.get("connected") else {}
+            if rec.get("pending") and s.get("state") == "ok" and adb_lock.acquire(blocking=False):
+                # An install whose answer was lost: record the folder if it
+                # is there, drop the note either way.
+                try:
+                    rec = rules.reconcile(rec, console.exists(rec["pending"]))
+                    state.set_device(s.get("serial"), rec)
+                    state.save()
+                except Exception:
+                    pass
+                finally:
+                    adb_lock.release()
             s["previous"] = rules.offer_put_back(rec, s.get("active"))
             s["installed"] = rec.get("installed", [])
             return self._send(HTTPStatus.OK, s)
@@ -229,9 +244,24 @@ def make_handler(token, console, state, port_holder):
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
             serial = before.get("serial")
-            # Worked out first, kept only once the install has succeeded.
-            planned = rules.plan_send(state.device(serial), before, session)
-            folder = console.install(slug, body)
+            rec = state.device(serial)
+            folder = folder_for(slug)
+            replace = (query.get("replace") or [""])[0] == "1"
+            if not replace and folder not in rec.get("installed", []) and rules.ask_before_replacing(rec, folder, console.exists(folder)):
+                return self._send(HTTPStatus.CONFLICT, {"error": f"{folder} is already on the console and was not sent from here", "exists": folder})
+            # Worked out first, kept only once the install has succeeded. The
+            # pending note settles a lost answer on the next status.
+            planned = rules.plan_send(rec, before, session)
+            state.set_device(serial, rules.mark_pending(rec, folder))
+            state.save()
+            try:
+                folder = console.install(slug, body)
+            except ConsoleTimeout:
+                raise
+            except Exception:
+                state.set_device(serial, rec)
+                state.save()
+                raise
             state.set_device(serial, rules.after_install(planned, folder))
             state.save()
             console.apply(folder)
@@ -283,10 +313,16 @@ def load_variants():
     return out
 
 
-def make_server(port=8686, console=None, state=None, token=None):
+def make_server(port=8686, console=None, state=None, token=None, static=False):
+    """static: serve the page as plain files, the way GitHub Pages does: no
+    API and no token in the page, so the page talks to the console over
+    WebUSB itself."""
     token = token or secrets.token_urlsafe(24)
     port_holder = [port]
-    handler = make_handler(token, console or Console(), state or State(), port_holder)
+    if static:
+        handler = make_handler(token, None, None, port_holder, static=True)
+    else:
+        handler = make_handler(token, console or Console(), state or State(), port_holder)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     port_holder[0] = httpd.server_address[1]
     httpd.token = token

@@ -15,9 +15,30 @@ Then open http://127.0.0.1:8686/. No build step and no packages: plain
 HTML/CSS/JS and a Python 3 standard-library server. Editing, preview, export
 and JSON save/load work with no console attached.
 
-Sending to a console needs `adb` (Android platform-tools) and a muOS console
-with adb over USB enabled. The server looks for adb in `$MUSTH_ADB`, then
-`PATH`, then the usual Android SDK locations.
+Sending to a console works two ways, and the page picks one by itself (the
+console line says which):
+
+- **Through the local server** (the page served by `python3 server.py`): needs
+  `adb` (Android platform-tools). The server looks for adb in `$MUSTH_ADB`,
+  then `PATH`, then the usual Android SDK locations.
+- **Straight from the browser over WebUSB** (the page served as plain files,
+  for example from GitHub Pages, or `python3 server.py --static --port 8687`):
+  needs desktop Chrome, Edge, Opera or another Chromium browser (Firefox and
+  Safari have no WebUSB) and no desktop adb server holding the console (run
+  `adb kill-server` first). Press **Connect…** and pick the console in the
+  browser's list. By default the page forgets the console again when it is
+  done with it (see "The browser's USB permission" below), so Connect asks
+  again next time unless you choose to remember it.
+
+Either way the console needs ADB over USB enabled.
+
+The page is plain files with relative paths, so it works from any folder and
+any host, at `/musth/` on GitHub Pages or at `/` on a domain of its own.
+`.github/workflows/pages.yml` runs the tests and then publishes `web/`
+(without `web/classic/`, which needs the local server) on every push to
+`main` (Pages must be enabled in the repository settings, source "GitHub
+Actions"); `.github/workflows/ci.yml` runs the tests, lints the workflows
+with actionlint and zizmor, and scans for secrets with Trivy.
 
 ## The page
 
@@ -146,28 +167,109 @@ that on the console). Undo history starts afresh on reload.
 
 ## The console
 
-Sending, capturing, putting back and removing go through `web/console.js`
-(the page) and `musth/console.py` (the local server), which both take their
-rules from one file, `web/console-rules.json`: the name patterns, the shell
-scripts and what their exit codes mean.
+Sending, capturing, putting back and removing go through one of two
+transports with the same interface (`web/console.js`): the local server's
+(`musth/console.py` runs the desktop adb) or WebUSB (`web/adb-transport.js`
+over `web/adb.js`, a small adb client written for this page: connection,
+streams, shell, and sync push and pull). They are kept from drifting apart
+like this:
 
-- **Nothing unchecked reaches a shell.** A value is checked against its
-  pattern (a sent theme is `musth-` plus lower-case letters, digits and
-  dashes; a theme to put back may have any name but no `/`, control
-  character, `.` or `..`) and then placed into the script as one
-  single-quoted shell word. Theme files, opened JSON and the address bar
-  never supply a command.
+- **One rules file**, `web/console-rules.json`: the patterns, the shell
+  scripts with their placeholders, which pattern each placeholder needs,
+  what the exit codes mean, the archive limits, how status output is read.
+  Python and JavaScript both read it; neither has its own copy of a script.
+  Both fail closed: a value for anything but a listed placeholder, a value
+  for a fixed key, or a placeholder the rules do not list is refused.
+- **The decisions** (what to put back, when to refuse, what may be removed)
+  are small pure functions, `musth/rules.py` and its twin
+  `web/console-state.js`, and both must pass the same cases in
+  `tests/vectors/console-state.json`, which also lists names and values both
+  must accept or refuse.
+- **The archive check** (`check_archive` and `web/zipcheck.js`) must give the
+  same verdicts on the zips in `tests/vectors/archives/`, and status parsing
+  the same results on `tests/vectors/status.json`.
+- The WebUSB transport is tested end to end against a fake console
+  (`tests/fake-adbd.mjs` plays adbd's side of the USB protocol and runs the
+  real scripts in a real shell over a scratch folder).
+
+The rules:
+
+- **Nothing unchecked reaches a shell.** Every value is checked against the
+  pattern its placeholder names, by the function that builds the command, so
+  no caller can skip it (a sent theme is `musth-` plus lower-case letters,
+  digits and dashes; a theme to put back may have any name but no `/`,
+  control character, `.` or `..`; a font setting is one digit; temporary
+  files are `/tmp/musth-…`), and then placed into the script as one
+  single-quoted shell word. Theme files, opened JSON, the address bar and the
+  browser's stored records (what to put back) never supply a command; a
+  tampered record is refused, not run.
 - **An archive is checked before it is pushed**, like muOS's own install
-  does: no absolute or `..` paths, no backslashes or links, a limit on files,
-  size and compression, and it must have `version.txt`.
+  does: no absolute or `..` paths, no backslashes, NUL or links, a limit on
+  files, size and compression, a central directory that agrees with its end
+  record and with the local headers (busybox unzip reads those), and it must
+  have `version.txt`. PNGs from an opened file are drawn again by the browser
+  before they go to the console.
 - **A re-send never breaks the active theme**: the new copy is unpacked into
   a hidden folder beside it, checked, and only then swapped in; the old copy
   is put back if the swap fails. The theme is made active only after that.
+  The install, apply and remove scripts ignore the hang-up a pulled cable
+  (or a closed page) causes, so they finish rather than stop half-way; the
+  frontend is started detached (`setsid -f` in muOS's own service script), so
+  a hang-up during an apply cannot leave it stopped. Closing the page during
+  a send leaves the old copy or the new one, and the active theme unchanged
+  unless the apply had already started.
 - **Put back** returns the console to the theme it showed right before this
   page's first send, with its font setting, and only while the console still
   shows the theme the builder applied. A reload starts a new chain.
 - **Remove** deletes only a `musth-` theme sent from this machine to this
-  console (records are kept per console, by adb serial), never the active one.
+  console (records are kept per console, by adb serial: by the server, or by
+  the browser for WebUSB), never the active one.
+- **WebUSB asks for a device only when Connect… is clicked**, through the
+  browser's own chooser, filtered to adb interfaces; the page never picks a
+  device by itself. It does not do adb's key sign-in: a console that asks
+  for a key is reported, and the local server is the way to reach it. Every
+  wait and every write has a time limit, so a stalled or pulled cable ends
+  with a message, never a hung page. Commands use adb's shell protocol when
+  the console offers it, as desktop adb does. Actions wait their turn behind
+  a running status check. A second tab of the page says that another tab has
+  the console. A page shown inside another page (a frame) offers no console
+  at all, and the page carries a content security policy that allows only
+  its own files (and `data:`/`blob:` pictures and video it makes itself).
+- **Replacing someone's theme needs a yes.** A `musth-` folder already on the
+  console that was not sent from this browser (or this machine, through the
+  local server) is replaced only after the page asks.
+- **A lost answer is settled.** If the cable goes while the console unpacks a
+  theme, the next status check finds out whether the folder is there and
+  records it, so it can still be removed. Uploads left in the console's RAM by
+  an install that never ran are cleared before the next push.
+- **Reserved entries are not themes**: `active` and `override` in the theme
+  folder are refused wherever a theme name is taken. (The stock theme,
+  MustardOS, can be put back.)
+
+### The browser's USB permission
+
+WebUSB permission belongs to the page's *origin*: the scheme and host,
+without the path. Published as `https://adzpm.github.io/musth/`, the origin is
+`https://adzpm.github.io`, which every other GitHub Pages project of the same
+account shares. While the browser keeps the permission, any page on that
+origin could reach the console (root over adb) without asking, and every page
+on it can read and write the browser storage the page uses. So:
+
+- **The page forgets the console by default** (`USBDevice.forget()`, Chrome
+  101 and later): when it is unplugged, when the page is closed, after ten
+  minutes without console actions, and on "Forget this console now". The next
+  session asks through Connect and the browser's chooser again.
+- **"Remember this console in this browser"** (the console menu, off by
+  default) keeps the permission between sessions; while it is on, other pages
+  on the origin could reach the console. In a browser without `forget()`, the
+  page says so and how to remove the permission in the site settings.
+- **Everything read from storage is treated as untrusted**: the theme draft
+  goes through the same checks as an opened file, the page state is checked
+  key by key (`web/saved.js`), and what to put back is checked again before
+  any command; a tampered value is refused, never run.
+- Someone who hosts their own copy should give it an origin of its own (its
+  own domain, or a Pages site with nothing else on it).
+
 - The local server listens on 127.0.0.1 only and every request needs the token
   in the page it serves. Anyone who can log in to this computer can read that
   page, and with it control the console as root over adb; keep that in mind on
@@ -405,7 +507,7 @@ License 1.1, each with its licence file beside it in `web/fonts/<id>/`.
 
 ```sh
 node --test tests/
-python3 -m unittest discover -s tests
+python3 -m unittest tests.test_server
 ```
 
 `tools/export.mjs` exports a theme JSON from the command line (without the

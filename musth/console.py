@@ -29,11 +29,12 @@ with open(RULES_FILE) as _f:
 
 PREFIX = RULES["prefix"]
 THEME_DIR = RULES["themeDir"]
+# fullmatch everywhere: in Python "$" also matches before a final newline.
 SLUG_RE = re.compile(RULES["patterns"]["slug"])
 FOLDER_RE = re.compile(RULES["patterns"]["folder"])
 FONT_RE = re.compile(RULES["patterns"]["font"])
 TMP_RE = re.compile(RULES["patterns"]["tmp"])
-SHOT = "/tmp/musth-shot.png"
+SHOT = RULES["shotFile"]
 
 
 def quote(value):
@@ -41,41 +42,100 @@ def quote(value):
     return "'" + str(value).replace("'", "'\\''") + "'"
 
 
-def script(name, **values):
-    """A rules script with each {placeholder} replaced by a quoted value."""
-    values = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"], **values}
-    return re.sub(r"\{(\w+)\}", lambda m: quote(values[m.group(1)]), RULES["scripts"][name])
+PLACEHOLDER_RE = {k: re.compile(RULES["patterns"][v]) for k, v in RULES["placeholders"].items()}
+FIXED = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"]}
+RESERVED = set(RULES["reservedFolders"])
+ASCII_INT = re.compile(r"-?[0-9]{1,4}")
+
+
+def _check_value(key, value):
+    pattern = PLACEHOLDER_RE.get(key)
+    if pattern is None:
+        raise ConsoleError(f"refused: {key} is not a value a script takes")
+    if not (isinstance(value, str) and pattern.fullmatch(value)):
+        raise ConsoleError(f"refused: bad value for {key}")
+    if key == "folder" and value in RESERVED:
+        raise ConsoleError(f"refused: {value} is not a theme")
+
+
+def script(name, fixed=None, **values):
+    """A rules script with each {placeholder} replaced by a quoted value.
+    Fails closed: every value must be for a placeholder the rules list and
+    match its pattern; values for the fixed keys are refused; a {name} that
+    is neither fixed nor a listed placeholder is refused. `fixed` replaces
+    the fixed values (the tests point them at a scratch folder)."""
+    for key, value in values.items():
+        _check_value(key, value)
+    base = {**FIXED, **(fixed or {})}
+
+    def sub(m):
+        k = m.group(1)
+        if k in base:
+            return quote(base[k])
+        if k not in PLACEHOLDER_RE:
+            raise ConsoleError(f"refused: the {name} script has an unknown placeholder {{{k}}}")
+        if k not in values:
+            raise ConsoleError(f"refused: no value for {{{k}}}")
+        return quote(values[k])
+
+    return re.sub(r"\{(\w+)\}", sub, RULES["scripts"][name])
 
 
 def check_folder(folder):
     """Any existing theme folder name (Put back can be any theme), but never
-    a path, a control character, '.' or '..'."""
-    if not isinstance(folder, str) or not FOLDER_RE.match(folder):
+    a path, a control character, '.', '..' or an entry of the theme folder
+    that is not a theme (active, override)."""
+    if not isinstance(folder, str) or not FOLDER_RE.fullmatch(folder) or folder in RESERVED:
         raise ConsoleError("bad theme folder name")
     return folder
 
 
+def _eocd(data):
+    """(entry count, directory size, directory offset) from the end record."""
+    import struct
+    at = data.rfind(b"PK\x05\x06", max(0, len(data) - 22 - 65535))
+    if at < 0 or at + 22 > len(data):
+        raise ValueError("not a zip archive (no end record)")
+    _, _, _, _, count, size, offset, _ = struct.unpack("<IHHHHIIH", data[at:at + 22])
+    return count, size, offset
+
+
 def check_archive(data):
     """What muOS's own SAFE_ARCHIVE check refuses, refused before pushing:
-    absolute or parent paths, backslashes, symlinks, too many entries, too
-    much unpacked data, extreme compression; and it must be a theme."""
+    absolute or parent paths, backslashes, NUL, symlinks, too many entries,
+    too much unpacked data, extreme compression; and it must be a theme. The
+    end record's count must agree with the central directory, and each local
+    header must carry the same name as its directory entry (busybox unzip
+    reads the local headers)."""
     import io
+    import struct
     limits = RULES["archive"]
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
         infos = z.infolist()
-    except (zipfile.BadZipFile, ValueError) as e:
+        count, _, _ = _eocd(data)
+    except (zipfile.BadZipFile, ValueError, struct.error) as e:
         raise ValueError(f"not a zip archive ({e})")
+    if count != len(infos):
+        raise ValueError("not a zip archive (the end record and the directory disagree)")
     if len(infos) > limits["maxEntries"]:
         raise ValueError("too many files in the archive")
     total = 0
     names = set()
     for info in infos:
-        n = info.filename
+        n = info.orig_filename  # zipfile cuts filename at a NUL; the original keeps it
         if n.startswith("/") or "\\" in n or ".." in n.split("/") or "\x00" in n:
             raise ValueError(f"unsafe path in the archive: {n!r}")
         if (info.external_attr >> 16) & 0o170000 == 0o120000:
             raise ValueError(f"symbolic link in the archive: {n!r}")
+        off = info.header_offset
+        head = data[off:off + 30]
+        if len(head) < 30 or head[:4] != b"PK\x03\x04":
+            raise ValueError(f"not a zip archive (no local header for {n!r})")
+        nlen = struct.unpack("<H", head[26:28])[0]
+        local = data[off + 30:off + 30 + nlen]
+        if local != n.encode("utf-8" if info.flag_bits & 0x800 else "cp437", "surrogateescape"):
+            raise ValueError(f"unsafe archive: the local name of {n!r} differs")
         total += info.file_size
         if info.compress_size and info.file_size > 1_000_000 and info.file_size / info.compress_size > limits["maxRatio"]:
             raise ValueError(f"suspiciously compressed file in the archive: {n!r}")
@@ -86,17 +146,26 @@ def check_archive(data):
         raise ValueError("not a theme archive (no version.txt)")
 
 
+def _ascii_strip(s):
+    return s.strip(" \t\r")
+
+
 def parse_status(out):
     """active, font, and the console's own glyph sizes (statusLines in the
     rules): any that is not the default overrides the theme, so the console
-    can draw icons at another size than the preview."""
+    can draw icons at another size than the preview. Split on \\n only; the
+    active line loses trailing \\r only (folder names may end in spaces),
+    the others lose spaces, tabs and \\r; numbers are ASCII digits. The
+    twin of parseStatus in web/console-rules.js (tests/vectors/status.json)."""
     names = RULES["statusLines"]
-    lines = [ln.strip() for ln in out.splitlines()] + [""] * len(names)
-    values = dict(zip(names, lines))
+    lines = out.split("\n") + [""] * len(names)
+    values = {}
+    for name, line in zip(names, lines):
+        values[name] = line.rstrip("\r") if name == "active" else _ascii_strip(line)
     glyphs = {}
     for key, part in (("glyphList", "list"), ("glyphHeader", "header"), ("glyphFooter", "footer"), ("glyphGrid", "grid")):
         v = values.get(key, "")
-        if re.fullmatch(r"-?\d{1,4}", v) and int(v) != RULES["glyphSettings"]["default"]:
+        if ASCII_INT.fullmatch(v) and int(v) != RULES["glyphSettings"]["default"]:
             glyphs[part] = int(v)
     return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs}
 
@@ -120,7 +189,7 @@ def find_adb():
 
 
 def folder_for(slug):
-    if not SLUG_RE.match(slug or ""):
+    if not SLUG_RE.fullmatch(slug or ""):
         raise ConsoleError("theme name must be lower-case letters, digits and dashes")
     return PREFIX + slug
 
@@ -177,7 +246,7 @@ class Console:
         at = out.rfind(marker)
         if at < 0:
             raise ConsoleError((proc.stderr or out or "the console did not finish the command").strip())
-        m = re.match(r"\d+", out[at + len(marker):])
+        m = re.match(r"[0-9]+", out[at + len(marker):])
         rc = int(m.group()) if m else 255
         body = out[:at]
         if rc != 0:
@@ -225,11 +294,18 @@ class Console:
             f.write(archive_bytes)
             local = f.name
         try:
+            # Uploads left behind by an install that never ran (cable pulled
+            # after the push) are cleared first: they sit in the console's RAM.
+            self.shell(script("clearUploads"), timeout=30)
             self._adb("push", local, upload, timeout=120)
         finally:
             os.unlink(local)
         self.shell(script("install", folder=folder, upload=upload), timeout=180)
         return folder
+
+    def exists(self, folder):
+        """Whether the theme folder is on the console."""
+        return self.shell(script("exists", folder=folder), timeout=20).strip() == "yes"
 
     def apply(self, folder, font=None):
         """Make `folder` the active theme the way Theme Picker does, then restart
@@ -239,7 +315,7 @@ class Console:
         if font is None:
             command = script("apply", folder=folder)
         else:
-            if not FONT_RE.match(str(font)):
+            if not FONT_RE.fullmatch(str(font)):
                 raise ConsoleError("bad font value")
             command = script("applyFont", folder=folder, font=str(font))
         self.shell(command, timeout=90)

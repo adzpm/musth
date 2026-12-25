@@ -16,13 +16,16 @@ import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_S
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
-import { serverTransport, STATE_TEXT, glyphWarning } from './console.js';
+import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { confirmDiscard } from './discard.js';
+import { readSaved } from './saved.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
-// The console transport (console.js): the local server's for now.
-export const transport = serverTransport();
+// The console transport (console.js): the local server's when the page came
+// from python3 server.py, ADB over WebUSB in this browser otherwise.
+export const transport = pickTransport();
+const VIA = transport.kind === 'usb' ? 'USB' : 'the local server';
 
 export const SCREENS = [['main', 'Main menu'], ['content', 'Content list'], ['settings', 'Settings'], ['passcode', 'Passcode']];
 export const OVERLAY_LIST = OVERLAYS.filter(([id]) => id !== 'none');
@@ -194,27 +197,27 @@ function save() {
   }
 }
 export function restore() {
-  let saved;
+  let raw = null;
   try {
-    saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY) || 'null');
+    raw = localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY);
   } catch {
-    saved = null;
+    raw = null;
   }
-  if (!saved || typeof saved !== 'object') return;
+  // Untrusted: other pages of the origin can write it (saved.js).
+  const saved = readSaved(raw, { overlays: OVERLAYS.map(([o]) => o) });
   if (saved.theme) {
-    const t = normalize(saved.theme);
-    hist.reset(entry(t, normalize(saved.base || saved.theme), saved.baseName || t.name), Boolean(saved.dirty));
+    hist.reset(entry(saved.theme, saved.base, saved.baseName), saved.dirty);
     restored = true;
   }
-  if (SCREENS.some(([s]) => s === saved.screen)) state.screen = saved.screen;
-  if (OVERLAYS.some(([o]) => o === saved.overlay) && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
-  // Only known keys of the expected types; anything else keeps its default.
-  for (const k of Object.keys(state.focus)) if (Number.isInteger(saved.focus?.[k]) && saved.focus[k] >= 0) state.focus[k] = saved.focus[k];
-  for (const k of ['showTitle', 'playMotion']) if (typeof saved.preview?.[k] === 'boolean') state.preview[k] = saved.preview[k];
-  const ui = saved.ui || {};
-  if (ui.zoom === 'fit' || (Number.isFinite(ui.zoom) && ui.zoom > 0)) state.ui.zoom = ui.zoom;
-  if (ui.open && typeof ui.open === 'object') for (const [k, v] of Object.entries(ui.open)) if (typeof v === 'boolean') state.ui.open[k] = v;
-  if (typeof ui.group === 'string') state.ui.group = ui.group;
+  if (saved.screen) state.screen = saved.screen;
+  if (saved.overlay && overlayAllowed(saved.overlay, state.screen)) state.overlay = saved.overlay;
+  Object.assign(state.focus, saved.focus || {});
+  Object.assign(state.preview, saved.preview || {});
+  if (saved.ui) {
+    if (saved.ui.zoom !== undefined) state.ui.zoom = saved.ui.zoom;
+    Object.assign(state.ui.open, saved.ui.open);
+    if (saved.ui.group) state.ui.group = saved.ui.group;
+  }
 }
 export function setUi(key, value) {
   state.ui[key] = value;
@@ -1125,8 +1128,25 @@ async function motionAssets(t) {
 
 // The whole archive: scheme, font, icons, wallpaper, moving background and
 // the Theme Picker picture (the main menu as the preview draws it).
+// A PNG from an opened file is drawn again through a canvas before it goes
+// to the console, so the console's decoder (running as root) only ever sees
+// a PNG the browser wrote, not the bytes of a file someone shared.
+async function reencodePng(url) {
+  const img = await image(url);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || img.width;
+  c.height = img.naturalHeight || img.height;
+  c.getContext('2d').drawImage(img, 0, 0);
+  return c.toDataURL('image/png');
+}
+
 export async function buildArchive() {
-  const t = state.theme;
+  let t = state.theme;
+  const pngIcons = Object.entries(t.icons.custom).filter(([, url]) => url.startsWith('data:image/png'));
+  if (pngIcons.length) {
+    t = copy(t);
+    for (const [key, url] of pngIcons) t.icons.custom[key] = await reencodePng(url);
+  }
   const font = await loadFont(t.font.id);
   const shot = document.createElement('canvas');
   await draw(shot, { t, screen: 'main', overlay: 'none', focus: 0, scale: 1 });
@@ -1184,7 +1204,7 @@ export async function checkConsole() {
 export function consoleLine(s = consoleState.status) {
   if (!transport.available) return transport.unavailableText;
   if (s.state === 'checking') return 'Checking the console…';
-  if (s.connected) return `Connected · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
+  if (s.connected) return `Connected over ${VIA} · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
   return `${STATE_TEXT[s.state] || 'not connected'}${s.state === 'error' && s.message ? `: ${s.message}` : ''}`.replace(/^./, (c) => c.toUpperCase());
 }
 
@@ -1219,7 +1239,22 @@ export async function sendToConsole() {
   const name = slug(state.theme.name);
   toast(`Building and sending musth-${name}…`);
   const zip = await buildArchive();
-  await transport.send(name, zip, PAGE_SESSION);
+  try {
+    await transport.send(name, zip, PAGE_SESSION);
+  } catch (e) {
+    if (e.code !== 'exists') throw e;
+    // Someone's own theme under the same name: replace it only on a yes.
+    const yes = await askDialog({
+      title: `Replace ${e.folder} on the console?`,
+      text: `The console already has a theme folder ${e.folder} that was not sent from here (another browser, the other way of sending, or by hand). Sending replaces it and it cannot be brought back.`,
+      discard: 'Replace it',
+    });
+    if (!yes) {
+      toast(`Not sent; ${e.folder} stays as it was.`);
+      return;
+    }
+    await transport.send(name, zip, PAGE_SESSION, { replace: true });
+  }
   toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
   await sleep(10000);
   await capture(`Console: musth-${name}`);
@@ -1236,6 +1271,46 @@ export async function putBack() {
 export function glyphOverrideText(s = consoleState.status, t = state.theme) {
   const o = (s && s.glyphOverrides) || {};
   return Object.keys(o).length ? glyphWarning(o, themeGlyphSizes(normalize(t))) : '';
+}
+
+// The browser's own device chooser, only from a click (Connect, or Choose
+// another console): requestDevice is the first thing connect() does. A
+// cancelled chooser is not an error.
+const CONNECT_STATES = new Set(['no-device-chosen', 'no-device', 'several', 'no-interface']);
+
+export async function connectConsole() {
+  try {
+    await transport.connect();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return;
+    throw e;
+  }
+}
+
+// Leaving mid-send is safe for the console (see adb-transport.js), but the
+// theme would not be applied; the browser asks first.
+addEventListener('beforeunload', (e) => {
+  if (consoleState.running) e.preventDefault();
+});
+
+// The USB grant belongs to the page's origin, which other pages may share
+// (any page on adzpm.github.io). By default the page forgets the console
+// when done with it; this keeps it, with what that means said plainly.
+function rememberRow() {
+  const row = el('label', 'menu-check');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = transport.remember;
+  box.addEventListener('change', () => {
+    transport.remember = box.checked;
+  });
+  const text = el('span', '', 'Remember this console in this browser');
+  const note = el('span', 'menu-note', 'While remembered, other pages on this site (the same address before the first /) could reach the console without asking. Off: the console is forgotten when it is unplugged, when the page closes and after 10 minutes without console actions; Connect asks again next time.');
+  row.append(box, text);
+  const wrap = el('div', 'menu-remember');
+  wrap.append(row, note);
+  if (!transport.canForget) wrap.append(el('span', 'menu-note', transport.forgetHelp));
+  return wrap;
 }
 
 export function removable(s = consoleState.status) {
@@ -1255,11 +1330,14 @@ export function consoleWidget() {
   const dot = el('span', 'dot');
   const text = el('span', 'console-text');
   const send = el('button', 'primary', 'Send to console');
+  const connect = el('button', 'primary', 'Connect…');
   const more = el('button', 'mini', '•••');
   more.dataset.popAnchor = '1';
   more.setAttribute('aria-label', 'More console actions');
-  for (const b of [send, more]) b.type = 'button';
+  connect.title = 'Choose the console in the browser’s USB list. It is forgotten again when you are done, unless you choose to remember it (••• menu).';
+  for (const b of [send, connect, more]) b.type = 'button';
   send.addEventListener('click', () => consoleAction(sendToConsole));
+  connect.addEventListener('click', () => consoleAction(connectConsole));
   more.addEventListener('click', () => {
     const s = consoleState.status;
     const m = el('div', 'menu');
@@ -1267,6 +1345,7 @@ export function consoleWidget() {
       ['Capture console screen', () => consoleAction(() => capture()), s.connected],
       [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
       ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
+      ...(transport.needsConnect ? [['Choose another console…', () => consoleAction(connectConsole), true], ['Forget this console now', () => consoleAction(() => transport.disconnect()), true]] : []),
       ['Check again', () => checkConsole(), true],
     ];
     for (const [label, fn, ok] of items) {
@@ -1279,25 +1358,32 @@ export function consoleWidget() {
       });
       m.append(b);
     }
+    if (transport.needsConnect) m.append(rememberRow());
     popAt(more, m);
   });
   const glyphWarn = el('button', 'storage-warn console-warn', 'Icon sizes set on the console');
   glyphWarn.type = 'button';
   glyphWarn.addEventListener('click', () => toast(glyphOverrideText()));
-  wrap.append(dot, text, glyphWarn, send, more);
+  wrap.append(dot, text, glyphWarn, send, connect, more);
   if (!transport.available) {
     more.hidden = true;
     send.hidden = true;
   }
+  connect.hidden = true;
   const sync = () => {
     const s = consoleState.status;
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
     text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
-    wrap.title = `Console: ${consoleLine(s)}`;
+    wrap.title = `Console: ${consoleLine(s)} (via ${transport.name})`;
     send.disabled = !s.connected || consoleState.running;
     const gw = s.connected ? glyphOverrideText(s) : '';
     glyphWarn.hidden = !gw;
     glyphWarn.title = gw;
+    // Connect replaces Send while there is no console to send to.
+    const ask = Boolean(transport.available && transport.needsConnect && CONNECT_STATES.has(s.state));
+    connect.hidden = !ask;
+    send.hidden = ask || !transport.available;
+    connect.disabled = consoleState.running;
   };
   on((what) => (what === 'console' || what === 'theme') && sync());
   sync();
@@ -1307,6 +1393,9 @@ export function consoleWidget() {
 setInterval(() => {
   if (transport.available && !document.hidden && !consoleState.running) checkConsole();
 }, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (transport.available && !document.hidden && !consoleState.running) checkConsole();
+});
 
 // ---------------------------------------------------------------- icon library
 

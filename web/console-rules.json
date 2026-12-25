@@ -1,23 +1,29 @@
 {
-  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). Values are checked against the patterns, then replaced into the scripts as single-quoted shell words; nothing else reaches a shell. Each script runs as ( script ); echo <exitMarker>$? because a console without adb's shell protocol (muOS 2606.0 has none) does not pass exit codes back.",
+  "comment": "Rules for talking to a muOS 2606.0 console, shared by the local server (musth/console.py) and the browser (web/adb-transport.js). A script takes values only for the placeholders listed in placeholders, each checked against the pattern named there, and the fixed values (prefix, themeDir, activeFile) from this file; any other value, a value for a fixed key, or a {name} that is neither is refused. Values are replaced into the script as single-quoted shell words; nothing else reaches a shell. install, apply, applyFont and remove ignore SIGHUP and SIGPIPE so a pulled cable or a closed page cannot stop them half-way; FRONTEND start runs the frontend with setsid -f (service.sh), so it does not depend on the shell's hang-up handling. Each script runs as ( script ); echo <exitMarker>$? because a console without adb's shell protocol (muOS 2606.0 has none) does not pass exit codes back. Status output is split on \\n only; the active theme line loses trailing \\r only (theme folder names may end in spaces), the other lines lose spaces, tabs and \\r at both ends; numbers are ASCII digits.",
   "prefix": "musth-",
   "themeDir": "/run/muos/storage/theme",
   "activeFile": "/opt/muos/config/theme/active",
   "exitMarker": "__MUSTH_RC=",
   "statusLines": ["active", "font", "glyphList", "glyphHeader", "glyphFooter", "glyphGrid"],
-  "glyphSettings": { "comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.", "default": -2 },
+  "glyphSettings": {"comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.", "default": -2},
+  "shotFile": "/tmp/musth-shot.png",
   "patterns": {
     "slug": "^[a-z0-9][a-z0-9-]{0,39}$",
     "folder": "^(?!\\.\\.?$)[^/\\u0000-\\u001f\\u007f]{1,255}$",
     "font": "^[0-9]$",
     "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png)$"
   },
+  "placeholders": {"folder": "folder", "font": "font", "upload": "tmp", "shot": "tmp", "path": "tmp"},
+  "reservedFolders": ["active", "override"],
+  "reservedComment": "Entries of the theme folder that are not themes. MustardOS is the stock theme and a common one to put back, so it is not reserved.",
   "scripts": {
     "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\"",
-    "install": "P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
-    "apply": "F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; if [ -d \"$T/$F/font\" ]; then SET_VAR config settings/advanced/font 1; elif [ \"$(GET_VAR config settings/advanced/font)\" = 1 ]; then SET_VAR config settings/advanced/font 2; fi; sync; FRONTEND start launcher",
-    "applyFont": "F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; SET_VAR config settings/advanced/font {font}; sync; FRONTEND start launcher",
-    "remove": "P={prefix}; T={themeDir}; F={folder}; D=\"$T/$F\"; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; [ \"$(cat {activeFile})\" = \"$F\" ] && exit 7; rm -rf \"$D\"; sync",
+    "exists": "T={themeDir}; F={folder}; if [ -d \"$T/$F\" ]; then echo yes; else echo no; fi",
+    "clearUploads": "rm -f /tmp/musth-upload-*.muxthm",
+    "install": "trap '' HUP PIPE; P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
+    "apply": "trap '' HUP PIPE; F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; if [ -d \"$T/$F/font\" ]; then SET_VAR config settings/advanced/font 1; elif [ \"$(GET_VAR config settings/advanced/font)\" = 1 ]; then SET_VAR config settings/advanced/font 2; fi; sync; FRONTEND start launcher",
+    "applyFont": "trap '' HUP PIPE; F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; SET_VAR config settings/advanced/font {font}; sync; FRONTEND start launcher",
+    "remove": "trap '' HUP PIPE; P={prefix}; T={themeDir}; F={folder}; D=\"$T/$F\"; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; [ \"$(cat {activeFile})\" = \"$F\" ] && exit 7; rm -rf \"$D\"; sync",
     "shot": "rm -f {shot}; /opt/muos/frontend/mufbset -g {shot}",
     "rmTmp": "rm -f {path}"
   },
@@ -29,5 +35,5 @@
     "11": "could not set the old copy aside; nothing was changed",
     "12": "could not move the new copy into place; the old copy was put back"
   },
-  "archive": { "maxEntries": 5000, "maxTotalBytes": 209715200, "maxRatio": 200 }
+  "archive": {"maxEntries": 5000, "maxTotalBytes": 209715200, "maxRatio": 200}
 }

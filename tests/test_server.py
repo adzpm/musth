@@ -37,6 +37,10 @@ class FakeConsole:
     def __init__(self):
         self.active = "Stock"
         self.calls = []
+        self.on_console = set()
+
+    def exists(self, folder):
+        return folder in self.on_console
 
     def status(self):
         return {"state": "ok", "adb": True, "connected": True, "active": self.active, "font": "2"}
@@ -364,6 +368,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class SharedArchives(unittest.TestCase):
+    """tests/vectors/archives: the same verdicts as web/zipcheck.js."""
+
+    def test_fixtures(self):
+        from musth.console import check_archive
+        d = os.path.join(ROOT, "tests", "vectors", "archives")
+        with open(os.path.join(d, "expected.json")) as f:
+            expected = json.load(f)
+        self.assertGreaterEqual(len(expected), 8)
+        for name, ok in expected.items():
+            with open(os.path.join(d, name), "rb") as f:
+                data = f.read()
+            if ok:
+                check_archive(data)
+            else:
+                with self.assertRaises(ValueError, msg=name):
+                    check_archive(data)
+
+
 class ConsoleScriptsInShell(unittest.TestCase):
     """The shared scripts run in a real shell against a scratch theme folder."""
 
@@ -378,9 +401,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def run_script(self, name, **values):
-        values.setdefault("themeDir", self.T)
-        values.setdefault("activeFile", os.path.join(self.tmp, "active"))
-        cmd = self.cmod.script(name, **values)
+        cmd = self.cmod.script(name, fixed={"themeDir": self.T, "activeFile": os.path.join(self.tmp, "active")}, **values)
         return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).returncode
 
     def write(self, path, data):
@@ -392,7 +413,9 @@ class ConsoleScriptsInShell(unittest.TestCase):
         dest = os.path.join(self.T, "musth-x")
         os.makedirs(dest)
         self.write(os.path.join(dest, "version.txt"), b"old")
-        up = os.path.join(self.tmp, "up.muxthm")
+        # Uploads must match the tmp pattern, so this one really is in /tmp.
+        up = f"/tmp/musth-test-{os.getpid()}.muxthm"
+        self.addCleanup(lambda: os.path.exists(up) and os.unlink(up))
         self.write(up, b"not a zip at all")
         self.assertEqual(self.run_script("install", folder="musth-x", upload=up), 10)
         with open(os.path.join(dest, "version.txt"), "rb") as f:
@@ -410,6 +433,43 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.T)), ["musth-x"])
         self.assertTrue(os.path.isfile(os.path.join(dest, "name.txt")))
         self.assertFalse(os.path.exists(up))
+
+    def test_every_value_is_checked_before_it_reaches_a_script(self):
+        bad = {"folder": "../etc", "font": "1; reboot", "upload": "/etc/passwd", "shot": "/tmp/x.png", "path": "/tmp/musth-a.png; reboot"}
+        for key, value in bad.items():
+            with self.assertRaises(ConsoleError, msg=key):
+                self.cmod.script("rmTmp", **{key: value})
+        with self.assertRaises(ConsoleError):
+            self.cmod.script("apply", folder=None)
+
+    def test_install_and_apply_survive_a_hangup(self):
+        """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
+        for name in ("install", "apply", "applyFont"):
+            self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
+        out = subprocess.run(["sh", "-c", "trap '' HUP PIPE; kill -HUP $$; echo still-here; echo done"],
+                             capture_output=True, text=True).stdout
+        self.assertEqual(out.split(), ["still-here", "done"])
+
+    def test_old_uploads_are_cleared_with_a_fixed_glob(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        for n in ("musth-upload-aaaa.muxthm", "musth-upload-bbbb.muxthm", "musth-shot.png", "keep.txt"):
+            self.write(os.path.join(tmp, n), b"x")
+        cmd = self.cmod.script("clearUploads").replace("/tmp/", tmp + "/")
+        self.assertEqual(subprocess.run(["sh", "-c", cmd]).returncode, 0)
+        self.assertEqual(sorted(os.listdir(tmp)), ["keep.txt", "musth-shot.png"])
+        # The local server clears them before every push.
+        seen = []
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            out = "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else "__MUSTH_RC=0\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        c = self.cmod.Console(adb="/bin/true", runner=runner)
+        c.install("dusk", THEME_ZIP)
+        steps = [x[-1] if x[1] == "shell" else x[1] for x in seen]
+        self.assertIn("rm -f /tmp/musth-upload-*.muxthm", steps[0])
+        self.assertEqual(steps[1], "push")
 
     def test_remove_keeps_the_active_theme_and_others(self):
         for f in ("musth-a", "musth-b", "Mine"):
@@ -442,12 +502,50 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.T)), ["musth-a"])
         self.assertEqual(c.shell("printf 'x\\ny\\n'"), "x\ny\n")
 
+    def test_status_parsing_gives_the_shared_vectors(self):
+        from musth.console import parse_status
+        with open(os.path.join(ROOT, "tests", "vectors", "status.json")) as f:
+            cases = json.load(f)["cases"]
+        for c in cases:
+            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"]}, c["name"])
+
+    def test_scripts_fail_closed(self):
+        with self.assertRaisesRegex(ConsoleError, "not a value a script takes"):
+            self.cmod.script("rmTmp", path="/tmp/musth-a.png", themeDir="/")
+        with self.assertRaisesRegex(ConsoleError, "not a value a script takes"):
+            self.cmod.script("rmTmp", path="/tmp/musth-a.png", dir="x")
+        with self.assertRaisesRegex(ConsoleError, "no value"):
+            self.cmod.script("apply")
+        old = dict(self.cmod.RULES["scripts"])
+        self.cmod.RULES["scripts"]["odd"] = "rm -rf {dir}"
+        try:
+            with self.assertRaisesRegex(ConsoleError, "unknown placeholder"):
+                self.cmod.script("odd")
+        finally:
+            self.cmod.RULES["scripts"].clear()
+            self.cmod.RULES["scripts"].update(old)
+        for f in self.cmod.RULES["reservedFolders"]:
+            with self.assertRaises(ConsoleError):
+                self.cmod.check_folder(f)
+            with self.assertRaises(ConsoleError):
+                self.cmod.script("apply", folder=f)
+        self.cmod.check_folder("MustardOS")
+
+    def test_remove_and_apply_survive_a_hangup_and_the_frontend_starts_detached(self):
+        """Every script that changes the console ignores SIGHUP and SIGPIPE.
+        The frontend is started by service.sh's FRONTEND start, which runs
+        frontend.sh with setsid -f (read on the console), so it needs no
+        default hang-up handling back."""
+        for name in ("install", "apply", "applyFont", "remove"):
+            self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
+            self.assertNotIn("trap -", self.cmod.RULES["scripts"][name], name)
+
     def test_status_reports_the_console_glyph_size_setting(self):
         """Measured on the console: Glyph Sizes set to list 12 px, header
         Auto, footer Native, grid Auto. Default (-2) is not reported."""
         from musth.console import parse_status
-        s = parse_status("Night Owl - Deep Blue\r\n2\r\n12\r\n0\r\n-1\r\n0\r\n")
-        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 12, "header": 0, "footer": -1, "grid": 0}})
+        s = parse_status("Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n")
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}})
         self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})
@@ -458,12 +556,21 @@ class ConsoleScriptsInShell(unittest.TestCase):
         for name in names["folder"]["ok"]:
             self.cmod.check_folder(name)
             # The script's first statement assigns the quoted name.
-            first = self.cmod.script("apply", folder=name).split("; T=")[0]
+            first = self.cmod.script("apply", folder=name).split("; T=")[0].split("PIPE; ", 1)[1]
             out = subprocess.run(["sh", "-c", first + '; printf %s "$F"'], capture_output=True, text=True).stdout
             self.assertEqual(out, name)
         for name in names["folder"]["bad"]:
             with self.assertRaises(ConsoleError, msg=repr(name)):
                 self.cmod.check_folder(name)
+            # script() itself refuses it too, whoever calls it.
+            with self.assertRaises(ConsoleError, msg=repr(name)):
+                self.cmod.script("apply", folder=name)
+        for key, placeholder in (("font", "font"), ("tmp", "path")):
+            for value in names[key]["ok"]:
+                self.cmod.script("rmTmp" if key == "tmp" else "applyFont", folder="Stock", **{placeholder: value})
+            for value in names[key]["bad"]:
+                with self.assertRaises(ConsoleError, msg=repr(value)):
+                    self.cmod.script("rmTmp" if key == "tmp" else "applyFont", folder="Stock", **{placeholder: value})
         for name in names["slug"]["ok"]:
             folder_for(name)
         for name in names["slug"]["bad"]:
@@ -495,6 +602,46 @@ class SharedDecisions(unittest.TestCase):
                 elif op == "remove":
                     ok, _, rec = rules.plan_remove(rec, st["folder"], st["active"])
                     self.assertEqual(ok, st["expect"], case["name"])
+                elif op == "ask":
+                    self.assertEqual(rules.ask_before_replacing(rec, st["folder"], st["exists"]), st["expect"], case["name"])
+                elif op == "pending":
+                    rec = rules.mark_pending(rec, st["folder"])
+                elif op == "reconcile":
+                    rec = rules.reconcile(rec, st["exists"])
+                    self.assertEqual(rec.get("installed", []), st["expectInstalled"], case["name"])
+                    self.assertNotIn("pending", rec, case["name"])
+                else:
+                    self.fail(f"unknown op {op}")
+
+
+class StaticMode(unittest.TestCase):
+    """--static serves the page as GitHub Pages would: files only, no API,
+    no token, so the page uses WebUSB."""
+
+    def setUp(self):
+        self.httpd = make_server(0, token="t0k", static=True)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def req(self, method, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request(method, path, headers={"Host": f"127.0.0.1:{self.port}", "X-Musth-Token": "t0k"})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_files_but_no_api_and_no_token(self):
+        status, page = self.req("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"__MUSTH_TOKEN__", page)
+        self.assertNotIn(b"t0k", page)
+        for path in ("/console-rules.json", "/adb.js", "/adb-transport.js", "/variants/index.json"):
+            self.assertEqual(self.req("GET", path)[0], 200, path)
+        self.assertEqual(self.req("GET", "/api/console")[0], 404)
+        self.assertEqual(self.req("POST", "/api/console/send?name=x")[0], 404)
 
 
 class ServerHardening(unittest.TestCase):
@@ -538,6 +685,30 @@ class ServerHardening(unittest.TestCase):
         status = json.loads(self.req("GET", "/api/console")[1])
         self.assertEqual(status["previous"]["active"], "Stock")
         self.assertEqual(status["installed"], ["musth-one"])
+
+    def test_a_musth_folder_not_sent_from_here_is_replaced_only_after_a_yes(self):
+        self.console.on_console.add("musth-paper")
+        status, body = self.req("POST", "/api/console/send?name=paper&session=a", THEME_ZIP)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["exists"], "musth-paper")
+        self.assertEqual([c for c in self.console.calls if c[0] == "install"], [])
+        self.assertEqual(self.req("POST", "/api/console/send?name=paper&session=a&replace=1", THEME_ZIP)[0], 200)
+        # Once sent from here, a re-send needs no question.
+        self.assertEqual(self.req("POST", "/api/console/send?name=paper&session=a", THEME_ZIP)[0], 200)
+
+    def test_a_lost_install_answer_is_settled_on_the_next_status(self):
+        class Lost(FakeConsole):
+            def install(self, slug, data):
+                self.on_console.add("musth-" + slug)  # the swap finished on the console
+                raise self_timeout("adb shell did not answer within 180 s")
+        from musth.console import ConsoleTimeout as self_timeout
+        self.console.__class__ = Lost
+        self.assertEqual(self.req("POST", "/api/console/send?name=lost&session=a", THEME_ZIP)[0], 502)
+        status = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual(status["installed"], ["musth-lost"])
+        # Nothing left pending; and a pending folder that is not there is dropped.
+        state = json.load(open(os.path.join(self.tmp, "s.json")))
+        self.assertNotIn("pending", next(iter(state["devices"].values())))
 
     def test_remove_only_what_was_sent_from_here(self):
         self.req("POST", "/api/console/send?name=one", THEME_ZIP)

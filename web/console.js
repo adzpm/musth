@@ -5,8 +5,11 @@
 //   available            true when this transport can be used at all
 //   unavailableText      one line saying why not, when it cannot
 //   status()             { state, connected, active?, font?, previous?, installed?, message? }
-//   send(name, zip, s)   install the archive as musth-<name> and make it active
-//                        (s identifies the page load, for "put back")
+//   send(name, zip, s, { replace })
+//                        install the archive as musth-<name> and make it active
+//                        (s identifies the page load, for "put back"); a
+//                        musth- folder not sent from here fails with code
+//                        'exists' unless replace is true (the user said yes)
 //   capture()            the console screen as a PNG Blob
 //   putBack()            back to the theme active before this page's first send;
 //                        resolves to { active }
@@ -14,7 +17,12 @@
 //
 // The local server transport needs `python3 server.py`: the page it serves
 // carries a token, and the API lives next to the page (relative URLs, so the
-// page also works from a sub-path).
+// page also works from a sub-path). The other one is ADB over WebUSB from
+// the browser itself (adb-transport.js), for the page served as plain files.
+// pickTransport chooses: the server's when the page came from it, WebUSB
+// otherwise; the console line says which one is in use.
+
+import { usbTransport } from './adb-transport.js';
 
 const TOKEN_PLACEHOLDER = '__MUSTH_' + 'TOKEN__';
 
@@ -27,12 +35,16 @@ export function serverTransport(doc = document) {
     const type = res.headers.get('Content-Type') || '';
     if (!res.ok) {
       const body = type.includes('json') ? await res.json() : { error: res.statusText };
-      throw new Error(body.error || res.statusText);
+      const err = new Error(body.error || res.statusText);
+      // 409: a musth- folder on the console that was not sent from here.
+      if (res.status === 409 && typeof body.exists === 'string') Object.assign(err, { code: 'exists', folder: body.exists });
+      throw err;
     }
     return type.includes('json') ? res.json() : res.blob();
   };
   return {
     name: 'local server',
+    kind: 'server',
     available,
     unavailableText: 'Sending to a console needs the local server: run python3 server.py and open the page it serves.',
     async status() {
@@ -42,7 +54,7 @@ export function serverTransport(doc = document) {
         return { state: 'server', connected: false };
       }
     },
-    send: (name, zip, session) => call(`api/console/send?name=${encodeURIComponent(name)}&session=${encodeURIComponent(session)}`, {
+    send: (name, zip, session, { replace = false } = {}) => call(`api/console/send?name=${encodeURIComponent(name)}&session=${encodeURIComponent(session)}${replace ? '&replace=1' : ''}`, {
       method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: zip,
     }),
     capture: () => call('api/console/screenshot', { method: 'POST' }),
@@ -51,8 +63,33 @@ export function serverTransport(doc = document) {
   };
 }
 
+// Whether the page is shown inside another page (a frame): it then offers
+// no console at all, so a framing site cannot use this origin's USB grant.
+export function framed(win = globalThis) {
+  try {
+    return Boolean(win.top) && win.top !== win.self;
+  } catch {
+    return true; // a top we cannot even compare is a frame
+  }
+}
+
+export function pickTransport(doc = document, usb = globalThis.navigator && globalThis.navigator.usb, win = globalThis) {
+  if (framed(win)) {
+    return { name: 'none', kind: 'off', available: false, unavailableText: 'Console actions are off while this page is shown inside another page; open it on its own.' };
+  }
+  const server = serverTransport(doc);
+  return server.available ? server : usbTransport({ usb });
+}
+
 // Text for each state a transport reports.
 export const STATE_TEXT = {
+  'no-webusb': 'this browser has no WebUSB: use desktop Chrome, Edge or Opera, or run python3 server.py',
+  'no-device-chosen': 'no console chosen: plug it in, then press Connect',
+  'other-tab': 'another tab of this page is using the console: use that tab or close it',
+  claimed: 'the desktop adb server is holding the console: run “adb kill-server”, then Check again',
+  auth: 'the console asks for an adb key, which this page does not give: use python3 server.py',
+  stalled: 'the console stopped answering: replug the cable, then Check again',
+  'no-interface': 'the chosen device has no adb interface: turn on ADB (USB debugging) on the console',
   'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
   'no-device': 'no console connected',
   several: 'more than one device connected; unplug the others',

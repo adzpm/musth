@@ -8,6 +8,7 @@ A record per device (keyed by adb serial):
   applied    the musth- folder this builder applied last
   session    the page load that applied it
   installed  musth- folders sent from this machine to this device
+  pending    a folder whose install was started but not answered yet
 """
 
 
@@ -26,7 +27,7 @@ def plan_send(rec, before, session):
 
 
 def after_install(rec, folder):
-    new = dict(rec)
+    new = {k: v for k, v in rec.items() if k != "pending"}
     installed = list(new.get("installed", []))
     if folder not in installed:
         installed.append(folder)
@@ -64,3 +65,30 @@ def plan_remove(rec, folder, active):
     new = dict(rec)
     new["installed"] = [f for f in installed if f != folder]
     return (True, "", new)
+
+
+def ask_before_replacing(rec, folder, exists):
+    """A musth- folder already on the console that this machine did not send
+    is someone's own: replacing it needs the user's yes."""
+    return bool(exists) and folder not in rec.get("installed", [])
+
+
+def mark_pending(rec, folder):
+    """Kept before the install starts, so a lost answer (cable pulled, time
+    limit) can be settled on the next status."""
+    new = dict(rec)
+    new["pending"] = folder
+    return new
+
+
+def reconcile(rec, exists):
+    """After a lost install answer: the folder is recorded if it is there,
+    and the pending note is dropped either way."""
+    folder = rec.get("pending")
+    new = {k: v for k, v in rec.items() if k != "pending"}
+    if folder and exists:
+        installed = list(new.get("installed", []))
+        if folder not in installed:
+            installed.append(folder)
+        new["installed"] = installed
+    return new
