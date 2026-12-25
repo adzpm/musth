@@ -2,9 +2,7 @@
 // modified copy its own family name. The SIL Open Font License does not let
 // a modified font keep a Reserved Font Name, so the scaled "panel" copy is
 // renamed (name IDs 1, 3, 4, 6 and, where present, 16, 17, 18, 21, 22).
-import { cffWithinBudget } from './exact/stbtt.js';
-
-import { fontDrawWork, GLYPH_WORK, FONT_WORK } from './exact/stbtt.js';
+import { cffWithinBudget, fontDrawWork, GLYPH_WORK, FONT_WORK } from './exact/stbtt.js';
 
 const RENAMED = new Set([1, 3, 4, 6, 16, 17, 18, 21, 22]);
 
@@ -644,7 +642,7 @@ export function fontInfo(bytes) {
   checkCmap(b, v, t.cmap, glyphs);
   if (t.kern) checkKern(b, v, t.kern);
   if (t.GPOS) checkGpos(b, v, t.GPOS);
-  if (truetype) checkDrawWork(b);
+  checkDrawWork(b);
   let family = '';
   try {
     const names = readNames(b);

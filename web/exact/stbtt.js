@@ -779,7 +779,10 @@ function tesselateCubic(pts, x0, y0, x1, y1, x2, y2, x3, y3, flat2, n) {
     const mx = f(f(xa + xb) / 2), my = f(f(ya + yb) / 2);
     tesselateCubic(pts, x0, y0, x01, y01, xa, ya, mx, my, flat2, n + 1);
     tesselateCubic(pts, mx, my, xb, yb, x23, y23, x3, y3, flat2, n + 1);
-  } else pts.push(x3, y3);
+  } else {
+    spend(1);
+    pts.push(x3, y3);
+  }
 }
 
 function flattenCurves(verts, flatness) {
@@ -1051,6 +1054,13 @@ export function glyphWork(info, g, scale) {
       const dev = Math.hypot((x + v.x) / 2 - mx, (y + v.y) / 2 - my);
       const segs = Math.max(1, Math.min(1 << 17, 2 * Math.ceil(Math.sqrt(dev / flat))));
       work += 2 * segs + (Math.abs(v.cy - y) + Math.abs(v.y - v.cy) + Math.abs(v.cx - x) + Math.abs(v.x - v.cx)) * scale;
+    } else if (v.type === VCUBIC) {
+      // stb splits a cubic until its control polygon is about as long as
+      // its chord.
+      const poly = Math.hypot(v.cx - x, v.cy - y) + Math.hypot(v.cx1 - v.cx, v.cy1 - v.cy) + Math.hypot(v.x - v.cx1, v.y - v.cy1);
+      const chord = Math.hypot(v.x - x, v.y - y);
+      const segs = Math.max(1, Math.min(1 << 17, 2 * Math.ceil(Math.sqrt(Math.sqrt(Math.max(0, poly * poly - chord * chord)) / flat))));
+      work += 2 * segs + (Math.abs(v.cy - y) + Math.abs(v.cy1 - v.cy) + Math.abs(v.y - v.cy1) + Math.abs(v.cx - x) + Math.abs(v.cx1 - v.cx) + Math.abs(v.x - v.cx1)) * scale;
     } else if (v.type === VLINE) work += 2 + (Math.abs(v.y - y) + Math.abs(v.x - x)) * scale;
     x = v.x; y = v.y;
   }
