@@ -445,20 +445,24 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
     // One of the console's own fonts or icons (assets in the rules), read
     // into memory for the preview: copied by the asset script from its fixed
-    // folder to a /tmp/musth- file, pulled within the size limit and removed.
-    // { kind, bytes }; nothing is stored.
+    // folder to a /tmp/musth- file, read back by readTmp as hex text with
+    // a cap on what is read (the same path as musth/console.py), decoded and
+    // removed. { kind, bytes, link }; nothing is stored.
     asset: (name) => action(async (c) => {
       if (!R.assets.includes(name)) throw new Error('refused: not an asset musth reads');
       const path = R.assetFile(name);
       try {
         const kind = (await run(c, 'asset', { asset: name, path })).trim().toLowerCase();
         if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
-        const sync = await c.sync();
+        let text;
         try {
-          return { kind, bytes: await sync.pull(path, { maxBytes: R.assetLimit(name) }), link: c.link };
-        } finally {
-          await sync.close();
+          text = await run(c, 'readTmp', { path }, 60000, R.hexCap(R.assetLimit(name)));
+        } catch (e) {
+          // Cut off at the cap: more than the limit allows.
+          if (e instanceof AdbError && /printed too much/.test(e.message)) throw new Error(R.json.exitCodes['14']);
+          throw e;
         }
+        return { kind, bytes: R.decodeHex(text, R.assetLimit(name)), link: c.link };
       } finally {
         await run(c, 'rmTmp', { path }).catch(() => {});
       }

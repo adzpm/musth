@@ -1139,7 +1139,9 @@ for (const shellV2 of [true, false]) test(`assets: the console's own font and ic
   const con = await scratchConsole({ shellV2 });
   try {
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
-    const ttf = new Uint8Array([0, 1, 0, 0, ...new Array(60).fill(7)]);
+    // Every byte value, as a font holds them: the hex read keeps them intact
+    // whatever the PTY does to line ends.
+    const ttf = new Uint8Array([0, 1, 0, 0, ...Array.from({ length: 1024 }, (_, i) => i % 256), 10, 13, 10, 13, 13, 10]);
     await writeFile(con.p('fonts', 'Noto Sans.ttf'), ttf);
     await writeFile(con.p('fonts', 'Inter.ttf'), new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 1, 2, 3]));
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
@@ -1296,5 +1298,29 @@ test('assets: a read that answers after an unplug or a swap keeps nothing from t
   } finally {
     await a.cleanup();
     await b.cleanup();
+  }
+});
+
+// The read of an asset is a stream of hex text with a cap, on both
+// transports (readTmp in the rules): decoded the same way as the local
+// server decodes it, and cut off past the cap when a console prints more.
+test('assets: read as capped hex text, cut off past the cap', async () => {
+  for (const shellV2 of [true, false]) {
+    let asked = 0;
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => {
+        if (cmd.includes('od -An -v')) {
+          asked++;
+          return { out: '2097152\n' + ' 41'.repeat(1 << 22), code: 0 };
+        }
+        if (cmd.includes('K=icon')) return { out: shellV2 ? 'ttf\n' : `ttf\n${RULES.exitMarker}0\n`, code: 0 };
+        return { out: shellV2 ? '' : `${RULES.exitMarker}0\n`, code: 0 };
+      },
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    await assert.rejects(t.asset('font-default'), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
+    assert.equal(asked, 1);
+    t.close();
   }
 });

@@ -16,6 +16,7 @@ export function makeRules(json) {
     if (!(typeof value === 'string' && checks[key].test(value))) throw new Error(`refused: bad value for ${key}`);
     if (key === 'folder' && reserved.has(value)) throw new Error(`refused: ${value} is not a theme`);
   };
+  const assetLimit = (name) => Number(json[json.assets.limits[name.startsWith('font-') ? 'font' : 'icon']]);
   // readTmp's output as bytes, or an Error thrown: the size line, then
   // exactly that many two-digit hex tokens, no more than `limit`. Anything
   // else (a PTY's stray bytes, od eliding a repeat with *, a short read) is
@@ -43,13 +44,12 @@ export function makeRules(json) {
     hexCap: (limit) => Math.ceil(limit / 16) * 50 + 256,
     decodeHex,
     assets: json.assets.names,
-    // The /tmp file an asset is copied to before it is pulled.
-    // Where an asset is copied before it is pulled, what it may be (by the
+    // Where an asset is copied before it is read, what it may be (by the
     // file name the script found it under) and how large: all from
     // assets in the rules, as musth/console.py reads them.
     assetFile: (name) => json.assets.file.replace('{name}', name),
     assetKinds: (name) => [...json.assets.kinds[name.startsWith('font-') ? 'font' : 'icon']],
-    assetLimit: (name) => Number(json[json.assets.limits[name.startsWith('font-') ? 'font' : 'icon']]),
+    assetLimit: (name) => assetLimit(name),
     quote,
     // A rules script with each {placeholder} replaced by a quoted value.
     // Fails closed, like script() in musth/console.py: every value must be

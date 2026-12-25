@@ -355,7 +355,7 @@ The rules:
   a few of its own files: the system font it uses in System font mode, the
   font of the passcode digits, and the volume and brightness icons of its
   own theme. Each file is copied by the fixed `asset` script from a fixed
-  folder to a `/tmp/musth-…` file, pulled and removed; the script refuses
+  folder to a `/tmp/musth-…` file, read back and removed; the script refuses
   links, files over the size limit (2 MB for a font, 256 KB for an icon)
   and files that do not start like a font or an icon, and the page checks a
   font as it checks your own font and an SVG as it checks your own icon.
@@ -365,8 +365,12 @@ The rules:
   of it is dropped at once, and a read that answers later is discarded, so
   one console's files never stand in for another's. A PNG icon is judged by
   its header first (no larger than the console's screen) and kept redrawn
-  at the size the preview uses; a pull stops at the size limit while it
-  runs, on both transports; and a copy a pulled cable leaves in the
+  at the size the preview uses. The copy is never pulled as a path: the
+  fixed `readAsset` script prints its size and its bytes as hex text, which
+  a terminal's line ends cannot corrupt, and both transports read that
+  stream with a cap and decode it, refusing anything that is not exactly
+  the size it says; no name or folder from the console reaches this
+  computer. A copy a pulled cable leaves in the
   console's `/tmp` is removed by the next read. A note above the preview
   says what was read.
 - **What is not read, and stays a stand-in.** The icons of the console's
