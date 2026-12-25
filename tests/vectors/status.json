@@ -96,7 +96,7 @@
     },
     {
       "name": "further settings, each in range",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n0\n1\n2\n0\n120\n24\n22\n18\n0\nNoto Sans\nEnglish\n0\n100\n1\n",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n0\n1\n2\n0\n120\n24\n22\n18\n0\nNoto Sans\n0\n100\n1\n",
       "active": "Stock",
       "font": "2",
       "glyphOverrides": {},
@@ -111,7 +111,6 @@
         "fontFooter": 18,
         "fontPanel": 0,
         "fontName": "Noto Sans",
-        "language": "English",
         "fontFace": 0,
         "fontWidth": 100,
         "fontItalic": 1
@@ -129,7 +128,7 @@
     },
     {
       "name": "a font name with a slash, a control character or more than 64 characters is left out",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nFonts/Inter\n\n",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nFonts/Inter\n",
       "active": "Stock",
       "font": "2",
       "glyphOverrides": {},
@@ -137,7 +136,7 @@
     },
     {
       "name": "text lines lose spaces, tabs and CR at both ends; inner spaces stay",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n1\r\n1\t\n3 \n1\n100\n0\n0\n0\n0\n  Atkinson Hyperlegible \r\nChinese (Simplified)\r\n",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n1\r\n1\t\n3 \n1\n100\n0\n0\n0\n0\n  Atkinson Hyperlegible \r\n",
       "active": "Stock",
       "font": "2",
       "glyphOverrides": {},
@@ -151,39 +150,24 @@
         "fontHeader": 0,
         "fontFooter": 0,
         "fontPanel": 0,
-        "fontName": "Atkinson Hyperlegible",
-        "language": "Chinese (Simplified)"
-      }
-    },
-    {
-      "name": "a language with digits or a leading space is not a language",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nInter\nEng1ish\n",
-      "active": "Stock",
-      "font": "2",
-      "glyphOverrides": {},
-      "settings": {
-        "fontName": "Inter"
+        "fontName": "Atkinson Hyperlegible"
       }
     },
     {
       "name": "a font name of 65 characters and one with a control character are left out",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nEnglish\n",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n",
       "active": "Stock",
       "font": "2",
       "glyphOverrides": {},
-      "settings": {
-        "language": "English"
-      }
+      "settings": {}
     },
     {
       "name": "a font name with a control character is left out",
-      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nIn\u0007ter\nEnglish\n",
+      "input": "Stock\n2\n-2\n-2\n-2\n-2\n\n\n\n\n\n\n\n\n\nIn\u0007ter\n",
       "active": "Stock",
       "font": "2",
       "glyphOverrides": {},
-      "settings": {
-        "language": "English"
-      }
+      "settings": {}
     }
   ]
 }

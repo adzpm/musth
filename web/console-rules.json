@@ -38,7 +38,6 @@
     "fontFooter",
     "fontPanel",
     "fontName",
-    "language",
     "fontFace",
     "fontWidth",
     "fontItalic"
@@ -57,8 +56,7 @@
     "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png|bin)$",
     "count": "^[0-9]{1,9}$",
     "asset": "^(font-system|font-default|bar-(volume|bright)-[0-3])$",
-    "fontName": "^[^/\\u0000-\\u001f\\u007f]{1,64}$",
-    "language": "^[A-Za-z][A-Za-z ()_-]{0,31}$"
+    "fontName": "^[^/\\u0000-\\u001f\\u007f]{1,64}$"
   },
   "placeholders": {
     "folder": "folder",
@@ -75,7 +73,7 @@
   ],
   "reservedComment": "Entries of the theme folder that are not themes. MustardOS is the stock theme and a common one to put back, so it is not reserved.",
   "scripts": {
-    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\" \"$(GET_VAR config visual/clock)\" \"$(GET_VAR config visual/headertitle)\" \"$(GET_VAR config visual/battery)\" \"$(GET_VAR config visual/listglyph)\" \"$(GET_VAR config settings/font/scale)\" \"$(GET_VAR config settings/font/list_size)\" \"$(GET_VAR config settings/font/header_size)\" \"$(GET_VAR config settings/font/footer_size)\" \"$(GET_VAR config settings/font/panel_size)\" \"$(GET_VAR config settings/font/name)\" \"$(GET_VAR config settings/general/language)\" \"$(GET_VAR config settings/font/face)\" \"$(GET_VAR config settings/font/width)\" \"$(GET_VAR config settings/font/italic)\"",
+    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\" \"$(GET_VAR config visual/clock)\" \"$(GET_VAR config visual/headertitle)\" \"$(GET_VAR config visual/battery)\" \"$(GET_VAR config visual/listglyph)\" \"$(GET_VAR config settings/font/scale)\" \"$(GET_VAR config settings/font/list_size)\" \"$(GET_VAR config settings/font/header_size)\" \"$(GET_VAR config settings/font/footer_size)\" \"$(GET_VAR config settings/font/panel_size)\" \"$(GET_VAR config settings/font/name)\" \"$(GET_VAR config settings/font/face)\" \"$(GET_VAR config settings/font/width)\" \"$(GET_VAR config settings/font/italic)\"",
     "exists": "T={themeDir}; F={folder}; if [ -d \"$T/$F\" ]; then echo yes; else echo no; fi",
     "clearUploads": "rm -f /tmp/musth-upload-*.muxthm",
     "install": "trap '' HUP PIPE; P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
@@ -153,10 +151,6 @@
     "fontName": {
       "var": "settings/font/name",
       "pattern": "fontName"
-    },
-    "language": {
-      "var": "settings/general/language",
-      "pattern": "language"
     },
     "fontFace": {
       "var": "settings/font/face",
