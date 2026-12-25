@@ -1269,7 +1269,7 @@ test('a pattern that does not fit the drawing gets one warning line', () => {
   assert.equal(navWarning(t('strip', 'row')), '');
   assert.equal(navWarning(t('grid', 'grid')), '');
   assert.equal(navWarning(t('grid', 'gridWrap')), '');
-  // The Night Owl mistake: a 4x2 drawing with left-right only.
+  // A common mistake: a 4x2 drawing with left-right only.
   assert.match(navWarning(t('grid', 'row')), /Up and down do nothing/);
   assert.match(navWarning(t('strip', 'list')), /Left and right do nothing/);
   assert.match(navWarning(t('grid', 'split')), /row of 3 and a row of 5/);

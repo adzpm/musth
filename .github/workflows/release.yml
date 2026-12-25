@@ -1,0 +1,211 @@
+# The one way a release happens: a tag vX.Y.Z pushed to GitHub builds the
+# image registry.adz.pm/adzpm/musth:X.Y.Z for linux/amd64 and linux/arm64 and
+# pushes it under that one tag (no latest, no X.Y, no X). Nothing is pushed
+# unless the tagged commit is on main, the node, python and Go tests pass on
+# it, and its image runs and passes the scan. scripts/rehearse-release.sh runs
+# the same checks on a developer's machine and never pushes.
+#
+# The push uses the repository secrets REGISTRY_USERNAME / REGISTRY_PASSWORD.
+# Tags X.Y.Z are write-once for that user: re-running a release that already
+# pushed fails until the tag is deleted by an admin, or the version is bumped.
+#
+# No step reads or writes the Actions cache (every setup step has its cache
+# switched off), so nothing another workflow cached can reach a release.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: read
+
+# One release at a time: a release pushed while another runs waits for it,
+# and the running one is never cancelled. (GitHub keeps one waiting run per
+# group: a third tag pushed meanwhile replaces the waiting one, which then
+# has to be re-run.)
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  on-main:
+    name: Tag is vX.Y.Z on main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The tag is vX.Y.Z
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not vX.Y.Z"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The tagged commit is main or an ancestor of it
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: unzip is present
+        run: command -v unzip
+      - name: Node tests
+        run: node --test tests/
+      - name: Python tests
+        run: python3 -m unittest -v tests.test_server
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: docker/server/go.mod
+          cache: false
+      - name: Go vet and tests
+        working-directory: docker/server
+        run: |
+          go vet ./...
+          go test -race ./...
+
+  # The image of each release platform, built from the tagged commit, run and
+  # scanned with no registry credentials in the job.
+  scan:
+    name: Image check and Trivy scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # trivy-action/setup-trivy tags were hijacked in March 2026: the action
+      # is pinned by commit and Trivy by version.
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      # No QEMU: every RUN in the Dockerfile is on the build machine's
+      # platform. The BuildKit container is pinned by digest.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - name: Build image (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: '.'
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: musth:scan-amd64
+
+      - name: Run linux/amd64
+        run: >-
+          docker run -d --rm --name musth-release --read-only
+          --cap-drop ALL --security-opt no-new-privileges
+          -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 musth:scan-amd64
+      - name: Wait until healthy
+        run: |
+          for _ in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' musth-release)" = healthy ]; then exit 0; fi
+            sleep 1
+          done
+          docker logs musth-release
+          exit 1
+      - name: Status, headers, MIME types, 404 and 405
+        run: scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081
+      - name: Stop
+        if: always()
+        run: docker stop musth-release || true
+
+      - name: Scan image linux/amd64 (fixable HIGH/CRITICAL)
+        run: >-
+          trivy image --scanners vuln
+          --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 musth:scan-amd64
+
+      - name: Build image (linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: '.'
+          file: docker/Dockerfile
+          platforms: linux/arm64
+          load: true
+          tags: musth:scan-arm64
+
+      - name: Scan image linux/arm64 (fixable HIGH/CRITICAL)
+        run: >-
+          trivy image --scanners vuln
+          --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 musth:scan-arm64
+
+  # The only job with registry credentials. It runs nothing that is not
+  # pinned: actions by commit, the BuildKit container by digest, the image's
+  # bases by digest in the Dockerfile. It builds again rather than pushing
+  # the scanned images: carrying them over would bring Trivy or a second
+  # registry tool into this job, and the same commit with the same pinned
+  # bases gives the same content.
+  image:
+    name: Build and push image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [on-main, tests, scan]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - name: Log in to registry.adz.pm
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: registry.adz.pm
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: registry.adz.pm/adzpm/musth
+          flavor: latest=false
+          tags: type=semver,pattern={{version}}
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: '.'
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          printf 'Pushed registry.adz.pm/adzpm/musth:%s@%s\n' "$VERSION" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          printf 'registry.adz.pm/adzpm/musth:%s@%s\n' "$VERSION" "$DIGEST"

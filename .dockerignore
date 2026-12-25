@@ -1,0 +1,7 @@
+# Only what the image needs: the server's sources and the page.
+*
+!docker/server/
+!web/
+web/classic/
+docker/server/*_test.go
+**/.DS_Store

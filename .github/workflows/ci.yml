@@ -1,5 +1,8 @@
-# Tests (node and python, no dependencies to install), the workflows linted
-# (actionlint, zizmor) and a secret scan of the repository's files.
+# Tests (node and python, no dependencies to install; the Go server's vet,
+# tests and govulncheck), the image built and checked as a running container
+# without being pushed, the workflows linted (actionlint, zizmor) and a secret
+# scan of the repository's files. The jobs run in parallel. No step uses the
+# Actions cache.
 name: CI
 
 on:
@@ -25,6 +28,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       # The install and hang-up tests are skipped without unzip; here a skip
       # must not pass quietly.
       - name: unzip is present
@@ -33,6 +37,66 @@ jobs:
         run: node --test tests/
       - name: Python tests
         run: python3 -m unittest -v tests.test_server
+
+  go:
+    name: Go server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docker/server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: docker/server/go.mod
+          cache: false
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  image:
+    name: Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (not pushed)
+        run: docker build -f docker/Dockerfile -t musth:ci .
+      - name: Run
+        run: >-
+          docker run -d --rm --name musth-ci --read-only
+          --cap-drop ALL --security-opt no-new-privileges
+          -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 musth:ci
+      - name: Wait until healthy
+        run: |
+          for _ in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' musth-ci)" = healthy ]; then exit 0; fi
+            sleep 1
+          done
+          docker logs musth-ci
+          exit 1
+      - name: Status, headers, MIME types, 404 and 405
+        run: scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081
+      - name: Stop
+        if: always()
+        run: docker stop musth-ci || true
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+      - name: Scan the image (fixable HIGH/CRITICAL)
+        run: >-
+          trivy image --scanners vuln
+          --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 musth:ci
 
   workflows:
     name: Workflow lint
@@ -54,10 +118,9 @@ jobs:
           online-audits: false
           advanced-security: false
 
-  # What Trivy can look at here is secrets: the repository has no lockfiles
-  # or manifests (nothing for the vulnerability scanner) and no Dockerfile or
-  # infrastructure files (nothing for the misconfiguration scanner); the
-  # workflows are checked by the job above. Every severity counts, and a
+  # What Trivy looks at here is secrets: the repository has no lockfiles (the
+  # Go server has no dependencies), the image is scanned in the image job, and
+  # the workflows are checked by the job above. Every severity counts, and a
   # .trivyignore (which Trivy obeys) is not allowed.
   secrets:
     name: Secret scan
@@ -70,11 +133,14 @@ jobs:
       - name: No .trivyignore
         run: test ! -e .trivyignore
       # v0.36.0 was released after the March 2026 tag compromise of this
-      # action; pinned by commit, which a moved tag cannot change.
+      # action; pinned by commit, which a moved tag cannot change. Trivy
+      # itself is the same version as in the other jobs.
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: v0.77.0
           scan-type: fs
           scan-ref: .
           scanners: secret
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           exit-code: '1'
+          cache: false
