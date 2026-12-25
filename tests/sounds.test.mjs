@@ -51,6 +51,10 @@ const FAR = [
   { level: 0, pitch: 12, length: 50, bright: 0, space: 0 },
 ];
 const variants = await variantSounds();
+// Every set playing every tune at the default controls (54 pairs, each
+// set's own tune among them), then the variants: the rules hold for all.
+const PAIRS = SET_IDS.flatMap((set) => TUNE_IDS.map((tune) => ({ set, tune })));
+const EVERY = [...PAIRS, ...variants.map((v) => v.settings)];
 
 // ---------------------------------------------------------------- the same bytes everywhere
 
@@ -67,16 +71,122 @@ test('every built-in sound is the bytes recorded for it (determinism)', async ()
   assert.equal(sha256hex(soundWav('confirm', { set: 'chip' })), sha(soundWav('confirm', { set: 'chip' })));
 });
 
-// Determinism rests on the source: no engine maths. Floor, round, abs, min,
-// max and imul are exact in every engine; sin, exp, log, pow, sqrt and the
-// rest are only approximated by the standard, so engines may differ in the
-// last bit. They are refused in web/sfx.js, and so is the ** operator.
-test('web/sfx.js uses no engine maths that may differ between engines', async () => {
-  const src = (await readFile(join(root, 'web', 'sfx.js'), 'utf8')).replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
-  const used = [...new Set([...src.matchAll(/Math\.(\w+)/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(used.filter((f) => !['floor', 'round', 'abs', 'min', 'max', 'imul'].includes(f)), [], `Math functions in web/sfx.js: ${used.join(', ')}`);
-  assert.ok(!/\*\*/.test(src), 'no ** operator');
-  assert.ok(!/Math\.random|Date\.now|performance\.now|crypto\./.test(src), 'no randomness or time');
+// Determinism rests on the source: no engine maths. The standard leaves
+// the last bit of sin, exp, log, pow, sqrt and the rest to each engine, so
+// web/sfx.js may not reach the engine's maths at all: it is read as tokens
+// (comments dropped, strings and template text kept apart from code) and
+// no identifier or string may name Math, the global object or a way round
+// to it; the ** operator is refused; the only import is the sound names. It
+// has its own floor, round, abs, min and max. The checksums compared across
+// engines are the second line: a 1-ulp difference may change no sample.
+function tokens(src) {
+  const code = [];
+  const strings = [];
+  let i = 0;
+  const stack = [];
+  let buf = '';
+  const flush = () => {
+    code.push(buf);
+    buf = '';
+  };
+  while (i < src.length) {
+    const ch = src[i];
+    const two = src.slice(i, i + 2);
+    // Braces inside a template's expression are code; the one that closes
+    // the expression returns to the template's text.
+    if (stack.length && ch === '{') {
+      stack.push('{');
+      buf += ch;
+      i++;
+      continue;
+    }
+    if (stack.length && stack[stack.length - 1] === '{' && ch === '}') {
+      stack.pop();
+      buf += ch;
+      i++;
+      continue;
+    }
+    if (stack.length && stack[stack.length - 1] === '}' && ch === '}') {
+      stack.pop();
+      flush();
+      i++;
+      // Back into the template's text.
+      let text = '';
+      while (i < src.length && src[i] !== '`' && src.slice(i, i + 2) !== '${') text += src[i++] === '\\' ? src[i++] : src[i - 1];
+      strings.push(text);
+      if (src.slice(i, i + 2) === '${') {
+        stack.push('}');
+        i += 2;
+      } else i++;
+      continue;
+    }
+    if (two === '//') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (two === '/*') {
+      i = src.indexOf('*/', i + 2) + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      let text = '';
+      for (i++; i < src.length && src[i] !== ch; i++) text += src[i] === '\\' ? src[++i] : src[i];
+      strings.push(text);
+      i++;
+      buf += ' ';
+      continue;
+    }
+    if (ch === '`') {
+      let text = '';
+      for (i++; i < src.length && src[i] !== '`' && src.slice(i, i + 2) !== '${'; i++) text += src[i] === '\\' ? src[++i] : src[i];
+      strings.push(text);
+      if (src.slice(i, i + 2) === '${') {
+        flush();
+        stack.push('}');
+        i += 2;
+      } else i++;
+      buf += ' ';
+      continue;
+    }
+    buf += ch;
+    i++;
+  }
+  flush();
+  const text = code.join(' ');
+  return { text, ids: [...text.matchAll(/[A-Za-z_$][\w$]*/g)].map((m) => m[0]), strings };
+}
+const FORBIDDEN = ['Math', 'globalThis', 'window', 'self', 'global', 'Reflect', 'eval', 'Function', 'constructor', 'prototype', '__proto__', 'require', 'process', 'Atomics', 'WebAssembly', 'performance', 'Date', 'crypto'];
+test('web/sfx.js names no engine maths, no global object and no way round to them', async () => {
+  const src = await readFile(join(root, 'web', 'sfx.js'), 'utf8');
+  const { text, ids, strings } = tokens(src);
+  const named = [...new Set(ids.filter((x) => FORBIDDEN.includes(x)))];
+  assert.deepEqual(named, [], `web/sfx.js names ${named.join(', ')}`);
+  const inStrings = strings.filter((x) => FORBIDDEN.some((f) => x.includes(f)));
+  assert.deepEqual(inStrings, [], 'nor in a string');
+  assert.ok(!/\*\*/.test(text), 'no ** operator');
+  assert.ok(!/\bimport\s*\(/.test(text), 'no dynamic import');
+  assert.deepEqual([...src.matchAll(/^import .*$/gm)].map((m) => m[0]), ["import { SOUND_NAMES } from './wav.js';"], 'the only import is the sound names');
+  // The tokenizer sees through the ways round that a pattern on the text
+  // missed (tests/sounds.test.mjs, round two of the review).
+  for (const bad of ["const s = Math['sin'];", 'const { log10 } = Math;', 'const M = Math; M.log10(2);', 'globalThis.Math.sin(1);', "const w = window['Ma' + 'th'];", 'const f = (0).constructor;', 'const a = `x${f({ q: Math.sin(1) })}y`;']) {
+    const t = tokens(bad);
+    assert.ok(t.ids.some((x) => FORBIDDEN.includes(x)) || t.strings.some((x) => FORBIDDEN.some((f) => x.includes(f))), bad);
+  }
+  // Its own floor, round, abs, min and max agree with the engine's, to the
+  // sign of a zero.
+  const { ifloor, iround, iabs, imin, imax, imul32 } = PRIMITIVES;
+  const same = (a, b) => Object.is(a, b);
+  const xs = [0, -0, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 0.49999999999999994, -0.49999999999999994, 1e-300, -1e-300, 4503599627370495.5, -4503599627370495.5, 4503599627370497, 1e20, -1e20, Infinity, -Infinity, NaN, 3.7, -3.7, 22050 * 0.45];
+  for (let k = 0; k < 2000; k++) xs.push((k - 1000) * 0.0137, (k * 7919) % 1000 / 3 - 150);
+  for (const x of xs) {
+    assert.ok(same(ifloor(x), Math.floor(x)), `floor ${x}`);
+    assert.ok(same(iround(x), Math.round(x)), `round ${x}`);
+    assert.ok(same(iabs(x), Math.abs(x)), `abs ${x}`);
+    for (const y of [0, -0, 1, -1, x / 3, NaN]) {
+      assert.ok(same(imin(x, y), Math.min(x, y)) && same(imax(x, y), Math.max(x, y)), `min/max ${x} ${y}`);
+    }
+  }
+  for (const [a, b] of [[2166136261, 16777619], [-1, -1], [0x7fffffff, 2], [123456789, 987654321], [0x80000000, 3]]) assert.equal(imul32(a, b), Math.imul(a, b));
 });
 
 test('sine, exp and log are plain arithmetic close to the engine\'s own', () => {
@@ -154,7 +264,7 @@ function eachSound(fn) {
       for (const n of SOUND_NAMES) fn(n, settings, renderSound(n, settings));
     }
   }
-  for (const v of variants) for (const n of SOUND_NAMES) fn(n, v.settings, renderSound(n, v.settings));
+  for (const settings of EVERY) for (const n of SOUND_NAMES) fn(n, settings, renderSound(n, settings));
 }
 
 test('every built-in sound passes the page\'s own WAV check unchanged and keeps to the limits', () => {
@@ -211,7 +321,7 @@ test('every oscillator and noise source averages zero, before any filter', () =>
 });
 
 test('loudness is matched across a set: each sound sits at its level, and so does every set', () => {
-  for (const settings of [...SET_IDS.map((set) => ({ set })), ...variants.map((v) => v.settings)]) {
+  for (const settings of EVERY) {
     const s = soundSettings(settings);
     for (const n of SOUND_NAMES) {
       const want = LOUD_AT_ZERO + s.level + SLOT_LEVEL[n];
@@ -235,7 +345,7 @@ test('loudness is matched across a set: each sound sits at its level, and so doe
 // (navigate, option, key press); and at least 75 % of every sound's energy
 // lies in the 500 Hz–6 kHz such a speaker plays.
 test('every sound is heard on a handheld\'s speaker; error never vanishes', () => {
-  for (const settings of [...SET_IDS.map((set) => ({ set })), ...variants.map((v) => v.settings)]) {
+  for (const settings of EVERY) {
     const what = JSON.stringify(settings);
     const f = Object.fromEntries(SOUND_NAMES.map((n) => [n, speakerFacts(renderSound(n, settings))]));
     for (const n of SOUND_NAMES) {
@@ -249,7 +359,7 @@ test('every sound is heard on a handheld\'s speaker; error never vanishes', () =
 });
 
 test('a handheld speaker\'s range: little under 300 Hz, little over 7 kHz', () => {
-  for (const settings of [...SET_IDS.map((set) => ({ set })), ...variants.map((v) => v.settings)]) {
+  for (const settings of EVERY) {
     for (const n of SOUND_NAMES) {
       const f = spectralFacts(renderSound(n, settings));
       assert.ok(f.below300 < 0.02, `${JSON.stringify(settings)} ${n}: ${(f.below300 * 100).toFixed(2)} % under 300 Hz`);
@@ -277,7 +387,7 @@ function frontShare(s, ms) {
 }
 
 test('each set is a family: one short navigation event, a shorter key press, pairs that rise and fall, a lower error, short signatures', () => {
-  for (const settings of [...SET_IDS.map((set) => ({ set })), ...variants.map((v) => v.settings)]) {
+  for (const settings of EVERY) {
     const what = JSON.stringify(settings);
     const r = (n) => renderSound(n, settings);
     const sec = (n) => r(n).length / SFX_RATE;
@@ -335,6 +445,25 @@ function sameRhythm(a, b) {
   const gb = gaps(b);
   return ga.every((x, i) => (x === 0 || gb[i] === 0 ? x === gb[i] : Math.max(x, gb[i]) / Math.min(x, gb[i]) <= 1.2));
 }
+
+// Every set plays every tune whole: move any one note of a phrase and the
+// sound changes, on every set (a tie's note too, which a voice that cannot
+// slide plays as the end of a run).
+test('every set plays every note of every tune', () => {
+  for (const set of SET_IDS) {
+    for (const tune of TUNE_IDS) {
+      for (const p of PHRASES) {
+        const notes = PRIMITIVES.tuneNotes(set, tune, p);
+        const b64 = (x) => Buffer.from(x.buffer).toString('base64');
+        const base = b64(renderSound(p, { set, tune }));
+        notes.forEach((n, i) => {
+          const moved = notes.map((m, j) => (j === i ? { ...m, s: m.s + 3 } : m));
+          assert.notEqual(b64(renderSound(p, { set, tune }, moved)), base, `${set} plays ${tune}'s ${p} without its note ${i + 1} (${n.s})`);
+        });
+      }
+    }
+  }
+});
 
 test('no two tunes share a melody or a rhythm in any signature or in confirm and back', () => {
   for (const set of SET_IDS) {

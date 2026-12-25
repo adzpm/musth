@@ -12,7 +12,7 @@ import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { renderSound, soundWav, soundFacts, SOUND_SETS, SFX_RATE, soundSettings } from '../web/sfx.js';
+import { renderSound, soundWav, soundFacts, SOUND_SETS, SFX_RATE, soundSettings, TUNE_IDS, SET_TUNE } from '../web/sfx.js';
 import { SOUNDS, SOUND_NAMES } from '../web/wav.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -284,7 +284,8 @@ img{display:block;image-rendering:pixelated}.note{color:#666}nav a{margin-right:
 }
 
 // The settings every checksum is taken with: each set with the default
-// controls, each set at the far ends of every control, and each variant.
+// controls, each set at the far ends of every control, each variant, and
+// each set playing every tune that is not its own.
 export async function sumCases() {
   const cases = {};
   for (const [id] of SOUND_SETS) {
@@ -293,6 +294,8 @@ export async function sumCases() {
     cases[`${id}-near`] = { set: id, level: -18, pitch: -12, length: 50, bright: 0, space: 0 };
   }
   for (const v of await variantSounds()) cases[v.id] = v.settings;
+  // Every set with every other set's tune, at the default controls.
+  for (const [id] of SOUND_SETS) for (const tune of TUNE_IDS) if (tune !== SET_TUNE[id]) cases[`${id}~${tune}`] = { set: id, tune };
   return cases;
 }
 // SHA-256 of every WAV: { case: { name: hex } }.

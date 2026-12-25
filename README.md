@@ -698,6 +698,19 @@ melody (the same intervals, in any key) or a rhythm (as many notes, every gap
 within 20 %) in any of those five sounds; the nine variants each have their
 own. The other seven sounds belong to the set.
 
+Every set plays every tune whole:
+- **Register.** On a set other than the one it was written for, a tune
+  moves by whole octaves to where most of its notes fall in that set's
+  range (its melody and rhythm stay the same).
+- **Ties.** A tie is a glide on Air and Chip. On the sets that cannot glide
+  (Soft, Wood, Glass, Tick) it is a run of quieter notes a minor third apart,
+  ending on the tied note.
+- **Tick.** On a tune other than its own Ratchet, Tick rings every click a
+  little so the melody carries.
+
+The tests hold all 54 pairs of set and tune to the same rules as the
+variants.
+
 The controls shape the whole set at once, as line width does the icons:
 **Tune**, **Level** (−18 to 0 dB), **Pitch** (±12 semitones), **Length**
 (50–200 %, every decay and ring), **Brightness** (the tone and a low-pass from
@@ -726,13 +739,20 @@ Each sound is held to the same craft:
 `Sounds on` off writes no sound at all.
 
 The synthesis is plain arithmetic, so the same settings give the same bytes
-in every engine: sine, exp, log, square root and powers are the file's own,
-and `tests/sounds.test.mjs` refuses every engine `Math` function in
-`web/sfx.js` but floor, round, abs, min, max and imul (the standard leaves
-the others' last bit to the engine), and the `**` operator. The checksums of
-every sound for 27 settings are checked in Node, in Chrome and Firefox (on
-CI, both required there) and in JavaScriptCore (`jsc`, where it is found, as
-on macOS). Web Audio only plays them.
+in every engine: sine, exp, log, square root, powers, floor, round, abs, min
+and max are all the file's own, written with plain operators (the standard
+leaves the last bit of most maths functions to the engine).
+`tests/sounds.test.mjs` reads `web/sfx.js` as tokens:
+- no identifier or string may name `Math`, the global object
+  (`globalThis`, `window` and the like) or a way round to them;
+- it refuses the `**` operator and dynamic imports;
+- its only import is the sound names.
+
+As a second line, the checksums of every sound for 75 settings (each set's
+defaults and far ends, every variant, every set with every other tune) are
+checked in Node, in Chrome and Firefox (on CI, both required there) and in
+JavaScriptCore (`jsc`, where it is found, as on macOS). Web Audio only plays
+them.
 
 **What is exported.** Built-in sounds are made again at export, by the page
 and by `tools/export.mjs` alike; the theme file and the kept draft hold only

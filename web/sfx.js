@@ -3,11 +3,11 @@
 // seeded noise generator and simple filters. Nothing is recorded or sampled.
 //
 // Plain arithmetic only, so the same settings give the same bytes in every
-// browser and in Node: sine, exp, log, square root and powers are this
-// file's own (an engine's Math functions other than floor, round, abs, min,
-// max and imul may differ in the last bit, and tests/sounds.test.mjs refuses
-// them here), the noise is a 32-bit xorshift, and every filter is a
-// difference equation. The page
+// browser and in Node: sine, exp, log, square root, powers, and even floor,
+// round, abs, min and max are this file's own, written with plain operators
+// (an engine's maths may differ in the last bit, and tests/sounds.test.mjs
+// refuses any reference to the engine's maths object here), the noise is a
+// 32-bit xorshift, and every filter is a difference equation. The page
 // plays the result with Web Audio; the export writes it as sound/<name>.wav
 // in the same canonical form wav.js rebuilds own files into (16-bit PCM,
 // mono, 22050 Hz; SDL_mixer doubles it to the console's 44100 Hz stereo).
@@ -70,17 +70,49 @@ export function soundSettings(s = {}) {
   out.tune = s && TUNE_IDS.includes(s.tune) ? s.tune : SET_TUNE[out.set];
   for (const [k, [lo, hi, step]] of Object.entries(SOUND_RANGES)) {
     const n = Number(s && s[k]);
-    if (s && s[k] !== undefined && s[k] !== null && s[k] !== '' && Number.isFinite(n)) out[k] = Math.min(hi, Math.max(lo, Math.round(n / step) * step));
+    if (s && s[k] !== undefined && s[k] !== null && s[k] !== '' && Number.isFinite(n)) out[k] = imin(hi, imax(lo, iround(n / step) * step));
   }
   return out;
 }
 
 // ---------------------------------------------------------------- arithmetic
 
+// Floor, round, abs, min, max and a 32-bit multiply in plain operators,
+// with the standard's results to the sign of a zero: the file names no
+// engine object at all, so nothing in it can reach the engine's maths.
+const TWO52 = 4503599627370496;
+function ifloor(x) {
+  if (!(x - x === 0) || x >= TWO52 || x <= -TWO52) return x;
+  const t = x % 1;
+  if (t === 0) return x;
+  return x - t - (x < 0 ? 1 : 0);
+}
+function iround(x) {
+  if (!(x - x === 0) || x >= TWO52 || x <= -TWO52) return x;
+  const f = ifloor(x);
+  const r = x - f >= 0.5 ? f + 1 : f;
+  return r === 0 && (x < 0 || 1 / x < 0) ? -0 : r;
+}
+const iabs = (x) => (x < 0 ? -x : x === 0 ? 0 : x);
+function imin(...v) {
+  let r = Infinity;
+  for (const x of v) if (x !== x || x < r || (x === 0 && r === 0 && 1 / x < 0)) r = x;
+  return r;
+}
+function imax(...v) {
+  let r = -Infinity;
+  for (const x of v) if (x !== x || x > r || (x === 0 && r === 0 && 1 / x > 0)) r = x;
+  return r;
+}
+function imul32(a, b) {
+  const lo = a & 0xffff;
+  return (lo * b + ((((a >>> 16) * b) & 0xffff) << 16)) | 0;
+}
+
 // sin of x radians: reduced to [-pi/2, pi/2], then the Taylor series to x^11
 // (error below 1e-7, far under one 16-bit step).
 export function dsin(x) {
-  let r = x - Math.floor(x / TAU + 0.5) * TAU;
+  let r = x - ifloor(x / TAU + 0.5) * TAU;
   if (r > PI / 2) r = PI - r;
   else if (r < -PI / 2) r = -PI - r;
   const q = r * r;
@@ -90,11 +122,11 @@ const dcos = (x) => dsin(x + PI / 2);
 // e^x: x = k ln 2 + r with |r| <= ln2 / 2, the series for e^r, times 2^k.
 export function dexp(x) {
   if (x < -700) return 0;
-  const k = Math.round(x / LN2);
+  const k = iround(x / LN2);
   const r = x - k * LN2;
   const s = 1 + r * (1 + (r / 2) * (1 + (r / 3) * (1 + (r / 4) * (1 + (r / 5) * (1 + (r / 6) * (1 + (r / 7) * (1 + (r / 8) * (1 + (r / 9) * (1 + r / 10)))))))));
   let p = 1;
-  for (let i = 0, b = k < 0 ? 0.5 : 2; i < Math.abs(k); i++) p *= b;
+  for (let i = 0, b = k < 0 ? 0.5 : 2; i < iabs(k); i++) p *= b;
   return s * p;
 }
 // ln x for x > 0: x = m 2^k with m in [0.75, 1.5) by exact halving and
@@ -143,7 +175,7 @@ function noise(seed) {
 }
 function seedOf(text) {
   let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  for (let i = 0; i < text.length; i++) h = imul32(h ^ text.charCodeAt(i), 16777619) >>> 0;
   return h;
 }
 
@@ -152,7 +184,7 @@ function seedOf(text) {
 // Biquad coefficients (the RBJ cookbook): lowpass, highpass, bandpass with a
 // peak of 1.
 function biquad(type, f, q) {
-  const w = (TAU * Math.min(f, R * 0.45)) / R;
+  const w = (TAU * imin(f, R * 0.45)) / R;
   const cw = dcos(w);
   const alpha = dsin(w) / (2 * q);
   const a0 = 1 + alpha;
@@ -184,14 +216,14 @@ function filter(x, [b0, b1, b2, a1, a2]) {
 const tame = (f) => (f > 4000 ? 4000 * dpow(f / 4000, 0.35) : f < 500 ? 500 * dpow(f / 500, 0.4) : f);
 
 
-const len = (s) => Math.max(1, Math.round(s * R));
+const len = (s) => imax(1, iround(s * R));
 // 0 to 1 along a raised cosine over n samples.
 const rise = (i, n) => (i >= n ? 1 : 0.5 - 0.5 * dcos((PI * i) / n));
 
 // Mix notes into one buffer: [[time in s, samples, gain], ...].
 function mix(events) {
   let n = 1;
-  for (const [t, x] of events) n = Math.max(n, len(t) + x.length);
+  for (const [t, x] of events) n = imax(n, len(t) + x.length);
   const out = new Float64Array(n);
   for (const [t, x, g = 1] of events) {
     const at = len(t);
@@ -207,10 +239,10 @@ function mix(events) {
 // vibrato [depth in semitones, rate in Hz].
 function partials(c, f, { parts, tau, attack = 0.003, glide = 0, glideTau = 0.012, vib = null, max = 2.5 }) {
   const t = tau * c.d;
-  const n = len(Math.min(max, attack + t * 7.5));
+  const n = len(imin(max, attack + t * 7.5));
   const out = new Float64Array(n);
   const A = len(attack);
-  const fade = len(Math.min(0.02, t));
+  const fade = len(imin(0.02, t));
   const gk = glide ? dexp(-1 / (glideTau * R)) : 0;
   for (const [ratio, amp, df] of parts) {
     if (!amp) continue;
@@ -225,7 +257,7 @@ function partials(c, f, { parts, tau, attack = 0.003, glide = 0, glideTau = 0.01
       let m = 1 + g;
       if (vib) m *= 1 + (semis(vib[0]) - 1) * dsin((TAU * vib[1] * i) / R) * rise(i, len(0.08));
       ph += (fr * m) / R;
-      ph -= Math.floor(ph);
+      ph -= ifloor(ph);
       out[i] += dsin(TAU * ph) * env * rise(i, A) * rise(n - 1 - i, fade);
       env *= k;
       g *= gk;
@@ -248,7 +280,7 @@ function burst(c, seconds) {
 function swish(c, f0, f1, dur, { q = 2, attack = 0.3, whistle = 0 } = {}) {
   const n = len(dur * dsqrt(c.d));
   const out = new Float64Array(n);
-  const A = Math.max(1, Math.round(n * attack));
+  const A = imax(1, iround(n * attack));
   let s1 = 0, s2 = 0, lp = 0, ph = 0;
   const k = 1 / q;
   const ratio = f1 / f0;
@@ -267,7 +299,7 @@ function swish(c, f0, f1, dur, { q = 2, attack = 0.3, whistle = 0 } = {}) {
     s1 = 2 * v1 - s1;
     s2 = 2 * v2 - s2;
     ph += fc / R;
-    ph -= Math.floor(ph);
+    ph -= ifloor(ph);
     const env = i < A ? rise(i, A) : 0.5 + 0.5 * dcos((PI * (i - A)) / (n - A));
     out[i] = (v1 * 2.2 + whistle * dsin(TAU * ph)) * env;
   }
@@ -296,7 +328,7 @@ function pulse(c, frames, { duty = c.duty, vib = 0, tail = 0.01 } = {}) {
   let ph = 0, vol = 0, semi = frames.length ? frames[0][0] || 0 : 0;
   const smooth = 1 - dexp(-1 / (0.0015 * R));
   for (let i = 0; i < n; i++) {
-    const fi = Math.floor(i / per);
+    const fi = ifloor(i / per);
     const fr = fi < frames.length ? frames[fi] : [null, 0];
     vol += ((fr[0] === null ? 0 : fr[1]) - vol) * smooth;
     // A rest keeps the last pitch while the volume falls.
@@ -305,9 +337,9 @@ function pulse(c, frames, { duty = c.duty, vib = 0, tail = 0.01 } = {}) {
     if (vib) f *= 1 + (semis(vib) - 1) * dsin((TAU * 6 * i) / R) * rise(i, len(0.1));
     const dt = f / R;
     // High notes lean to a square wave, which has no even harmonics.
-    const dy = duty + (0.5 - duty) * Math.min(1, Math.max(0, (f - 1500) / 2000));
+    const dy = duty + (0.5 - duty) * imin(1, imax(0, (f - 1500) / 2000));
     ph += dt;
-    ph -= Math.floor(ph);
+    ph -= ifloor(ph);
     let q = ph - dy;
     if (q < 0) q += 1;
     // A pulse of duty dy averages 2 dy - 1: taken off, so the frame steps of
@@ -325,9 +357,9 @@ function lfsr(c, frames, rate, { short = false } = {}) {
   let s = 0x4a3d, ph = 0, vol = 0, bit = 1;
   const smooth = 1 - dexp(-1 / (0.0015 * R));
   // The noise clock does not rise with the pitch (it would only hiss).
-  const step = (rate * Math.min(1, c.p)) / R;
+  const step = (rate * imin(1, c.p)) / R;
   for (let i = 0; i < n; i++) {
-    const fi = Math.floor(i / per);
+    const fi = ifloor(i / per);
     vol += ((fi < frames.length ? frames[fi] : 0) - vol) * smooth;
     ph += step;
     while (ph >= 1) {
@@ -344,7 +376,7 @@ function lfsr(c, frames, rate, { short = false } = {}) {
 // frame (the fall slows with the length control).
 function note(c, semi, count, v = 1, fall = 0) {
   const out = [];
-  for (let i = 0; i < count; i++) out.push([semi, Math.max(0, v - (fall / c.d) * i)]);
+  for (let i = 0; i < count; i++) out.push([semi, imax(0, v - (fall / c.d) * i)]);
   return out;
 }
 
@@ -512,31 +544,31 @@ const N = (t, s, o = {}) => ({ t, s, ...o });
 const notes = (list) => list.map(([t, s, o]) => N(t, s, o));
 // Tick's own tune: ratchets of clicks that speed up or slow down.
 function ratchet() {
-  const r2 = (x) => Math.round(x * 1000) / 1000;
-  const st = (m) => Math.round(1200 * log2(m)) / 100;
+  const r2 = (x) => iround(x * 1000) / 1000;
+  const st = (m) => iround(1200 * log2(m)) / 100;
   const startup = [];
   let t = 0;
   for (let i = 0; i < 10; i++) {
-    startup.push(N(r2(t), Math.round((st(0.55) + i * 1.32) * 100) / 100, { v: 0.55 + i * 0.05 }));
+    startup.push(N(r2(t), iround((st(0.55) + i * 1.32) * 100) / 100, { v: 0.55 + i * 0.05 }));
     t += 0.1 - i * 0.006;
   }
   startup.push(N(r2(t + 0.05), 0, { ring: true }), N(r2(t + 0.14), 7, { ring: true }));
   const reboot = [];
   t = 0;
   for (let i = 0; i < 7; i++) {
-    reboot.push(N(r2(t), Math.round((st(1.3) - i * 1.92) * 100) / 100, { v: 0.9 - i * 0.05 }));
+    reboot.push(N(r2(t), iround((st(1.3) - i * 1.92) * 100) / 100, { v: 0.9 - i * 0.05 }));
     t += 0.04 + i * 0.005;
   }
   t += 0.12;
   for (let i = 0; i < 7; i++) {
-    reboot.push(N(r2(t), Math.round((st(0.62) + i * 1.92) * 100) / 100, { v: 0.6 + i * 0.05 }));
+    reboot.push(N(r2(t), iround((st(0.62) + i * 1.92) * 100) / 100, { v: 0.6 + i * 0.05 }));
     t += 0.07 - i * 0.005;
   }
   reboot.push(N(r2(t), st(1.4), { ring: true }));
   const shutdown = [];
   t = 0;
   for (let i = 0; i < 12; i++) {
-    shutdown.push(N(r2(t), Math.round((st(1.3) - i * 1.8) * 100) / 100, { v: 0.8 - i * 0.04 }));
+    shutdown.push(N(r2(t), iround((st(1.3) - i * 1.8) * 100) / 100, { v: 0.8 - i * 0.04 }));
     t += 0.025 + i * 0.009;
   }
   shutdown.push(N(r2(t + 0.04), st(0.55), { knock: true }));
@@ -616,6 +648,39 @@ export const TUNES = {
   },
 };
 export const TUNE_IDS = Object.keys(TUNES);
+// The set each tune was written on: its notes are semitones from that set's
+// base. Played on another set, a tune moves by whole octaves (the melody
+// and rhythm are the same) to where most of its notes fall in that set's
+// comfortable range, the smallest move winning a tie; on its own set it
+// never moves.
+export const TUNE_HOME = { steps: 'wood', bloom: 'soft', fanfare: 'chip', chime: 'glass', ratchet: 'tick', breath: 'air', echo: 'soft', abacus: 'wood', beeper: 'chip' };
+const SET_RANGE = { tick: [1200, 5000], soft: [700, 3000], chip: [500, 3500], wood: [600, 4000], glass: [800, 4500], air: [700, 3500] };
+export function tuneShift(set, tune) {
+  if (TUNE_HOME[tune] === set) return 0;
+  const from = SETS[TUNE_HOME[tune]].base;
+  const [lo, hi] = SET_RANGE[set];
+  const all = PHRASES.flatMap((p) => TUNES[tune][p]);
+  let best = 0;
+  let bestFit = -1;
+  for (const k of [0, -1, 1, -2, 2]) {
+    const fit = all.filter((n) => {
+      const f = from * semis(n.s + 12 * k);
+      return f >= lo && f <= hi;
+    }).length;
+    if (fit > bestFit) {
+      bestFit = fit;
+      best = k;
+    }
+  }
+  // The octave chosen is counted from the tune's home base; on this set
+  // the notes are semitones from its own base.
+  return iround(12 * best + 12 * log2(from / SETS[set].base));
+}
+// A tune's notes for one phrase on one set, moved by tuneShift.
+function tuneNotes(set, tune, name) {
+  const k = tuneShift(set, tune);
+  return k ? TUNES[tune][name].map((n) => ({ ...n, s: n.s + k })) : TUNES[tune][name];
+}
 // Each set's own tune, when the theme does not choose one.
 export const SET_TUNE = { tick: 'ratchet', soft: 'bloom', chip: 'fanfare', wood: 'steps', glass: 'chime', air: 'breath' };
 export const PHRASES = ['confirm', 'back', 'startup', 'reboot', 'shutdown'];
@@ -645,25 +710,40 @@ function laid(list, slot, taus = PHRASE_TAU) {
     return { ...n, last, tau, vel, to: tied(n), target: targets.has(n), gain: shape * vel * (last && sorted.filter((m) => m.t === n.t).length > 1 ? 0.7 : 1) };
   });
 }
-// The notes a tie glides into are not struck again.
-const struck = (ns) => ns.filter((n) => !n.target);
-
+// Voices that cannot slide play a tie as a run: notes a minor third apart
+// from the tie's note to the note it leads to, quieter on the way, the last
+// struck in its turn, so a tune written for a sliding voice (Air, Chip) is
+// played whole. (No variant's tune on these sets has a tie.)
+function runs(list) {
+  const out = [];
+  list.forEach((n, i) => {
+    const to = n.tie ? list[i + 1] : null;
+    out.push(to ? { ...n, tie: false } : n);
+    if (!to) return;
+    const steps = imax(1, iround(iabs(to.s - n.s) / 3));
+    for (let j = 1; j < steps; j++) out.push({ t: n.t + ((to.t - n.t) * j) / steps, s: iround(n.s + ((to.s - n.s) * j) / steps), v: (n.v === undefined ? 1 : n.v) * 0.6 });
+  });
+  return out;
+}
 // Melodic sets: each note in the set's voice.
 function voicePhrase(voice, taus) {
-  return (c, list, slot) => mix(struck(laid(list, slot, taus)).map((n) => [n.t, voice(c, n, n.tau, slot), n.gain]));
+  return (c, list, slot) => mix(laid(runs(list), slot, taus).map((n) => [n.t, voice(c, n, n.tau, slot), n.gain]));
 }
 const PHRASE = {
   soft: voicePhrase((c, n, tau, slot) => soft(c, n.s, tau, slot === 'startup' ? { attack: 0.02, glide: -1 } : {}), SET_TAU.soft),
   wood: voicePhrase((c, n, tau) => marimba(c, n.s, tau), SET_TAU.wood),
   glass: voicePhrase((c, n, tau) => glass(c, n.s, tau), SET_TAU.glass),
-  // Tick: a click per note; the last ones ring, a knock is a low thud.
+  // Tick: a click per note; the last ones ring, a knock is a low thud. A
+  // tie's note is clicked in its turn. Its own Ratchet is plain clicks; any
+  // other tune is a melody, so every note rings a little to carry its pitch.
   tick: (c, list, slot) => {
     const RING = { confirm: 0.025, back: 0.03, startup: 0.14, reboot: 0.09, shutdown: 0.06 };
     const RUNG = { confirm: 0.012, back: 0.012, startup: 0.08, reboot: 0.05, shutdown: 0.03 };
     const ev = [];
-    for (const n of struck(laid(list, slot))) {
+    for (const n of laid(runs(list), slot)) {
       const f = c.base * semis(n.s);
       if (n.knock) ev.push([n.t, click(c, f, { q: 3, tau: 0.02, body: 0.9, gain: 0.7 })]);
+      else if (!c.own) ev.push([n.t, click(c, f, { q: 20, tau: 0.008, gain: n.vel })], [n.t, ring(c, f, RING[slot] * (n.last ? 1 : 0.6), 0.3 * n.vel)]);
       else if (n.ring || n.last) ev.push([n.t, click(c, f, { q: slot === 'startup' || slot === 'reboot' ? 20 : 14, tau: n.last ? 0.01 : 0.006, gain: n.vel })], [n.t, ring(c, f, n.last ? RING[slot] : RUNG[slot], n.last ? 0.3 : 0.25)]);
       else ev.push([n.t, click(c, f, { gain: n.vel })]);
     }
@@ -676,7 +756,7 @@ const PHRASE = {
     const sorted = laid(list, slot);
     const groups = [];
     for (const n of sorted.filter((m) => !m.target || !m.last)) {
-      const f = Math.round(n.t * 60);
+      const f = iround(n.t * 60);
       if (groups.length && groups[groups.length - 1].f === f) groups[groups.length - 1].ns.push(n);
       else groups.push({ f, ns: [n] });
     }
@@ -686,7 +766,7 @@ const PHRASE = {
       const to = g.ns[0].to;
       // A slide runs to its note's time, quick at first and slowing
       // (2^-k/10 of the way left after k frames).
-      const span = to ? Math.round(to.t * 60) - g.f : next ? next.f - g.f : HOLD[0];
+      const span = to ? iround(to.t * 60) - g.f : next ? next.f - g.f : HOLD[0];
       for (let k = 0; k < span; k++) {
         if (next && !to && span > 6 && k >= 3) {
           frames.push([null, 0]);
@@ -694,12 +774,12 @@ const PHRASE = {
         }
         const semi = to ? g.ns[0].s + ((to.s - g.ns[0].s) * (1 - pow2(-k / 10))) / (1 - pow2(-span / 10)) : g.ns[k % g.ns.length].s;
         const fall = to ? 0.022 : next ? 0.08 : HOLD[1];
-        frames.push([semi, Math.max(0, g.ns[0].vel - (fall / c.d) * k)]);
+        frames.push([semi, imax(0, g.ns[0].vel - (fall / c.d) * k)]);
       }
     });
     const lead = pulse(c, frames, { vib: slot === 'startup' ? 0.2 : 0 });
     const ev = [[0, lead]];
-    if (slot === 'startup') ev.push([7 * FRAME, pulse(c, frames.map(([s, v]) => [s, v * 0.35]), { duty: Math.min(0.5, c.duty + 0.2) })]);
+    if (slot === 'startup') ev.push([7 * FRAME, pulse(c, frames.map(([s, v]) => [s, v * 0.35]), { duty: imin(0.5, c.duty + 0.2) })]);
     if (slot === 'shutdown') ev.push([frames.length * FRAME - 0.05, lfsr(c, [0.4, 0.3, 0.2, 0.1, 0.05], 3000)]);
     return mix(ev);
   },
@@ -727,10 +807,9 @@ const PHRASE = {
 export function soundScore(name, settings) {
   if (!PHRASES.includes(name)) return null;
   const s = soundSettings(settings);
-  const tune = TUNES[s.tune];
-  return [...tune[name]]
+  return [...tuneNotes(s.set, s.tune, name)]
     .sort((a, b) => a.t - b.t || a.s - b.s)
-    .map((n) => ({ t: s.set === 'chip' ? Math.round(n.t * 60) / 60 : n.t, s: n.s }));
+    .map((n) => ({ t: s.set === 'chip' ? iround(n.t * 60) / 60 : n.t, s: n.s }));
 }
 
 // ---------------------------------------------------------------- finishing
@@ -819,12 +898,12 @@ function finish(x, s, name) {
   // Trim what is quieter than 40 dB under the peak at the end, and keep to
   // the slot's longest.
   let peak = 0;
-  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  for (const v of x) peak = imax(peak, iabs(v));
   if (!(peak > 0)) return new Float64Array(len(0.01));
   const floor = peak * dB(-40);
   let end = x.length - 1;
-  while (end > 0 && Math.abs(x[end]) < floor) end--;
-  const n = Math.min(x.length, end + len(0.008), len(SLOT_MAX[name]));
+  while (end > 0 && iabs(x[end]) < floor) end--;
+  const n = imin(x.length, end + len(0.008), len(SLOT_MAX[name]));
   x = x.slice(0, n);
   // Loudness to the slot's target, then a look-ahead limiter that keeps
   // every sample under the ceiling.
@@ -835,8 +914,8 @@ function finish(x, s, name) {
   // Raised-cosine fades: 1.5 ms in, 6 ms out (a quarter of the slot's longest
   // when that cut the tail), so the first and last samples are exactly zero.
   const cut = n === len(SLOT_MAX[name]) && end + len(0.008) > n;
-  const fin = Math.min(len(0.0015), n >> 2);
-  const fout = Math.min(len(cut ? SLOT_MAX[name] / 4 : 0.006), n >> 1);
+  const fin = imin(len(0.0015), n >> 2);
+  const fout = imin(len(cut ? SLOT_MAX[name] / 4 : 0.006), n >> 1);
   for (let i = 0; i < fin; i++) x[i] *= rise(i, fin);
   for (let i = 0; i < fout; i++) x[n - 1 - i] *= rise(i, fout);
   x[0] = 0;
@@ -846,16 +925,16 @@ function finish(x, s, name) {
 
 function limit(x, ceil) {
   const n = x.length;
-  if (!x.some((v) => Math.abs(v) > ceil)) return;
+  if (!x.some((v) => iabs(v) > ceil)) return;
   const w = len(0.002);
   const need = new Float64Array(n);
-  for (let i = 0; i < n; i++) need[i] = Math.abs(x[i]) > ceil ? ceil / Math.abs(x[i]) : 1;
+  for (let i = 0; i < n; i++) need[i] = iabs(x[i]) > ceil ? ceil / iabs(x[i]) : 1;
   // The smallest gain needed within 2 ms either side, then a 2 ms average:
   // never above what each sample needs, and no sudden steps.
   const low = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     let m = 1;
-    for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++) if (need[j] < m) m = need[j];
+    for (let j = imax(0, i - w); j <= imin(n - 1, i + w); j++) if (need[j] < m) m = need[j];
     low[i] = m;
   }
   let sum = 0;
@@ -865,17 +944,19 @@ function limit(x, ceil) {
     if (i - w >= 0) sum -= low[i - w];
     const at = i - half;
     if (at >= 0 && at < n) {
-      const count = Math.min(i, n - 1) - Math.max(0, i - w + 1) + 1;
+      const count = imin(i, n - 1) - imax(0, i - w + 1) + 1;
       x[at] *= sum / count;
     }
   }
-  for (let i = 0; i < n; i++) if (Math.abs(x[i]) > ceil) x[i] = x[i] > 0 ? ceil : -ceil;
+  for (let i = 0; i < n; i++) if (iabs(x[i]) > ceil) x[i] = x[i] > 0 ? ceil : -ceil;
 }
 
 // ---------------------------------------------------------------- the sounds
 
-// One built-in sound: Int16Array of mono samples at SFX_RATE.
-export function renderSound(name, settings) {
+// One built-in sound: Int16Array of mono samples at SFX_RATE. `notes`
+// replaces a tune phrase's notes (tests/sounds.test.mjs checks with it that
+// every note of a tune is heard).
+export function renderSound(name, settings, notes = null) {
   if (!SOUND_NAMES.includes(name)) throw new Error(`no sound ${name}`);
   const s = soundSettings(settings);
   const set = SETS[s.set];
@@ -887,10 +968,11 @@ export function renderSound(name, settings) {
     b,
     duty: 0.5 - 0.375 * b,
     rnd: noise(seedOf(`${s.set}/${name}`)),
+    own: TUNE_HOME[s.tune] === s.set,
   };
-  const x = finish(PHRASES.includes(name) ? PHRASE[s.set](c, TUNES[s.tune][name], name) : set[name](c), s, name);
+  const x = finish(PHRASES.includes(name) ? PHRASE[s.set](c, notes || tuneNotes(s.set, s.tune, name), name) : set[name](c), s, name);
   const out = new Int16Array(x.length);
-  for (let i = 0; i < x.length; i++) out[i] = Math.max(-32767, Math.min(32767, Math.round(x[i] * 32767)));
+  for (let i = 0; i < x.length; i++) out[i] = imax(-32767, imin(32767, iround(x[i] * 32767)));
   return out;
 }
 
@@ -930,7 +1012,7 @@ export function soundFacts(samples, rate = SFX_RATE) {
   const x = new Float64Array(samples.length);
   for (let i = 0; i < samples.length; i++) {
     x[i] = samples[i] / 32767;
-    peak = Math.max(peak, Math.abs(x[i]));
+    peak = imax(peak, iabs(x[i]));
     sum += x[i];
   }
   return {
@@ -946,4 +1028,4 @@ export function soundFacts(samples, rate = SFX_RATE) {
 
 // The oscillators and noise sources, for tests/sounds.test.mjs to hold to
 // their own properties (a pulse averages zero, noise has no offset).
-export const PRIMITIVES = { pulse, lfsr, swish, burst, noise, partials, FRAME };
+export const PRIMITIVES = { pulse, lfsr, swish, burst, noise, partials, FRAME, tuneNotes, ifloor, iround, iabs, imin, imax, imul32 };
