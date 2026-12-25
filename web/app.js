@@ -3,10 +3,11 @@
 // the right for the selected part or, with nothing selected, the theme.
 import * as K from './ui.js';
 import * as Z from './zoom.js';
+import * as S from './soundlib.js';
 
 const { state, el } = K;
 const $ = (id) => document.getElementById(id);
-let view = 'screen'; // or 'icons'
+let view = 'screen'; // or 'icons', 'sounds'
 let regions = [];
 let hover = null;
 
@@ -42,7 +43,7 @@ function buildTop() {
   menu.addEventListener('click', () => {
     const m = el('div', 'menu');
     const keys = el('div', 'menu-note');
-    keys.textContent = 'Keys: 1–4 screens, 5 icons, arrows move the focus, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
+    keys.textContent = 'Keys: 1–4 screens, 5 icons, 6 sounds, arrows move the focus, Enter, Backspace and M are the console\'s A, B and Menu, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
     m.append(keys);
     // The classic page only works with the local server (and is not in the
     // published image).
@@ -80,6 +81,7 @@ function go(e) {
     showScreen();
     K.setOverlay(e.overlay);
   } else if (e.screen === 'icons') showIcons();
+  else if (e.screen === 'sounds') showSounds();
   else if (e.screen) {
     showScreen();
     K.setScreen(e.screen);
@@ -96,6 +98,7 @@ function go(e) {
 const thumbs = [];
 let partsList;
 let libBtn;
+let sndBtn;
 function buildLeft() {
   const left = $('left');
   left.replaceChildren();
@@ -120,7 +123,9 @@ function buildLeft() {
   });
   libBtn = el('button', 'mini lib-link', 'Icon library  (5)');
   libBtn.addEventListener('click', showIcons);
-  ss.append(sg, libBtn);
+  sndBtn = el('button', 'mini lib-link', 'Sound library  (6)');
+  sndBtn.addEventListener('click', showSounds);
+  ss.append(sg, libBtn, sndBtn);
   const os = section('left', 'Over the screen');
   const og = el('div', 'overlays');
   for (const [id, name] of K.OVERLAY_LIST) {
@@ -131,7 +136,9 @@ function buildLeft() {
     b.title = `Show ${name} over the screen (click again to hide)`;
     b.addEventListener('click', () => {
       showScreen();
-      K.setOverlay(state.overlay === id ? 'none' : id);
+      const from = state.overlay;
+      K.setOverlay(from === id ? 'none' : id);
+      S.overlayChanged(from, state.overlay);
     });
     og.append(b);
     thumbs.push({ b, c, screen: null, overlay: id, kind: 'overlay', name });
@@ -154,6 +161,7 @@ function syncLeft() {
     }
   }
   if (libBtn) libBtn.setAttribute('aria-current', String(view === 'icons'));
+  if (sndBtn) sndBtn.setAttribute('aria-current', String(view === 'sounds'));
   partsList.replaceChildren(...K.partsOf(regions).map((p) => {
     const b = el('button', '', K.partTitle(p.id));
     b.type = 'button';
@@ -213,7 +221,7 @@ function buildStage() {
   const zoomBox = el('div', 'zoom');
   zoomBox.append(minus, zoomOut, plus, fit, one);
   overlayChip = el('span', 'chip-overlay');
-  bar.append(zoomBox, overlayChip, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows move the focus · Esc lets go'));
+  bar.append(zoomBox, overlayChip, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
 
   wrap = $('view-wrap');
   viewport = $('viewport');
@@ -426,7 +434,11 @@ function syncChip() {
   const x = el('button', '', '×');
   x.type = 'button';
   x.setAttribute('aria-label', 'Hide the overlay');
-  x.addEventListener('click', () => K.setOverlay('none'));
+  x.addEventListener('click', () => {
+    const from = state.overlay;
+    K.setOverlay('none');
+    S.overlayChanged(from, 'none');
+  });
   overlayChip.append(document.createTextNode(`Over it: ${K.OVERLAYS.find(([i]) => i === state.overlay)[1]}`), x);
 }
 
@@ -476,6 +488,7 @@ function showIcons() {
   K.select(null);
   $('view-wrap').hidden = true;
   $('stage-bar').hidden = true;
+  $('sounds').hidden = true;
   const lib = $('library');
   if (!lib.children.length) lib.append(K.iconLibrary());
   lib.hidden = false;
@@ -483,10 +496,28 @@ function showIcons() {
   syncLeft();
 }
 
+// The sound library, with the theme's Sounds section open beside it.
+function showSounds() {
+  view = 'sounds';
+  K.select(null);
+  K.setUi('group', 'Sounds');
+  buildInspector();
+  $('view-wrap').hidden = true;
+  $('stage-bar').hidden = true;
+  $('library').hidden = true;
+  const lib = $('sounds');
+  if (!lib.children.length) lib.append(S.soundLibrary());
+  lib.hidden = false;
+  K.syncControls();
+  syncLeft();
+}
+S.hooks.openLibrary = showSounds;
+
 function showScreen() {
   if (view === 'screen') return;
   view = 'screen';
   $('library').hidden = true;
+  $('sounds').hidden = true;
   $('view-wrap').hidden = false;
   $('stage-bar').hidden = false;
   applyZoom(state.ui.zoom);
@@ -582,11 +613,28 @@ K.on((what) => {
 
 K.wireKeys({
   onEscape: () => {
-    if (view === 'icons') showScreen();
+    if (view !== 'screen') showScreen();
     else K.select(null);
   },
   onIcons: showIcons,
   onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body),
+});
+
+// The console's buttons in the preview: the D-pad (the arrows, which the
+// page also uses to move the focus), A, B and Menu (Enter, Backspace, M).
+// Each plays what the console would play (soundlib.js); 6 opens the sound
+// library.
+const BUTTONS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', Backspace: 'b', m: 'menu', M: 'menu' };
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === '6') {
+    showSounds();
+    return;
+  }
+  const button = BUTTONS[e.key];
+  if (!button || view !== 'screen' || !(e.target === viewC || e.target === document.body)) return;
+  if (!e.key.startsWith('Arrow')) e.preventDefault();
+  S.press(button);
 });
 
 (async () => {

@@ -398,5 +398,15 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "wood",
+    "level": -4,
+    "pitch": -3,
+    "length": 110,
+    "bright": 40,
+    "space": 20,
+    "silent": []
   }
 }

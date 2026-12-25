@@ -83,7 +83,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const PAGE = `<!doctype html><meta charset="utf-8"><meta name="musth-token" content="off"><title>polish</title>
 <body><script type="module">import '/__polish/page.js';</script>`;
 
-function serve(web, port) {
+export function serve(web, port) {
   const srv = createServer(async (req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -138,7 +138,7 @@ async function findChrome() {
 // with the process on every way out (an error at start-up, Ctrl-C).
 const OFFLINE = ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-pings', '--disable-domain-reliability', '--disable-features=OptimizationHints,MediaRouter'];
 
-async function launch() {
+export async function launch() {
   const bin = await findChrome();
   const profile = await mkdtemp(join(tmpdir(), 'musth-polish-'));
   const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-gpu', ...OFFLINE, 'about:blank'], { stdio: 'ignore' });
@@ -199,7 +199,7 @@ async function connect(proc, profile, close, keep, bin, failed) {
   return { send, close, bin };
 }
 
-async function evaluate(b, expr) {
+export async function evaluate(b, expr) {
   const r = await b.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text} ${r.exceptionDetails.exception ? r.exceptionDetails.exception.description : ''}`);
   return r.result.value;

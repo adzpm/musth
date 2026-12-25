@@ -4,10 +4,10 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, soundCheck, themeFont, keepChecked } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, ownSlots, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, drawMenuPicture, drawWallpaper, drawSplashOps, SPLASH_OVERLAYS } from './render.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES, splashOps } from './scene.js';
-import { SOUNDS, wavSummary } from './wav.js';
+import { SOUNDS } from './wav.js';
 import { MAX_FONT_BYTES } from './ttf.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
@@ -67,7 +67,7 @@ export const state = {
   overlay: 'none',
   focus: { main: 0, content: 1, apps: 0, settings: 0, info: 0, passcode: 0 },
   part: null, // { id, name?, group? }
-  preview: { showTitle: false, playMotion: true, bluetooth: false, network: false },
+  preview: { showTitle: false, playMotion: true, bluetooth: false, network: false, sound: true },
   variants: [],
   // Page layout, kept between reloads.
   ui: { zoom: 'fit', open: {}, group: 'Colours' },
@@ -726,27 +726,28 @@ export function syncControls() {
 }
 on(() => syncControls());
 
-function track(row, sync, when) {
+export function track(row, sync, when) {
   syncers.add({ row, sync, when, born: performance.now(), seen: false });
   sync();
   row.hidden = when ? !when(state.theme) : false;
   return row;
 }
 
+// Rows of kinds another module draws (soundlib.js): kind -> (spec) => row.
+export const ROW_KINDS = {};
+
 // One control row from a definition spec [path, kind, label, options, when, note].
 export function specRow(spec) {
   const [path, kind, text, opts, when, note] = spec;
+  if (ROW_KINDS[kind]) return ROW_KINDS[kind](spec);
   if (kind === 'slot') return slotRow(path, text, when);
   if (kind === 'palette') return paletteEditor();
-  if (kind === 'sounds' || kind === 'bootSlots') {
+  if (kind === 'bootSlots') {
     const wrap = el('div', 'ctl-block');
     const lab = el('div', 'ctl-sub', text);
     if (note) lab.append(noteMark(note));
     wrap.append(lab);
-    if (kind === 'sounds') {
-      wrap.append(track(el('div', 'ctl-note', 'Plays only when the console\'s Navigation Sound (Configuration › Customisation) is set to Theme.'), () => {}));
-      for (const [name, title, when] of SOUNDS) wrap.append(soundRow(name, title, when));
-    } else for (const r of Object.keys(SPLASH_ROLES)) wrap.append(bootSlotRow(r, true));
+    for (const r of Object.keys(SPLASH_ROLES)) wrap.append(bootSlotRow(r, true));
     return wrap;
   }
   if (kind === 'fontOwn') return fontOwnRow(text, note);
@@ -1454,6 +1455,8 @@ function buildIndex() {
   for (const [o, n] of OVERLAY_LIST) index.push({ label: n, where: 'Over the screen', overlay: o });
   for (const [s, n] of SCREENS) index.push({ label: n, where: 'Screen', screen: s });
   index.push({ label: 'Icon library', where: 'Icons', screen: 'icons' });
+  index.push({ label: 'Sound library', where: 'Sounds', screen: 'sounds' });
+  for (const [n, title] of SOUNDS) index.push({ label: `${title} sound`, where: 'Sound library', screen: 'sounds' });
   index.push({ label: 'Scheme files', where: 'Files', group: 'Scheme files' });
   index.push({ label: 'Console', where: 'Send, capture, put back, remove', console: true });
   index.push({ label: 'Zoom', where: 'Preview', zoom: true });
@@ -2312,7 +2315,7 @@ function bytesToDataUrl(bytes, type) {
   return `data:${type};base64,${btoa(bin)}`;
 }
 
-function dataUrlBytes(url) {
+export function dataUrlBytes(url) {
   const bin = atob(url.slice(url.indexOf(',') + 1));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -2514,69 +2517,6 @@ async function chooseBootPicture(role) {
   }
 }
 
-// ---------------------------------------------------------------- sounds
-
-let playing = null;
-function soundRow(name, title, when) {
-  const row = el('div', 'ctl sound-row');
-  const lab = el('span', 'ctl-label', title);
-  lab.title = `${when} Written as sound/${name}.wav.`;
-  const box = el('div', 'ctl-input');
-  const info = el('span', 'sound-info');
-  const pick = el('button', 'mini', 'Choose…');
-  pick.type = 'button';
-  pick.addEventListener('click', () => chooseSound(name, title));
-  const play = el('button', 'mini', '▶');
-  play.type = 'button';
-  play.title = `Play ${title.toLowerCase()}`;
-  play.setAttribute('aria-label', `Play ${title.toLowerCase()}`);
-  play.addEventListener('click', () => {
-    // The page allows media only from blob: URLs (its Content Security Policy).
-    if (playing) {
-      playing.pause();
-      URL.revokeObjectURL(playing.src);
-    }
-    playing = new Audio(URL.createObjectURL(new Blob([dataUrlBytes(state.theme.sounds[name])], { type: 'audio/wav' })));
-    playing.play().catch((e) => fail(e));
-  });
-  const del = el('button', 'mini', '✕');
-  del.type = 'button';
-  del.title = `Remove ${title.toLowerCase()}`;
-  del.setAttribute('aria-label', `Remove ${title.toLowerCase()}`);
-  del.addEventListener('click', () => {
-    const next = copy(state.theme);
-    delete next.sounds[name];
-    commit(next);
-  });
-  box.append(info, pick, play, del);
-  row.append(lab, box);
-  return track(row, () => {
-    const url = state.theme.sounds[name];
-    const r = url ? soundCheck(url) : null;
-    info.textContent = r && !(r instanceof Error) ? wavSummary(r.info) : 'none';
-    play.disabled = !url;
-    del.disabled = !url;
-    row.classList.toggle('changed', Boolean(url));
-  });
-}
-
-async function chooseSound(name, title) {
-  const [file] = await pickFiles('audio/wav,audio/x-wav,.wav');
-  if (!file) return;
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const url = `data:audio/wav;base64,${bytesBase64(bytes)}`;
-    const r = soundCheck(url);
-    if (r instanceof Error) throw new Error(`${file.name} cannot be used: ${r.message}.`);
-    const next = copy(state.theme);
-    next.sounds[name] = r.url;
-    commit(next);
-    toast(`${title}: ${file.name} (${wavSummary(r.info)}; rebuilt as 16-bit PCM).`);
-  } catch (e) {
-    fail(e);
-  }
-}
-
 // ---------------------------------------------------------------- your font
 
 function fontOwnRow(text, note) {
@@ -2641,7 +2581,7 @@ async function chooseFont() {
   }
 }
 
-function bytesBase64(bytes) {
+export function bytesBase64(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);

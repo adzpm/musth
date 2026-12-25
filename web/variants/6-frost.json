@@ -624,5 +624,15 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "glass",
+    "level": -5,
+    "pitch": 4,
+    "length": 120,
+    "bright": 80,
+    "space": 45,
+    "silent": []
   }
 }

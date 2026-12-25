@@ -1087,5 +1087,15 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "soft",
+    "level": -4,
+    "pitch": -6,
+    "length": 150,
+    "bright": 25,
+    "space": 60,
+    "silent": []
   }
 }

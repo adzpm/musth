@@ -397,5 +397,15 @@
         }
       }
     }
+  },
+  "sound": {
+    "on": true,
+    "set": "tick",
+    "level": -4,
+    "pitch": 2,
+    "length": 70,
+    "bright": 75,
+    "space": 0,
+    "silent": []
   }
 }
