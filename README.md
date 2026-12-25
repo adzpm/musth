@@ -957,7 +957,8 @@ guarantee, do not use on untrusted font files". So:
 
 Drawing the console's way is bounded as it goes: the glyph rasteriser
 counts its work inside its loops and leaves out a letter past its limit,
-and one redraw of the preview stops after 1.5 seconds of drawing (the
+the SVG port does the same for an icon (the browser draws one past its
+limit, with a note), and one redraw of the preview stops after 1.5 seconds of drawing (the
 letters it had no time for come in the next frame). A font that keeps a
 redraw over its time is shown in a stand-in font from then on, with a
 note; the browser is not given it either, as it can be as slow there.

@@ -441,3 +441,29 @@ test('an icon can never hold the page: hostile SVGs are refused, quickly', () =>
   for (const c of cases) assert.equal(renderSvg(c, 34, 34), null);
   assert.ok(performance.now() - t0 < 5000, 'refused within the time limit');
 });
+
+// Stroked curves cost the stroker and the rasteriser's curve splitting even
+// off the canvas, where there are no cells to count: that work is counted
+// too, so 13,000 looping cubics (an icon well under the 256 KB limit) stop
+// at the work limit instead of taking half a second per size; and all the
+// icons of one redraw together stop at its time (exact/deadline.js).
+test('icons: curve work is counted, and a redraw stops at its time', async () => {
+  const { redraw, OutOfTime } = await import('../web/exact/deadline.js');
+  const loops = (n, at = 'M12 200', join = 'round') => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="${join}" stroke-linecap="round" d="${at}${'c18 -18 -18 -18 0 0'.repeat(n)}"/></svg>`;
+  for (const at of ['M12 200', 'M12 12']) {
+    for (const size of [24, 140]) {
+      const t0 = performance.now();
+      assert.equal(renderSvg(loops(13000, at), size, size), null);
+      assert.ok(performance.now() - t0 < 400, `${at} at ${size} px stops at the work limit`);
+    }
+  }
+  // Icons under the work limit, many of them: the redraw stops at its time
+  // with OutOfTime (the page draws the rest another way for that frame).
+  const t0 = performance.now();
+  let drawn = 0;
+  assert.throws(() => redraw(() => {
+    for (let i = 0; i < 400; i++) if (renderSvg(loops(60 + (i % 40), 'M12 12', 'bevel'), 24 + (i % 7), 24)) drawn++;
+  }, 150), OutOfTime);
+  assert.ok(drawn > 0, 'icons were drawn until the time ran out');
+  assert.ok(performance.now() - t0 < 600, 'the redraw stopped at its time');
+});

@@ -12,7 +12,7 @@ import { tinyTtf } from './exact/stbtt.js';
 import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt.js';
 import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
-import { redraw } from './exact/deadline.js';
+import { redraw, OutOfTime } from './exact/deadline.js';
 import { renderSvg, svgTargetSize, svgSize } from './exact/plutovg.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
@@ -226,12 +226,23 @@ function path2d(d) {
 
 // An SVG drawn the console's way (plutosvg, web/exact/plutovg.js) at w x h,
 // kept for the next frame; null when it uses what the port does not draw.
+// LATE when the redraw ran out of time (exact/deadline.js) before the icon
+// was drawn: the browser draws it in that frame, and the next frame tries
+// again.
 const svgPixelCache = new Map();
-function svgPixels(text, w, h) {
+const LATE = Symbol('late');
+function svgPixels(ctx, text, w, h) {
   const key = `${w}x${h}|${text}`;
   let px = svgPixelCache.get(key);
   if (px === undefined) {
-    px = renderSvg(text, w, h);
+    try {
+      px = renderSvg(text, w, h);
+    } catch (e) {
+      if (!(e instanceof OutOfTime)) throw e;
+      note(ctx, 'This frame ran out of time, so some icons are drawn by the browser until the next one.');
+      if (iconEnv) iconEnv.animating = true;
+      return LATE;
+    }
     keep(svgPixelCache, key, px, 600);
   }
   return px;
@@ -249,8 +260,9 @@ export function drawIcon(ctx, icon, x, y, size, color, stroke, baked = false) {
     const s = Math.max(1, Math.round(size));
     const c = baked ? color : '#ffffff';
     const text = !Array.isArray(icon) && icon.filled ? filledSvg(icon, c) : iconSvg(Array.isArray(icon) ? icon : icon.parts, stroke, c);
-    const px = svgPixels(text, s, s);
-    if (px) ctx.pixels(px, Math.round(x), Math.round(y), baked ? null : color);
+    const px = svgPixels(ctx, text, s, s);
+    if (px === LATE) ctx.approx({ x, y, w: size, h: size }, (c) => drawIcon(c, icon, x, y, size, color, stroke));
+    else if (px) ctx.pixels(px, Math.round(x), Math.round(y), baked ? null : color);
     return;
   }
   const box = Array.isArray(icon) ? 24 : icon.box;
@@ -310,13 +322,13 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
     const native = text && svgSize(text);
     if (native) {
       const [w, h] = svgTargetSize(Math.trunc(native[0]), Math.trunc(native[1]), Math.round(slot));
-      const px = svgPixels(text, w, h);
-      if (px) {
+      const px = svgPixels(ctx, text, w, h);
+      if (px && px !== LATE) {
         ctx.pixels(px, Math.round(x + slot / 2 - w / 2), Math.round(y + slot / 2 - h / 2), tint ? colour : null);
         return;
       }
-    }
-    note(ctx, 'One of your SVG icons uses features the preview does not draw the console’s way; the browser draws it.');
+      if (px !== LATE) note(ctx, 'One of your SVG icons uses features the preview does not draw the console’s way, or takes too much work to draw; the browser draws it.');
+    } else note(ctx, 'One of your SVG icons uses features the preview does not draw the console’s way; the browser draws it.');
   } else note(ctx, 'Your PNG icons are drawn by the browser for now, not yet the console’s way.');
   const size = user.kind === 'png' ? pngSlot : slot;
   const cx = x + slot / 2;

@@ -15,6 +15,8 @@
 // images) returns null, and the caller says the icon is not drawn the
 // console's way.
 
+import { checkTime, OutOfTime } from './deadline.js';
+
 const f = Math.fround;
 
 // ---------------------------------------------------------------- float helpers
@@ -537,6 +539,7 @@ class Border {
     this.movable = movable;
   }
   cubicTo(c1, c2, to) {
+    spend(3);
     this.pts.push({ x: c1.x, y: c1.y }, { x: c2.x, y: c2.y }, { x: to.x, y: to.y });
     this.tags.push(TAG_CUBIC, TAG_CUBIC, TAG_ON);
     this.movable = false;
@@ -553,6 +556,7 @@ class Border {
     a1.x += a0.x;
     a1.y += a0.y;
     for (let i = 1; i <= arcs; i++) {
+      spend();
       const a3 = fromPolar(radius, angleStart + idiv(i * angleDiffv, arcs));
       const a2 = { x: mulFix(a3.y, coef), y: mulFix(-a3.x, coef) };
       a3.x += center.x;
@@ -762,6 +766,9 @@ class Stroker {
     const set = (i, p) => { stack[i].x = p.x; stack[i].y = p.y; };
     set(0, to); set(1, c2); set(2, c1); set(3, this.center);
     while (arc >= 0) {
+      // A split of the stroker costs several of the rest (angles, polar
+      // points, two border curves): it counts for 16.
+      spend(16);
       const ang = { in: this.angleIn, mid: this.angleIn, out: this.angleIn };
       if (arc < limit && !cubicSmallEnough(stack, arc, ang)) {
         if (this.firstPoint) this.angleIn = ang.in;
@@ -1281,6 +1288,7 @@ function rasterize(o, w, h, evenOdd) {
     renderLine(tx1, ty1, tx2, ty2);
   };
   const lineTo = (x2, y2) => {
+    spend();
     if (!ras.clipping) renderLine(ras.x, ras.y, x2, y2);
     else {
       const f1 = ras.clip_flags, f2 = clipFlags(x2, y2);
@@ -1318,6 +1326,7 @@ function rasterize(o, w, h, evenOdd) {
     stack[1].x = UPSCALE(c2.x); stack[1].y = UPSCALE(c2.y);
     stack[2].x = UPSCALE(c1.x); stack[2].y = UPSCALE(c1.y);
     stack[3].x = ras.x; stack[3].y = ras.y;
+    spend();
     const all = (cmp) => [0, 1, 2, 3].every((k) => cmp(TRUNC(stack[k].y)));
     if (all((t) => t >= ras.max_ey) || all((t) => t < ras.min_ey)) {
       if (ras.clipping) ras.clip_flags = clipFlags(stack[0].x, stack[0].y);
@@ -1326,6 +1335,7 @@ function rasterize(o, w, h, evenOdd) {
       return;
     }
     for (;;) {
+      spend();
       let split = false;
       const a = stack[arc], b1 = stack[arc + 1], b2 = stack[arc + 2], a3 = stack[arc + 3];
       const dx = a3.x - a.x, dy = a3.y - a.y;
@@ -1620,24 +1630,35 @@ function shapeBody(el, a, num, p) {
 export function renderSvg(text, w, h) {
   // Whatever an icon holds, the port either draws it or says no: anything
   // that throws is a refusal, and the page falls back and says so.
+  // A redraw over its time (deadline.js) is not a refusal: OutOfTime goes
+  // to the caller, which draws the icon another way for that frame.
   budget = WORK;
   try {
     return renderSvgOrThrow(text, w, h);
-  } catch {
+  } catch (e) {
+    if (e instanceof OutOfTime) throw e;
     return null;
   } finally {
     budget = Infinity;
   }
 }
 
-// The work one icon may take: rasteriser cells, outline and stroker points.
-// Past it the icon is refused (the page falls back and says so), so no
-// icon can hold the page, whatever it holds. Ordinary icons use a few
-// thousand at the largest size the page draws (140 px).
+// The work one icon may take, counted everywhere the port loops: outline
+// points, the stroker's lines, curves, arcs and curve splits, the
+// rasteriser's lines, curve splits and cells. Past it the icon is refused
+// (the page falls back and says so), so no icon can hold the page, whatever
+// it holds. Ordinary icons use a few thousand at the largest size the page
+// draws (140 px). The clock of the redraw is checked every 1024 units, so
+// all the icons of one redraw together are held to its time too.
 const WORK = 100000;
 let budget = Infinity;
-function spend() {
-  if (--budget < 0) throw new Error('icon too costly to draw');
+let tick = 0;
+function spend(n = 1) {
+  if ((budget -= n) < 0) throw new Error('icon too costly to draw');
+  if ((tick += n) >= 1024) {
+    tick = 0;
+    checkTime();
+  }
 }
 
 // Outline coordinates past this (in pixels) are refused, well before the
