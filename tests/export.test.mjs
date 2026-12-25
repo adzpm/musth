@@ -3052,7 +3052,7 @@ test('variant icons: equal visual weight within a row (stroke width of outlines,
   }
 });
 
-test('variant icons: no detail fades at the size the variant draws it (every piece reaches 60 % somewhere)', async () => {
+test('variant icons: no detail fades at the size the variant draws it (every ink piece reaches 60 % somewhere, every counter and cut-out mark stays 60 % open somewhere)', async () => {
   const floor = DESIGN_FILE.icons.detailFloor;
   const seen = new Map();
   for (const { file, t } of await designed()) {
@@ -3060,7 +3060,7 @@ test('variant icons: no detail fades at the size the variant draws it (every pie
       for (const i of row.icons) {
         const k = `${JSON.stringify(i.icon.parts)}@${i.size}`;
         if (!seen.has(k)) seen.set(k, R.faintestDetail(i.icon, i.size));
-        assert.ok(seen.get(k) >= floor, `${file}: ${row.id} ${i.key} at ${i.size} px: a detail reaches only ${seen.get(k).toFixed(2)}`);
+        assert.ok(seen.get(k) >= floor, `${file}: ${row.id} ${i.key} at ${i.size} px: a detail (an ink piece, or a counter or cut-out mark) reaches only ${seen.get(k).toFixed(2)}`);
       }
     }
   }

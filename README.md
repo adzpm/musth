@@ -806,7 +806,8 @@ centred on its label's cap height within a pixel, and each drawn button
 mark centred in its circle within a quarter unit; equal weight within every
 row, the status row included (stroke width of outlines, or the share of the
 box a solid disc fills, at most 1.35 apart); and no detail that fades at the
-size drawn (every piece of an icon reaches 60 % coverage somewhere). The
+size drawn (every piece of an icon reaches 60 % coverage somewhere, and
+every counter or mark cut out of a solid shape stays 60 % open somewhere). The
 shipped path data is checked against hashes pinned beside the source files.
 `tools/icon-geom.mjs` measures the paths without a browser.
 

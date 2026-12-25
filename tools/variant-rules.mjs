@@ -503,7 +503,9 @@ export function iconWeight(icon, form) {
 }
 
 // The faintest detail of an icon drawn at `size` px: the lowest, over its
-// connected pieces, of the strongest coverage each piece reaches.
+// connected ink pieces, of the strongest coverage each reaches, and over the
+// holes it encloses (counters, marks cut out of a disc), of how open each
+// stays at its most open pixel.
 export function faintestDetail(icon, size) {
   return Math.min(...pieceStrength(icon, size).map((p) => p.best));
 }

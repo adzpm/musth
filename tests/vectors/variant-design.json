@@ -11,7 +11,7 @@
   "weightRatio": 1.35,
   "weightWhy": "Outline icons all draw a 1-unit line, but corners, dots and small solid parts make some read heavier; within a row the heaviest is at most 1.35 times the lightest. The heaviest outline is the game file (file-play: a page with a solid play mark, 1.32 times the clock); every row is checked, the status row included. Solid discs are compared by how much of the box they fill.",
   "detailFloor": 0.6,
-  "detailWhy": "The console renders each icon straight at its size; a detail whose best pixel stays under 60 % coverage reads as a smudge. The four buttons of the game controller are the smallest pieces."
+  "detailWhy": "The console renders each icon straight at its size; a detail whose best pixel stays under 60 % coverage reads as a smudge, and a counter or a mark cut out of a disc that never opens to 60 % reads as filled. The four buttons of the game controller are the smallest ink pieces; the button letters cut out of their discs are the cut-outs."
  },
  "optical": {
   "bound": 0.5,

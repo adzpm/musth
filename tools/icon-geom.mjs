@@ -285,45 +285,57 @@ export function ink(icon, res = 512) {
 }
 
 // Details that fade: the icon's ink split into connected pieces on a fine
-// raster; for each piece, the strongest pixel it reaches when the icon is
-// drawn at `size` px. A piece whose best pixel stays faint is a detail the
-// panel does not show. Pieces under a quarter of a square unit are left out.
+// raster, and so is the paper it encloses (counters and marks cut out of a
+// solid shape: paper not connected to the box's edge). For each ink piece,
+// the strongest coverage it reaches when the icon is drawn at `size` px; for
+// each enclosed hole, the most open it stays (1 minus the weakest coverage
+// over it). A piece whose best pixel stays faint, or a hole that never
+// opens, is a detail the panel does not show. Pieces and holes under a
+// quarter of a square unit are left out.
 export function pieceStrength(icon, size, res = 256) {
   const fine = coverage(icon, res, 1);
-  const label = new Int32Array(res * res).fill(-1);
-  const pieces = [];
-  for (let s = 0; s < res * res; s++) {
-    if (!fine[s] || label[s] >= 0) continue;
-    const id = pieces.length;
-    const stack = [s];
-    label[s] = id;
-    const cells = [];
-    while (stack.length) {
-      const q = stack.pop();
-      cells.push(q);
-      const r = Math.floor(q / res), c = q % res;
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const rr = r + dr, cc = c + dc;
-        if (rr < 0 || cc < 0 || rr >= res || cc >= res) continue;
-        const t = rr * res + cc;
-        if (fine[t] && label[t] < 0) {
-          label[t] = id;
-          stack.push(t);
+  const components = (want) => {
+    const label = new Int32Array(res * res).fill(-1);
+    const out = [];
+    for (let s = 0; s < res * res; s++) {
+      if (Boolean(fine[s]) !== want || label[s] >= 0) continue;
+      const stack = [s];
+      label[s] = out.length;
+      const cells = [];
+      let edge = false;
+      while (stack.length) {
+        const q = stack.pop();
+        cells.push(q);
+        const r = Math.floor(q / res), c = q % res;
+        if (r === 0 || c === 0 || r === res - 1 || c === res - 1) edge = true;
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const rr = r + dr, cc = c + dc;
+          if (rr < 0 || cc < 0 || rr >= res || cc >= res) continue;
+          const t = rr * res + cc;
+          if (Boolean(fine[t]) === want && label[t] < 0) {
+            label[t] = out.length;
+            stack.push(t);
+          }
         }
       }
+      out.push({ cells, edge });
     }
-    pieces.push(cells);
-  }
+    return out;
+  };
   const cov = coverage(icon, size, 8);
   const k = size / res;
+  const at = (q) => cov[Math.floor(Math.floor(q / res) * k) * size + Math.floor((q % res) * k)];
   // Specks of a few samples where two edges meet are not details.
   const min = (res / icon.box) ** 2 / 4;
-  return pieces.filter((cells) => cells.length >= min).map((cells) => {
+  const ink = components(true).filter((p) => p.cells.length >= min).map(({ cells }) => {
     let best = 0;
-    for (const q of cells) {
-      const v = cov[Math.floor(Math.floor(q / res) * k) * size + Math.floor((q % res) * k)];
-      if (v > best) best = v;
-    }
-    return { cells: cells.length, best };
+    for (const q of cells) best = Math.max(best, at(q));
+    return { kind: 'ink', cells: cells.length, best };
   });
+  const holes = components(false).filter((p) => !p.edge && p.cells.length >= min).map(({ cells }) => {
+    let best = 0;
+    for (const q of cells) best = Math.max(best, 1 - at(q));
+    return { kind: 'hole', cells: cells.length, best };
+  });
+  return [...ink, ...holes];
 }
