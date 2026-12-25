@@ -358,7 +358,8 @@ The rules:
   folder to a `/tmp/musth-…` file, read back and removed; the script refuses
   links, files over the size limit (2 MB for a font, 256 KB for an icon)
   and files that do not start like a font or an icon, and the page checks a
-  font as it checks your own font and an SVG as it checks your own icon.
+  font as it checks your own font and rebuilds an SVG as it rebuilds your
+  own icon (only the rebuilt form is kept and drawn).
   Nothing read is put in the theme, the kept draft, an export or a saved
   file, and nothing is sent anywhere. What is read belongs to the connection
   it was read on: when the console is unplugged, forgotten or replaced, all
