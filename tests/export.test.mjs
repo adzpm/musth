@@ -1627,6 +1627,18 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       for (const card of cutOps.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && (o.x < 0 || o.x + o.w > 640))) {
         assert.ok(!cutOps.some((o) => o.name === card.name && (o.op === 'icon' || o.op === 'text')), `${card.name} is cut and plain`);
       }
+      // The focused card is never plain, wherever the strip is moved.
+      for (const x of [-320, -300, 300, 320]) {
+        const moved = { ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tiles: { ...tiles, x } } } } };
+        const o = sceneOps(moved, 2, (sl) => col(t, sl));
+        assert.ok(o.some((op) => op.part === 'picTileFocus' && op.op === 'icon') && o.some((op) => op.part === 'picTileFocus' && op.op === 'text'), `moved ${x}: the focused card keeps its icon and name`);
+      }
+      // The names share one line, the focused card's too, however much it grows.
+      for (const grow of [0, 20, 36, 60]) {
+        const g = { ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tileFocus: { grow } } } } };
+        const names = sceneOps(g, 2, (sl) => col(t, sl)).filter((op) => op.op === 'text' && TILE_PARTS.has(op.part));
+        assert.equal(new Set(names.map((n) => n.y + n.h)).size, 1, `grow ${grow}: names on one line`);
+      }
       // A growing focused card pushes its neighbours out: every gap stays the gap.
       for (const grow of [0, 15, 20, 36, 60]) {
         const rects = sceneOps({ ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tileFocus: { grow } } } } }, 2, (sl) => col(t, sl))
@@ -1646,7 +1658,19 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       const ops = sceneOps(t, 4, (sl) => col(t, sl));
       assert.ok(ops.some((o) => o.op === 'text' && o.text.startsWith('> ') && o.part === 'picTileFocus'), 'the focused row is marked');
       // The other rows keep the mark's room, so the names stay in one column.
-      for (const o of ops.filter((x) => x.op === 'text' && x.part === 'picTiles')) assert.ok(o.text.startsWith('  ') && o.text[2] !== ' ', o.text);
+      // The other rows keep the mark's room by its measured width in the theme
+      // font, not by spaces, so the names stay in one column in any font.
+      const focusRow = ops.find((x) => x.op === 'text' && x.part === 'picTileFocus');
+      for (const o of ops.filter((x) => x.op === 'text' && x.part === 'picTiles')) {
+        assert.equal(o.indent, '> ', o.text);
+        assert.equal(o.x, focusRow.x);
+        assert.ok(!o.text.startsWith(' '), o.text);
+      }
+      // Lato is proportional: two spaces are narrower than "> ", the width
+      // the renderer indents by is the mark's own.
+      const lato = new Uint8Array(await readFile(join(root, 'web', 'fonts', 'lato', 'Lato-Regular.ttf')));
+      const { textAdvance } = await import('../tools/variant-rules.mjs');
+      assert.ok(Math.abs(textAdvance(lato, '  ', 20) - textAdvance(lato, '> ', 20)) > 2);
     }
   }
   // A pattern that does not fit these drawings is named.

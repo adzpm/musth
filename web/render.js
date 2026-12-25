@@ -1436,8 +1436,11 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
       ctx.fillStyle = o.colour;
       ctx.fillRect(o.x, o.y, o.w, o.h);
     } else if (o.op === 'text') {
-      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
-      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+      // `indent`: start after the width of that text in the theme font (a
+      // list's rows without the mark keep its room).
+      const dx = o.indent ? textWidth(ctx, env, o.indent, o.size) : 0;
+      const x = o.align === 'left' ? o.x + dx : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w - dx);
     } else if (o.op === 'icon') {
       drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour);
     } else if (o.op === 'image' && imgs.backdrop) {

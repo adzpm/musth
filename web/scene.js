@@ -472,16 +472,34 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
           alpha: on ? fp.fillAlpha : p.fillAlpha, border: on ? fp.border : p.border, borderColour: col(on ? 'pic.tileFocus.border' : 'pic.tile.border'),
         });
         const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
-        // In a list the other rows keep the mark's room (as spaces), so the
-        // names stay in one column, as a terminal menu's gutter does.
-        const gutter = !fp.marker ? '' : on ? fp.marker : p.rule === 'column' ? ' '.repeat(fp.marker.length) : '';
-        const name = gutter + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
+        // In a list the other rows keep the mark's room, so the names stay in
+        // one column, as a terminal menu's gutter does: the renderer indents
+        // them by the mark's width measured in the theme font (`indent`).
+        const indent = fp.marker && !on && p.rule === 'column' ? fp.marker : '';
+        const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
         // A carousel card cut by the screen edge is a plain card: a piece
-        // of an icon or of a word reads as a mistake.
-        const cut = p.rule === 'carousel' && (x < 0 || x + w > W);
-        const box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name));
+        // of an icon or of a word reads as a mistake. The focused card is
+        // never plain, wherever the strip is moved.
+        const cut = p.rule === 'carousel' && !on && (x < 0 || x + w > W);
+        let box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name));
+        // The carousel's names share one line: the focused card grows, but
+        // its name stays where its neighbours' names are.
+        if (p.rule === 'carousel' && on && grow && box.label) {
+          const line = tileContent(p, pos.x, pos.y, pos.w, pos.h, 0, true).label;
+          // The icon moves up, or shrinks, to stay clear of the name; where it
+          // cannot, the name keeps its own place.
+          const room = line ? line.y - 2 - (y + 3) : 0;
+          if (line && (!box.icon || room >= 8)) {
+            let icon = box.icon;
+            if (icon && icon.y + icon.size > line.y - 2) {
+              const size = Math.min(icon.size, room);
+              icon = { x: x + Math.round((w - size) / 2), y: Math.max(y + 3, line.y - 2 - size), size };
+            }
+            box = { icon, label: { ...box.label, y: line.y } };
+          }
+        }
         if (box.icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...box.icon, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
-        if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
+        if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, ...(indent ? { indent } : {}), colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
     } else if (l.kind === 'dots') {
       const n = MENU_ITEMS.length;
