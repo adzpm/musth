@@ -650,7 +650,9 @@ function drawCounter(ctx, t, L, env, focus, n) {
   label(ctx, env, text, size, x + inset, y, h, col(t, 'counter.text'), 'left');
 }
 
-function drawBoxArt(ctx, t, L) {
+// Where the box art panel sits on the content list: 15 px from the list,
+// the screen edge, the header and the footer, 3:4, centred in that room.
+export function boxArtBox(t, L = layout(t)) {
   const { w: W, h: H } = SCREEN;
   const left = t.boxart.listWidth;
   const pad = 15;
@@ -663,8 +665,11 @@ function drawBoxArt(ctx, t, L) {
     h = availH;
     w = Math.round((h * 3) / 4);
   }
-  const x = W - pad - w;
-  const y = top + Math.floor((availH - h) / 2);
+  return { x: W - pad - w, y: top + Math.floor((availH - h) / 2), w, h };
+}
+
+function drawBoxArt(ctx, t, L) {
+  const { x, y, w, h } = boxArtBox(t, L);
   const r = L.boxart.radius;
   // A neutral stand-in for box art: soft bands, no real artwork.
   ctx.save();

@@ -9,7 +9,7 @@ import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '.
 import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
-import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS } from '../web/scene.js';
+import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS, templateLayers } from '../web/scene.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -2276,4 +2276,218 @@ test('a kept draft\'s own font is asked about once per tab, by a hash of its byt
   const bad = edit(lato, { hhea: () => new Uint8Array(0) });
   rememberFontAnswer(first, await fontHash(bad), true);
   assert.equal(normalize({ font: { id: 'own', own: fontUrl(bad) } }).font.own, '');
+});
+
+// ---------------------------------------------------------------- bundled variants: design rules
+
+// The rules the nine variants are held to (tools/variant-rules.mjs), with
+// their intent in tests/vectors/variant-design.json: unit, type scale, and
+// every named colour with its role and OKLCH. They assert rules, not
+// pixels: a variant may change as long as it keeps them.
+const R = await import('../tools/variant-rules.mjs');
+const { oklch: fromOklch, contrast: ratio, over: overlay } = await import('../tools/colour.mjs');
+const { lineBox, fontMetrics, boxArtBox } = await import('../web/render.js');
+const { fontById } = await import('../web/fonts.js');
+const DESIGN = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-design.json'), 'utf8')).variants;
+
+async function designed() {
+  const out = [];
+  for (const [file, t] of await bundledVariants()) {
+    const raw = JSON.parse(await readFile(join(root, 'web', 'variants', file), 'utf8'));
+    out.push({ file, t, raw, d: DESIGN[file] });
+  }
+  return out;
+}
+
+test('variant palettes: every named colour has a role and is the OKLCH colour its design names', async () => {
+  const vs = await designed();
+  assert.deepEqual(vs.map((v) => v.file).sort(), Object.keys(DESIGN).sort());
+  for (const { file, t, d } of vs) {
+    assert.deepEqual(t.colors.map((c) => c.id).sort(), Object.keys(d.colours).sort(), file);
+    for (const c of t.colors) {
+      const want = d.colours[c.id];
+      assert.ok(want.roles.length > 0, `${file}: ${c.name} has a role`);
+      assert.equal(c.value, fromOklch(...want.oklch), `${file}: ${c.name} is OKLCH ${want.oklch}`);
+      assert.equal(c.name, want.name, `${file}: ${c.id}`);
+    }
+  }
+});
+
+test('variant colours: every part links to a named colour, none is unused, none is a near-duplicate', async () => {
+  for (const { file, t, raw } of await designed()) {
+    assert.deepEqual(R.stray(t), [], `${file}: colours not from the palette`);
+    assert.deepEqual(R.unusedColours(t), [], `${file}: unused named colours`);
+    assert.deepEqual(R.nearDuplicates(t), [], `${file}: near-duplicates`);
+    for (const k of Object.keys(raw.overrides || {})) assert.ok(SLOTS[k] && SLOTS[k].alpha, `${file}: ${k} is an own colour, not an opacity`);
+  }
+});
+
+test('variant contrast: every text, icon and indicator clears its floor against what is really behind it', async () => {
+  for (const { file, t, d } of await designed()) {
+    const pairs = R.textPairs(t);
+    const faults = pairs.filter((p) => p.ratio < R.FLOOR[p.kind] && !d.exceptions[p.what]);
+    assert.deepEqual(faults.map((p) => `${p.what}: ${p.fg} on ${p.bg} ${p.ratio.toFixed(2)}:1`), [], file);
+    // A documented exception must still be in use, or it goes.
+    for (const what of Object.keys(d.exceptions)) assert.ok(pairs.some((p) => p.what === what && p.ratio < R.FLOOR[p.kind]), `${file}: stale exception ${what}`);
+  }
+});
+
+test('variant focus: the focused row differs by lightness, not by hue alone', async () => {
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    for (const y of [L.content.y + 4, L.content.y + L.content.height - 4]) {
+      for (const bg of R.wallAt(t, 'settings', [y])) {
+        const row = overlay(col(t, 'item.fill'), t.list.panelAlpha, bg);
+        const focus = overlay(col(t, 'focusItem.fill'), t.list.focusFill, row);
+        const fill = ratio(focus, row);
+        const mark = t.list.mark !== 'none' && t.list.markWidth >= 2 ? ratio(col(t, 'focusItem.mark'), focus) : 1;
+        const text = ratio(col(t, 'focusItem.text'), col(t, 'item.text'));
+        assert.ok(fill >= 1.1 || mark >= 3, `${file}: focus fill ${fill.toFixed(2)}:1, mark ${mark.toFixed(2)}:1`);
+        assert.ok(fill >= 1.1 || text >= 1.5, `${file}: text changes by ${text.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test('variant rows fill the list area exactly, every variant', async () => {
+  for (const { file, t } of await designed()) assert.equal(R.listLeftover(t), 0, file);
+});
+
+test('variant type: every text size comes from the variant\'s scale', async () => {
+  for (const { file, t, d } of await designed()) {
+    const sizes = { 'font.list': t.font.list, 'font.header': t.font.header, 'font.footer': t.font.footer, 'font.panel': t.font.panel };
+    if (t.launcher.layout === 'pictures') {
+      const layers = t.menu.layers[t.menu.template];
+      for (const [role, l] of Object.entries(layers)) {
+        if (l.size !== undefined && role !== 'tiles' && role !== 'dots') sizes[`${t.menu.template}.${role}`] = l.size;
+        if (l.labelSize !== undefined && l.labels) sizes[`${t.menu.template}.${role}.labels`] = l.labelSize;
+      }
+    }
+    for (const [slot, w] of [['all', t.wallpaper], ...Object.entries(t.wallpaper.screens)]) {
+      if ((slot === 'all' || w.kind !== 'same') && w.decor && w.layers.text.on) sizes[`wallpaper.${slot}.text`] = w.layers.text.size;
+    }
+    for (const [k, v] of Object.entries(sizes)) assert.ok(d.type.includes(v), `${file}: ${k} ${v} is not in ${d.type}`);
+  }
+});
+
+test('variant geometry: every size, padding, margin and radius the variant chooses is on its unit', async () => {
+  // Whole units; radii may be half a unit; 15 is the frontend's fixed box
+  // art gutter, allowed where a variant lines up with it. Strokes (borders,
+  // marks, line thickness) and the places of text (set optically, by ink)
+  // are not lengths of the grid.
+  for (const { file, t, d } of await designed()) {
+    const u = d.unit;
+    const faults = [];
+    const on = (k, v, step = u) => { if (v !== null && v !== undefined && v % step !== 0) faults.push(`${k} ${v}`); };
+    const gutter = (k, v) => { if (v !== 15) on(k, v); };
+    const G = t.geo;
+    const L = layout(t);
+    on('header.height', t.header.height);
+    on('footer.height', t.footer.height);
+    on('row pitch', L.content.panel);
+    gutter('list.margin', t.list.margin);
+    on('list content edge', t.list.margin + (t.list.mark === 'none' ? 0 : t.list.markWidth) + t.list.padLeft);
+    on('glyphGap', G.glyphGap);
+    for (const k of ['clockPadLeft', 'clockPadRight', 'statusPadLeft', 'statusPadRight', 'titlePadLeft', 'titlePadRight', 'msgPadTop', 'msgPadBottom', 'barHeight', 'barY']) on(k, G[k]);
+    // The volume bar: its side margin, and the three equal gaps around the
+    // icon and the track inside it (render.js drawBar).
+    gutter('bar side margin', (640 - G.barWidth) / 2);
+    const barGaps = (G.barWidth - 4 - Math.min(G.barHeight - 8, 28) - Math.min(G.barProgressWidth, G.barWidth - 4)) / 3;
+    on('bar inner gap', barGaps);
+    on('hint edge (12 + spacing)', 12 + G.hintSpacing);
+    gutter('counterSide', G.counterSide);
+    on('counterPad', G.counterPad);
+    for (const k of ['list.radius', 'launcher.cellRadius']) on(k, k === 'list.radius' ? t.list.radius : t.launcher.cellRadius, u / 2);
+    for (const k of Object.keys(G).filter((x) => /Radius$/.test(x))) on(k, G[k], u / 2);
+    if (L.grid) {
+      const g = L.grid;
+      on('grid cell', g.cell);
+      on('grid gap', g.colW - g.cell);
+      on('grid cell x', g.x + Math.floor((g.colW - g.cell) / 2));
+      on('grid cell y', g.y + Math.floor((g.rowH - g.cell) / 2));
+    }
+    if (t.launcher.layout === 'pictures') {
+      const tpl = t.menu.template;
+      const layers = t.menu.layers[tpl];
+      for (const [role, l] of Object.entries(layers)) {
+        if (role === 'panel') for (const k of ['x', 'y', 'w', 'h']) on(`${tpl}.panel.${k}`, l[k]);
+        if (role === 'panel') on(`${tpl}.panel.radius`, l.radius, u / 2);
+        if (role === 'line') for (const k of ['x', 'y', 'w']) on(`${tpl}.line.${k}`, l[k]);
+        if (role === 'dots') for (const k of ['y', 'size', 'gap']) on(`${tpl}.dots.${k}`, l[k]);
+        if (role === 'tiles') {
+          on(`${tpl}.tiles.gap`, l.gap);
+          on(`${tpl}.tiles.y`, l.y);
+          on(`${tpl}.tiles.radius`, l.radius, u / 2);
+          if (l.rule === 'carousel') for (const k of ['w', 'size']) on(`${tpl}.tiles.${k}`, l[k]);
+          const rects = sceneOps(t, 0, (s) => col(t, s)).filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && o.x >= 0 && o.x + o.w <= 640);
+          on(`${tpl} tiles start`, Math.min(...rects.map((r) => r.x)));
+          on(`${tpl} tiles end`, Math.max(...rects.map((r) => r.x + r.w)));
+        }
+        if (role === 'tileFocus') on(`${tpl}.tileFocus.grow`, l.grow);
+      }
+    }
+    for (const [slot, w] of [['all', t.wallpaper], ...Object.entries(t.wallpaper.screens)]) {
+      if (!(slot === 'all' || w.kind !== 'same') || !w.decor) continue;
+      for (const [role, l] of Object.entries(w.layers)) {
+        if (!l.on) continue;
+        for (const k of ['inset', 'gap', 'pad', 'margin']) if (l[k] !== undefined) on(`wallpaper.${slot}.${role}.${k}`, l[k]);
+        if (l.radius !== undefined) on(`wallpaper.${slot}.${role}.radius`, l.radius, u / 2);
+      }
+    }
+    assert.deepEqual(faults, [], file);
+  }
+});
+
+test('variant text sits on the optical middle of its row, header and footer (cap height, by the renderer\'s rule)', async () => {
+  for (const { file, t } of await designed()) {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const o = R.opticalOffsets(t, lineBox, fontMetrics(bytes), R.capHeight(bytes));
+    for (const [k, v] of Object.entries(o)) assert.ok(v >= -1 && v <= 0.75, `${file}: ${k} text ${v.toFixed(2)} px from the middle`);
+  }
+});
+
+test('variant counter: clear of the box art, or a tab inside its corner', async () => {
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    const f = fontById(t.font.id);
+    const box = lineBox(fontMetrics(new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)))), t.font.list);
+    const art = boxArtBox(t, L);
+    const k = L.counter;
+    const h = box.height + 2 * (k.pad + k.border);
+    const plain = col(t, 'counter.fillAlpha') === 0 && k.border === 0;
+    // A plain folio is judged by its digits (baseline), a badge by its box.
+    const bottom = plain ? k.top - 1 + box.ascent : k.top + h;
+    const inside = k.top >= art.y && k.top + h <= art.y + art.h && 640 - k.side <= art.x + art.w && k.align === 'right';
+    assert.ok(bottom + 4 <= art.y || inside, `${file}: counter ${k.top}..${bottom} against box art from ${art.y}`);
+  }
+});
+
+test('variant pictures: the eight states differ only where the focus is, and stay out of the header and footer', async () => {
+  for (const { file, t } of await designed()) {
+    if (t.launcher.layout !== 'pictures') continue;
+    const moving = new Set(['strip', 'carousel']);
+    const tiles = templateLayers(t).find((l) => l.kind === 'tiles');
+    const fixed = !moving.has(tiles.props.rule);
+    const key = (o) => JSON.stringify(o);
+    const still = (ops) => ops.filter((o) => !['picTitle', 'picDesc', 'picDots', 'picTiles', 'picTileFocus'].includes(o.part)).map(key);
+    const base = sceneOps(t, 0, (s) => col(t, s));
+    for (let f = 1; f < MENU_ITEMS.length; f++) {
+      const ops = sceneOps(t, f, (s) => col(t, s));
+      assert.deepEqual(still(ops), still(base), `${file}: focus ${f} moves a layer that is not the focus`);
+      if (fixed) {
+        // Every tile keeps its box from picture to picture, except the focused
+        // one's growth.
+        const boxes = (list, focus) => list.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && o.name !== MENU_ITEMS[focus] && o.name !== MENU_ITEMS[0] && o.name !== MENU_ITEMS[f]).map((o) => key([o.name, o.x, o.y, o.w, o.h, o.r]));
+        assert.deepEqual(boxes(ops, f), boxes(base, 0), `${file}: focus ${f} moves a tile`);
+      }
+      const hh = t.header.height;
+      const fh = t.footer.height;
+      for (const o of ops) {
+        if (o.op === 'hit' || o.op === 'image' || o.part === 'picBackdrop') continue;
+        const h = o.op === 'icon' ? o.size : o.h;
+        assert.ok(o.y >= hh && o.y + h <= 480 - fh, `${file}: focus ${f} ${o.part} ${o.op} at ${o.y}..${o.y + h} enters the header (${hh}) or footer (${480 - fh})`);
+      }
+    }
+  }
 });

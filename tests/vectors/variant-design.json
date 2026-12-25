@@ -1,0 +1,505 @@
+{
+ "comment": "The design intent of each bundled variant, checked by tests/export.test.mjs: the base unit, the type scale, and every named colour with its role(s) and the OKLCH it is built from (L 0-1, C, h in degrees). exceptions name text pairs that a firmware rule keeps under their contrast floor, with the reason.",
+ "variants": {
+  "1-paper.json": {
+   "unit": 4,
+   "type": [20, 25],
+   "character": "A notebook page: warm paper, ink and a brick-red margin rule; Crimson.",
+   "colours": {
+    "paper": {
+     "name": "Paper",
+     "roles": ["bg"],
+     "oklch": [0.955, 0.014, 85]
+    },
+    "card": {
+     "name": "Card",
+     "roles": ["surface", "onDark"],
+     "oklch": [0.985, 0.008, 85]
+    },
+    "pressed": {
+     "name": "Paper, pressed",
+     "roles": ["focusFill", "raised", "bgEnd"],
+     "oklch": [0.895, 0.022, 80]
+    },
+    "rule": {
+     "name": "Ruled line",
+     "roles": ["line", "track"],
+     "oklch": [0.82, 0.02, 80]
+    },
+    "pencil": {
+     "name": "Pencil",
+     "roles": ["quiet"],
+     "oklch": [0.5, 0.02, 75]
+    },
+    "graphite": {
+     "name": "Graphite",
+     "roles": ["icon"],
+     "oklch": [0.4, 0.016, 75]
+    },
+    "ink": {
+     "name": "Ink",
+     "roles": ["text", "focusText"],
+     "oklch": [0.24, 0.012, 75]
+    },
+    "brick": {
+     "name": "Brick red",
+     "roles": ["accent", "accentText", "focusIcon", "error"],
+     "oklch": [0.52, 0.135, 35]
+    },
+    "moss": {
+     "name": "Moss",
+     "roles": ["success"],
+     "oklch": [0.52, 0.09, 140]
+    },
+    "ochre": {
+     "name": "Ochre",
+     "roles": ["warning"],
+     "oklch": [0.66, 0.12, 75]
+    }
+   },
+   "exceptions": {
+    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
+   }
+  },
+  "2-mustard.json": {
+   "unit": 4,
+   "type": [18, 22],
+   "character": "Charcoal cards and a mustard block for whatever is chosen; Lato.",
+   "colours": {
+    "charcoal": {
+     "name": "Charcoal",
+     "roles": ["bg", "onAccent"],
+     "oklch": [0.22, 0.004, 85]
+    },
+    "card": {
+     "name": "Charcoal, card",
+     "roles": ["raised", "surface", "bgEnd"],
+     "oklch": [0.275, 0.005, 85]
+    },
+    "lifted": {
+     "name": "Charcoal, lifted",
+     "roles": ["focusFill"],
+     "oklch": [0.33, 0.006, 85]
+    },
+    "line": {
+     "name": "Line",
+     "roles": ["line", "track"],
+     "oklch": [0.43, 0.006, 85]
+    },
+    "ash": {
+     "name": "Ash",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.68, 0.008, 85]
+    },
+    "chalk": {
+     "name": "Chalk",
+     "roles": ["text", "onDark"],
+     "oklch": [0.925, 0.006, 85]
+    },
+    "white": {
+     "name": "White",
+     "roles": ["focusText"],
+     "oklch": [0.99, 0.002, 85]
+    },
+    "mustard": {
+     "name": "Mustard",
+     "roles": ["accent", "accentText", "focusIcon", "warning"],
+     "oklch": [0.77, 0.15, 85]
+    },
+    "sage": {
+     "name": "Sage",
+     "roles": ["success"],
+     "oklch": [0.7, 0.11, 145]
+    },
+    "vermilion": {
+     "name": "Vermilion",
+     "roles": ["error"],
+     "oklch": [0.64, 0.17, 33]
+    }
+   },
+   "exceptions": {}
+  },
+  "3-noir.json": {
+   "unit": 4,
+   "type": [16, 20, 24],
+   "character": "Black, white and greys on even lightness steps, one large icon at a time; Space Mono.",
+   "colours": {
+    "black": {
+     "name": "Black",
+     "roles": ["bg", "bgEnd", "surface"],
+     "oklch": [0, 0, 0]
+    },
+    "soot": {
+     "name": "Soot",
+     "roles": ["raised", "focusFill"],
+     "oklch": [0.19, 0, 0]
+    },
+    "line": {
+     "name": "Line",
+     "roles": ["line", "track"],
+     "oklch": [0.38, 0, 0]
+    },
+    "dim": {
+     "name": "Dim grey",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.57, 0, 0]
+    },
+    "grey": {
+     "name": "Grey",
+     "roles": ["text", "onDark", "warning"],
+     "oklch": [0.76, 0, 0]
+    },
+    "white": {
+     "name": "White",
+     "roles": ["focusText", "focusIcon", "accent", "accentText", "success"],
+     "oklch": [1, 0, 0]
+    },
+    "signal": {
+     "name": "Signal red",
+     "roles": ["error"],
+     "oklch": [0.63, 0.17, 25]
+    }
+   },
+   "exceptions": {}
+  },
+  "4-rail.json": {
+   "unit": 4,
+   "type": [18, 22, 34],
+   "character": "A rail of icons with the name large beside it; cool mist, slate, railway green; Varela Round.",
+   "colours": {
+    "mist": {
+     "name": "Mist",
+     "roles": ["bg"],
+     "oklch": [0.945, 0.006, 250]
+    },
+    "white": {
+     "name": "White",
+     "roles": ["surface", "onDark", "focusText", "focusIcon"],
+     "oklch": [1, 0, 0]
+    },
+    "mist-deep": {
+     "name": "Mist, deep",
+     "roles": ["raised", "bgEnd"],
+     "oklch": [0.905, 0.008, 250]
+    },
+    "edge": {
+     "name": "Edge",
+     "roles": ["line", "track"],
+     "oklch": [0.84, 0.01, 250]
+    },
+    "steel": {
+     "name": "Steel",
+     "roles": ["quiet"],
+     "oklch": [0.54, 0.02, 250]
+    },
+    "slate-grey": {
+     "name": "Slate grey",
+     "roles": ["icon"],
+     "oklch": [0.44, 0.022, 250]
+    },
+    "slate": {
+     "name": "Slate",
+     "roles": ["text"],
+     "oklch": [0.27, 0.022, 250]
+    },
+    "rail-green": {
+     "name": "Rail green",
+     "roles": ["accent", "accentText", "focusFill", "success"],
+     "oklch": [0.43, 0.075, 168]
+    },
+    "green-wash": {
+     "name": "Green wash",
+     "roles": ["focusWash"],
+     "oklch": [0.89, 0.035, 168]
+    },
+    "amber": {
+     "name": "Signal amber",
+     "roles": ["warning"],
+     "oklch": [0.7, 0.13, 72]
+    },
+    "brick": {
+     "name": "Signal red",
+     "roles": ["error"],
+     "oklch": [0.52, 0.15, 28]
+    }
+   },
+   "exceptions": {
+    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
+   }
+  },
+  "5-marquee.json": {
+   "unit": 4,
+   "type": [16, 20, 56],
+   "character": "A theatre sign at night: violet, cream type, one coral bulb; Archivo Black.",
+   "colours": {
+    "ink": {
+     "name": "Ink",
+     "roles": ["bgEnd", "onAccent", "focusText", "focusIcon"],
+     "oklch": [0.14, 0.035, 292]
+    },
+    "night": {
+     "name": "Night",
+     "roles": ["bg"],
+     "oklch": [0.21, 0.05, 292]
+    },
+    "plum": {
+     "name": "Plum",
+     "roles": ["raised", "surface"],
+     "oklch": [0.3, 0.06, 292]
+    },
+    "rule": {
+     "name": "Rule",
+     "roles": ["line", "track"],
+     "oklch": [0.41, 0.065, 292]
+    },
+    "lilac": {
+     "name": "Lilac",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.72, 0.06, 292]
+    },
+    "cream": {
+     "name": "Cream",
+     "roles": ["text", "onDark"],
+     "oklch": [0.945, 0.025, 85]
+    },
+    "coral": {
+     "name": "Coral",
+     "roles": ["accent", "accentText", "focusFill"],
+     "oklch": [0.73, 0.16, 40]
+    },
+    "mint": {
+     "name": "Mint",
+     "roles": ["success"],
+     "oklch": [0.78, 0.12, 160]
+    },
+    "marigold": {
+     "name": "Marigold",
+     "roles": ["warning"],
+     "oklch": [0.84, 0.14, 85]
+    },
+    "signal": {
+     "name": "Signal red",
+     "roles": ["error"],
+     "oklch": [0.62, 0.21, 22]
+    }
+   },
+   "exceptions": {}
+  },
+  "6-frost.json": {
+   "unit": 4,
+   "type": [14, 18, 22, 26],
+   "character": "A frosted panel on a cold sky, a cobalt tile for the chosen item; Lato.",
+   "colours": {
+    "haze": {
+     "name": "Haze",
+     "roles": ["bgEnd"],
+     "oklch": [0.83, 0.03, 240]
+    },
+    "mist": {
+     "name": "Mist",
+     "roles": ["bg"],
+     "oklch": [0.92, 0.016, 240]
+    },
+    "frost": {
+     "name": "Frost",
+     "roles": ["raised"],
+     "oklch": [0.955, 0.01, 240]
+    },
+    "snow": {
+     "name": "Snow",
+     "roles": ["surface", "onDark", "focusText", "focusIcon"],
+     "oklch": [0.99, 0.004, 240]
+    },
+    "frame": {
+     "name": "Frame",
+     "roles": ["line", "track"],
+     "oklch": [0.79, 0.026, 240]
+    },
+    "pewter": {
+     "name": "Pewter",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.52, 0.03, 245]
+    },
+    "slate": {
+     "name": "Slate",
+     "roles": ["text"],
+     "oklch": [0.28, 0.035, 245]
+    },
+    "cobalt": {
+     "name": "Cobalt",
+     "roles": ["accent", "accentText", "focusFill"],
+     "oklch": [0.455, 0.16, 258]
+    },
+    "pine": {
+     "name": "Pine",
+     "roles": ["success"],
+     "oklch": [0.55, 0.11, 160]
+    },
+    "amber": {
+     "name": "Amber",
+     "roles": ["warning"],
+     "oklch": [0.72, 0.14, 70]
+    },
+    "alarm": {
+     "name": "Alarm red",
+     "roles": ["error"],
+     "oklch": [0.55, 0.17, 25]
+    }
+   },
+   "exceptions": {
+    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
+   }
+  },
+  "7-orbit.json": {
+   "unit": 4,
+   "type": [18, 22, 34],
+   "character": "Deep-sea teal, sand and a low sun; a carousel of cards; Varela Round.",
+   "colours": {
+    "abyss": {
+     "name": "Abyss",
+     "roles": ["bgEnd", "track"],
+     "oklch": [0.21, 0.035, 200]
+    },
+    "deep": {
+     "name": "Deep teal",
+     "roles": ["bg", "onAccent", "surface", "focusText", "focusIcon"],
+     "oklch": [0.32, 0.047, 206]
+    },
+    "reef": {
+     "name": "Reef",
+     "roles": ["raised"],
+     "oklch": [0.41, 0.055, 205]
+    },
+    "current": {
+     "name": "Current",
+     "roles": ["line"],
+     "oklch": [0.52, 0.05, 200]
+    },
+    "kelp": {
+     "name": "Kelp",
+     "roles": ["quiet"],
+     "oklch": [0.72, 0.045, 180]
+    },
+    "foam": {
+     "name": "Foam",
+     "roles": ["icon"],
+     "oklch": [0.88, 0.03, 170]
+    },
+    "sand": {
+     "name": "Sand",
+     "roles": ["text", "onDark", "focusFill"],
+     "oklch": [0.925, 0.035, 85]
+    },
+    "sun": {
+     "name": "Sun",
+     "roles": ["accent", "accentText", "success", "warning"],
+     "oklch": [0.79, 0.15, 65]
+    },
+    "coral": {
+     "name": "Coral",
+     "roles": ["error"],
+     "oklch": [0.72, 0.15, 35]
+    }
+   },
+   "exceptions": {}
+  },
+  "8-ledger.json": {
+   "unit": 4,
+   "type": [16, 20],
+   "character": "A bookkeeper's page: warm grey paper, ink, forest green; Atkinson Hyperlegible Bold.",
+   "colours": {
+    "stone": {
+     "name": "Stone",
+     "roles": ["bgEnd"],
+     "oklch": [0.87, 0.01, 90]
+    },
+    "paper": {
+     "name": "Paper grey",
+     "roles": ["bg"],
+     "oklch": [0.935, 0.008, 90]
+    },
+    "card": {
+     "name": "Card",
+     "roles": ["surface", "raised", "focusFill", "onDark"],
+     "oklch": [0.985, 0.006, 90]
+    },
+    "rule": {
+     "name": "Rule",
+     "roles": ["line", "track"],
+     "oklch": [0.78, 0.012, 90]
+    },
+    "graphite": {
+     "name": "Graphite",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.49, 0.012, 120]
+    },
+    "ink": {
+     "name": "Ink",
+     "roles": ["text"],
+     "oklch": [0.25, 0.01, 130]
+    },
+    "forest": {
+     "name": "Forest",
+     "roles": ["accent", "accentText", "focusText", "focusIcon", "success"],
+     "oklch": [0.43, 0.085, 155]
+    },
+    "ochre": {
+     "name": "Ochre",
+     "roles": ["warning"],
+     "oklch": [0.7, 0.13, 75]
+    },
+    "madder": {
+     "name": "Madder",
+     "roles": ["error"],
+     "oklch": [0.52, 0.15, 28]
+    }
+   },
+   "exceptions": {
+    "keyboard: hint text on the veiled screen": "The keyboard's hints are drawn in the key text colour (osk.text, shared with the keys) on the screen under the frontend's fixed black veil at 128. On a light theme the keys are light, so their text is dark, and dark text on a half-veiled light screen cannot reach 4.5:1 (pure black would reach 4.8 at best). Firmware limit, kept at the theme's ink."
+   }
+  },
+  "9-amber.json": {
+   "unit": 4,
+   "type": [16, 20],
+   "character": "A phosphor terminal: one hue in five steps of light; Space Mono.",
+   "colours": {
+    "night": {
+     "name": "Night",
+     "roles": ["bg", "bgEnd", "surface", "onAccent"],
+     "oklch": [0.19, 0.006, 75]
+    },
+    "ember": {
+     "name": "Ember",
+     "roles": ["raised", "focusFill"],
+     "oklch": [0.27, 0.03, 75]
+    },
+    "smoulder": {
+     "name": "Smoulder",
+     "roles": ["line", "track"],
+     "oklch": [0.43, 0.06, 75]
+    },
+    "dim": {
+     "name": "Dim amber",
+     "roles": ["quiet", "icon"],
+     "oklch": [0.63, 0.1, 75]
+    },
+    "glow": {
+     "name": "Glow",
+     "roles": ["text", "accent", "onDark", "warning"],
+     "oklch": [0.8, 0.16, 75]
+    },
+    "hot": {
+     "name": "Hot",
+     "roles": ["focusText", "focusIcon", "accentText", "success"],
+     "oklch": [0.91, 0.12, 88]
+    },
+    "fault": {
+     "name": "Fault red",
+     "roles": ["error"],
+     "oklch": [0.65, 0.17, 35]
+    }
+   },
+   "exceptions": {}
+  }
+ }
+}

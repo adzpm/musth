@@ -234,3 +234,45 @@ export function listLeftover(t) {
   const L = layout(t);
   return L.content.height - L.content.panel * L.content.count;
 }
+
+// ---------------------------------------------------------------- optical centring
+
+// The cap height of a TTF in font units (OS/2 sCapHeight, version 2 and up),
+// or 0.7 em when the font does not say.
+export function capHeight(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = v.getUint16(4);
+  let os2 = -1;
+  let head = -1;
+  for (let i = 0; i < n; i++) {
+    const o = 12 + i * 16;
+    const tag = String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+    if (tag === 'OS/2') os2 = v.getUint32(o + 8);
+    if (tag === 'head') head = v.getUint32(o + 8);
+  }
+  const upm = head >= 0 ? v.getUint16(head + 18) : 1000;
+  if (os2 >= 0 && v.getUint16(os2) >= 2) return { cap: v.getInt16(os2 + 88), upm };
+  return { cap: 0.7 * upm, upm };
+}
+
+// Where a label's cap height sits in its box, by the renderer's rule (the
+// line box centred with floor() and 1 px up, render.js label): the offset of
+// the cap height's middle from the box's middle, in pixels, positive below.
+// `lineBox` and `metrics` come from render.js.
+export function capOffset(lineBox, metrics, cap, size, h, shift = 0) {
+  const box = lineBox(metrics, size);
+  const y0 = shift + Math.floor((h - box.height) / 2) - 1;
+  const baseline = y0 + box.ascent;
+  const capPx = (cap.cap * size) / cap.upm;
+  return baseline - capPx / 2 - h / 2;
+}
+
+// The offsets of a theme's list rows, header and footer text.
+export function opticalOffsets(t, lineBox, metrics, cap) {
+  const L = layout(t);
+  return {
+    list: capOffset(lineBox, metrics, cap, t.font.list, L.content.itemH, L.list.textPadTop),
+    header: capOffset(lineBox, metrics, cap, t.font.header, L.header.h, L.headerText.shift),
+    footer: capOffset(lineBox, metrics, cap, t.font.footer, L.footer.h, L.hint.textShift),
+  };
+}
