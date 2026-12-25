@@ -4,12 +4,12 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, themeEntries, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked } from './scheme.js';
+import { DEFAULT_THEME, copy, mediaOf, SVG_ALLOWED, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, svgDrawnNodes, MAX_SVG_NODES } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
 import { drawScreen as composeScreenOn } from './compose.js';
-import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportPictures } from './pictures.js';
+import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportMedia, exportEntries, encodePicture } from './pictures.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES } from './scene.js';
 import { SOUNDS } from './wav.js';
 import { MAX_FONT_BYTES } from './ttf.js';
@@ -1742,21 +1742,40 @@ export async function openJson() {
   const [file] = await pickFiles('application/json,.json');
   if (!file) return;
   let t;
+  let raw;
   try {
-    t = normalize(JSON.parse(await file.text()));
+    raw = JSON.parse(await file.text());
+    t = normalize(raw);
   } catch {
     toast(`${file.name} is not a musth theme file.`, true);
     return;
   }
+  const heavy = heavySvgIcons(raw);
+  if (heavy) toast(`Left out ${heavy === 1 ? 'an SVG icon' : `${heavy} SVG icons`} that repeat their parts too many times (nested <use>) to be drawn safely.`, true);
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
   toast(`Opened ${file.name}.`);
 }
 
-async function canvasPng(canvas) {
-  const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
-  return new Uint8Array(await blob.arrayBuffer());
+const canvasPng = encodePicture;
+
+// SVG icons in an opened file that normalize() leaves out for their
+// expanded size (scheme.js svgDrawnNodes).
+function heavySvgIcons(raw) {
+  const custom = raw && raw.icons && raw.icons.custom;
+  if (!custom || typeof custom !== 'object') return 0;
+  let n = 0;
+  for (const url of Object.values(custom)) {
+    if (typeof url !== 'string' || !url.startsWith('data:image/svg+xml')) continue;
+    try {
+      const text = new TextDecoder().decode(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)));
+      if (!(svgDrawnNodes(text) <= MAX_SVG_NODES)) n++;
+    } catch {
+      // not an SVG normalize() keeps either way
+    }
+  }
+  return n;
 }
 
 // MP4 and its first frame for the export.
@@ -1818,54 +1837,18 @@ export async function buildArchive() {
       }
     }
   }
-  const font = await loadThemeFont(t, 'main', { strict: true });
-  const chargeFont = t.font.charge ? await loadThemeFont(t, 'charge', { strict: true }) : null;
-  const wp = await wallpaperCanvas(t);
-  const motion = await motionAssets(t);
-  // musth's own pictures (pictures.js), each drawn into a canvas and kept as
-  // the PNG this page wrote.
-  const media = {
-    font,
-    chargeFont,
-    customIcons: await customIconMap(t),
-    menuImages: await menuImageMap(t),
-    wp,
-    wallImages: await wallImageMap(t),
-    bootImages: await bootImageMap(t),
-    // With an every-screen video, image/wall/default.png is its first frame.
-    poster: motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster ? await createImageBitmap(new Blob([motion.motionPoster], { type: 'image/png' })) : null,
-  };
-  const drawn = {};
-  for (const p of exportPictures(t, media, state.preview)) {
-    const c = document.createElement('canvas');
-    p.draw(c);
-    drawn[p.key] = await canvasPng(c);
-  }
-  const pick = (prefix) => Object.fromEntries(Object.entries(drawn).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
-  // The eight menu pictures: drawn from the scene, or the own picture
-  // re-encoded above.
-  let menuPictures;
-  if (t.launcher.layout === 'pictures') {
-    menuPictures = {};
-    for (const item of MENU_ITEMS) menuPictures[item] = t.menu.own[item] ? dataUrlBytes(t.menu.own[item]) : drawn[`menu/${item}`];
-  }
-  const walls = pick('wall/');
-  // Boot, charge, reboot and shutdown pictures: drawn here, or the user's
-  // own picture drawn again through a canvas, so the console's converter
-  // only ever sees a 640x480 PNG this page wrote.
-  const boot = pick('boot/');
-  const entries = themeEntries(t, {
-    menuPictures,
-    walls,
-    boot,
-    chargeFont: chargeFont && chargeFont.bytes,
-    chargeFontLicense: chargeFont && chargeFont.license,
-    ...motion,
-    font: font.bytes,
-    fontLicense: font.license,
-    preview: drawn.preview,
-    wallpaper: wp ? await canvasPng(wp) : undefined,
+  // musth's own pictures and the rest of the archive (pictures.js).
+  const gathered = await exportMedia(t, {
+    font: (theme, which) => loadThemeFont(theme, which, { strict: true }),
+    wallpaper: wallpaperCanvas,
+    motion: motionAssets,
+    customIcons: customIconMap,
+    menuImages: menuImageMap,
+    wallImages: wallImageMap,
+    bootImages: bootImageMap,
+    poster: (png) => createImageBitmap(new Blob([png], { type: 'image/png' })),
   });
+  const entries = await exportEntries(t, gathered, state.preview, () => document.createElement('canvas'));
   return makeZip(entries);
 }
 
@@ -2297,7 +2280,9 @@ function sanitizeSvg(text) {
   clean(root);
   walk(root);
   if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) throw new Error('The SVG needs a viewBox or a width and height.');
-  const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(root));
+  const textOut = new XMLSerializer().serializeToString(root);
+  if (!(svgDrawnNodes(textOut) <= MAX_SVG_NODES)) throw new Error('That SVG repeats its parts too many times (nested <use>) to be drawn safely.');
+  const bytes = new TextEncoder().encode(textOut);
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   return { url: 'data:image/svg+xml;base64,' + btoa(bin), removed: [...removed] };

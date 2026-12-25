@@ -42,9 +42,9 @@ export async function findBrowser() {
   return null;
 }
 
-// A 640x480 PNG data URL (a plain diagonal ramp), for the picture kinds.
-function rampPng() {
-  const W = 640, H = 480;
+// A W x H PNG data URL (a plain diagonal ramp), for the picture kinds and
+// icons of one's own.
+function rampPng(W = 640, H = 480) {
   const raw = Buffer.alloc((W * 3 + 1) * H);
   for (let y = 0; y < H; y++) {
     raw[y * (W * 3 + 1)] = 0;
@@ -64,7 +64,8 @@ function rampPng() {
 // The themes to export: every bundled variant, and edits of them that
 // cover each picture kind: a horizontal and a vertical gradient wallpaper
 // with decoration, every per-screen wallpaper kind, a picture wallpaper,
-// picture boot pictures, and the Pictures main menu with each backdrop.
+// picture boot pictures, the Pictures main menu with each backdrop, and
+// icons of one's own on it with a charging-screen font.
 export async function pictureThemes(web) {
   const files = JSON.parse(await readFile(join(web, 'variants', 'index.json'), 'utf8'));
   const v = {};
@@ -92,6 +93,13 @@ export async function pictureThemes(web) {
   edit('rail-picture-decor', '4-rail', (t) => Object.assign(wall(t), { mode: 'image', image: img, decor: true }));
   edit('frost-backdrop', '6-frost', (t) => {
     t.menu = { ...(t.menu || {}), backdrop: img };
+  });
+  // Icons of one's own on the menu pictures, a PNG and an SVG, and a font of
+  // its own for the charging screen.
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#fff"/></svg>';
+  edit('marquee-own-icons', '5-marquee', (t) => {
+    t.font = { ...(t.font || {}), charge: 'atkinson' };
+    t.icons = { ...(t.icons || {}), custom: { 'muxlaunch/explore': rampPng(48, 48), 'muxlaunch/apps': `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` } };
   });
   return out;
 }

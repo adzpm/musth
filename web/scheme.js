@@ -820,7 +820,62 @@ export function svgIsClean(url) {
   if (/\son[a-z]+\s*=/i.test(text)) return false;
   if (/(^|\s)(xlink:)?href\s*=\s*["']\s*(?!#)/i.test(text)) return false;
   if (/url\(\s*['"]?\s*(?!#)/i.test(text)) return false;
+  if (!(svgDrawnNodes(text) <= MAX_SVG_NODES)) return false;
   return /<\s*svg[\s>]/.test(text);
+}
+
+// How many elements drawing an SVG takes, with every <use> counted as a
+// copy of what it points at (copies of copies included), or Infinity for a
+// <use> that points at itself or an SVG nested past MAX_SVG_DEPTH. A few
+// hundred bytes of nested <use> can stand for a million elements, which
+// holds the browser for many seconds when it decodes the picture; such an
+// icon is refused before it gets there.
+export const MAX_SVG_NODES = 10000;
+const MAX_SVG_DEPTH = 256;
+export function svgDrawnNodes(text) {
+  const root = { kids: [], uses: [] };
+  const byId = new Map();
+  const stack = [root];
+  for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<\s*(\/?)\s*([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
+    const [, close, name, rest] = m;
+    if (close) {
+      if (stack.length > 1) stack.pop();
+      continue;
+    }
+    const node = { kids: [], uses: [] };
+    const id = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(rest);
+    if (id) byId.set(id[1] ?? id[2], node);
+    if (name === 'use') {
+      const href = /(?:^|\s)(?:xlink:)?href\s*=\s*(?:"#([^"]*)"|'#([^']*)')/.exec(rest);
+      if (href) node.uses.push(href[1] ?? href[2]);
+    }
+    stack[stack.length - 1].kids.push(node);
+    if (!/\/\s*$/.test(rest)) {
+      stack.push(node);
+      if (stack.length > MAX_SVG_DEPTH) return Infinity;
+    }
+  }
+  const memo = new Map();
+  const visiting = new Set();
+  const count = (node, depth) => {
+    if (memo.has(node)) return memo.get(node);
+    if (visiting.has(node) || depth > MAX_SVG_DEPTH) return Infinity;
+    visiting.add(node);
+    let n = 1;
+    for (const k of node.kids) {
+      n += count(k, depth + 1);
+      if (!(n <= MAX_SVG_NODES)) break;
+    }
+    for (const u of node.uses) {
+      const target = byId.get(u);
+      if (target) n += count(target, depth + 1);
+      if (!(n <= MAX_SVG_NODES)) break;
+    }
+    visiting.delete(node);
+    memo.set(node, n);
+    return n;
+  };
+  return count(root, 0) - 1;
 }
 
 function cleanCustomIcons(v) {

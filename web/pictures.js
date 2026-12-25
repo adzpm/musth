@@ -7,10 +7,14 @@
 // `media`: { font, chargeFont, customIcons, menuImages, wp (the wallpaper
 // picture), wallImages, bootImages, poster (an every-screen video's first
 // frame) }. `preview`: the page's preview switches (state.preview).
+//
+// How the export gathers that media and assembles the archive from the
+// drawn pictures is here too (exportMedia, exportEntries), so the test sees
+// which file gets which picture, how it is encoded, and with which font.
 
 import { drawScreen, drawMenuPicture, drawWallpaper, drawSplashOps } from './compose.js';
 import { MENU_ITEMS, SPLASH_ROLES, splashOps } from './scene.js';
-import { SCREEN, col, motionOn, ownSlots } from './scheme.js';
+import { SCREEN, col, motionOn, ownSlots, themeEntries } from './scheme.js';
 
 // The focused menu item's picture (the Pictures main menu), at `scale`.
 export function composeMenuPicture(canvas, t, focus, media, { scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
@@ -111,4 +115,72 @@ export function exportPictures(t, media, preview) {
     if (t.boot[role].kind !== 'console') out.push({ key: `boot/${role}`, draw: (c) => composeSplash(c, t, role, media) });
   }
   return out;
+}
+
+// The type every exported picture is encoded in: the console's converter
+// reads PNG only.
+export const PICTURE_TYPE = 'image/png';
+export async function encodePicture(canvas) {
+  const blob = await new Promise((res) => canvas.toBlob(res, PICTURE_TYPE));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+const urlBytes = (url) => Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+
+// The media an export of `t` draws with, through the page's loaders (or the
+// test's): `load` = { font(t, which), wallpaper(t), motion(t), customIcons(t),
+// menuImages(t), wallImages(t), bootImages(t), poster(pngBytes) }. Returns
+// { media, motion } (motion: the video and its first frame, as exported).
+export async function exportMedia(t, load) {
+  const font = await load.font(t, 'main');
+  const chargeFont = t.font.charge ? await load.font(t, 'charge') : null;
+  const wp = await load.wallpaper(t);
+  const motion = await load.motion(t);
+  const media = {
+    font,
+    chargeFont,
+    customIcons: await load.customIcons(t),
+    menuImages: await load.menuImages(t),
+    wp,
+    wallImages: await load.wallImages(t),
+    bootImages: await load.bootImages(t),
+    // With an every-screen video, image/wall/default.png is its first frame.
+    poster: motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster ? await load.poster(motion.motionPoster) : null,
+  };
+  return { media, motion };
+}
+
+// The archive's entries (scheme.js themeEntries): every picture of
+// exportPictures drawn into a canvas of `newCanvas()` and encoded as a PNG,
+// with the fonts and the rest. Menu pictures of the user's own go in as
+// they are (re-encoded by the page beforehand).
+export async function exportEntries(t, { media, motion }, preview, newCanvas) {
+  const drawn = {};
+  for (const p of exportPictures(t, media, preview)) {
+    const c = newCanvas();
+    p.draw(c);
+    drawn[p.key] = await encodePicture(c);
+  }
+  const pick = (prefix) => Object.fromEntries(Object.entries(drawn).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]));
+  let menuPictures;
+  if (t.launcher.layout === 'pictures') {
+    menuPictures = {};
+    for (const item of MENU_ITEMS) menuPictures[item] = t.menu.own[item] ? urlBytes(t.menu.own[item]) : drawn[`menu/${item}`];
+  }
+  const { font, chargeFont, wp } = media;
+  return themeEntries(t, {
+    menuPictures,
+    walls: pick('wall/'),
+    // Boot, charge, reboot and shutdown pictures: drawn here, or the user's
+    // own picture drawn again through a canvas, so the console's converter
+    // only ever sees a 640x480 PNG this page wrote.
+    boot: pick('boot/'),
+    chargeFont: chargeFont && chargeFont.bytes,
+    chargeFontLicense: chargeFont && chargeFont.license,
+    ...motion,
+    font: font.bytes,
+    fontLicense: font.license,
+    preview: drawn.preview,
+    wallpaper: wp ? await encodePicture(wp) : undefined,
+  });
 }

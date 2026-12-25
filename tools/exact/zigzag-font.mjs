@@ -58,7 +58,9 @@ function sfnt(flavor, t) {
   return out;
 }
 
-export function zigzagFont(base, { points = 19998, width = 19998, height = 15000 } = {}) {
+// `outside`: the zigzag runs just left of the box the glyph declares (0 to
+// width), so every edge takes the rasteriser's full-width path.
+export function zigzagFont(base, { points = 19998, width = 19998, height = 15000, outside = false } = {}) {
   const { flavor, out: t } = tables(base);
   const glyphs = new DataView(t.maxp.buffer, t.maxp.byteOffset).getUint16(4);
   const be = (v) => [(v >> 8) & 255, v & 255];
@@ -67,7 +69,7 @@ export function zigzagFont(base, { points = 19998, width = 19998, height = 15000
   const xs = [], ys = [];
   let px = 0, py = 0;
   for (let i = 0; i < points; i++) {
-    const x = Math.round((i * width) / (points - 1)), y = i % 2 ? height : 0;
+    const x = outside ? (i % 2 ? -499 : -500) : Math.round((i * width) / (points - 1)), y = i % 2 ? height : 0;
     xs.push(...be((x - px) & 0xffff));
     ys.push(...be((y - py) & 0xffff));
     px = x;

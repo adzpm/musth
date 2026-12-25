@@ -559,8 +559,8 @@ function checkGpos(b, v, t) {
 // (stbtt.js fontDrawWork): every character the page may draw, at the
 // largest size it draws text. A font past the limits is refused: on the
 // console it would take seconds per letter, and the page would stall
-// drawing it too. Ordinary fonts come in at about a tenth of FONT_WORK and
-// a sixtieth of GLYPH_WORK.
+// drawing it too. Ordinary fonts come in at a quarter of FONT_WORK or less
+// and about a sixtieth of GLYPH_WORK.
 function checkDrawWork(b) {
   let work;
   try {
