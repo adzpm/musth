@@ -619,10 +619,10 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     env.now = since;
     env.counterVisible = t.list.counterHide === 0 || since < t.list.counterHide * 1000;
   }
-  env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages });
   // A theme whose drawing stops the page (a frozen tab is reloaded) is not
-  // opened again: the draft is saved first and marked while it is drawn, so
-  // the next load starts from a built-in theme and offers it as a file.
+  // opened again: the draft is saved first and marked while it is drawn
+  // (its pictures composed included), so the next load starts from a
+  // built-in theme and offers it as a file.
   if (live) {
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -632,6 +632,7 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     markDrawing(true);
   }
   try {
+    env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages });
     drawScreen(frame, t, screen, env);
     frame.toCanvas(canvas, scale);
     regions.notes = [...frame.notes];
