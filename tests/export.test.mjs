@@ -690,13 +690,16 @@ test('overlay geometry reaches its keys', () => {
 
 test('each variant has its own overlay look', async () => {
   const looks = new Set();
-  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
-    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8')));
+  const vs = await variants();
+  for (const { file, theme } of vs) {
+    const t = normalize(theme);
     const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
     looks.add(JSON.stringify([d.notification, d.help, d.dialogue, d.bar, d.keyboard]));
-    assert.ok(Object.keys(t.overrides).some((k) => /^(msg|help|dlg|bar|osk)\./.test(k)), f);
+    // The windows take the variant's own colours, never the stock ones.
+    const windows = Object.keys(SLOTS).filter((k) => /^(msg|help|dlg|bar|osk)\./.test(k) && !SLOTS[k].alpha);
+    for (const k of windows) assert.ok(theme.links[k] !== undefined || theme.overrides[k] !== undefined, `${file}: ${k}`);
   }
-  assert.equal(looks.size, 4);
+  assert.equal(looks.size, vs.length);
 });
 
 test('footer hints: spacing sits around each hint, icon to text is a fixed 6 px', () => {
