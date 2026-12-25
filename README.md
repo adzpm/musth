@@ -164,6 +164,10 @@ that on the console). Undo history starts afresh on reload.
   arrow keys move the focus, Esc lets go of the part; long names scroll as
   the console's default does. The preview uses the same layout numbers the
   exporter writes.
+- **Preview switches**: the screen title, and the Bluetooth and Wi-Fi icons
+  the console shows in the header's status row (before the battery, when its
+  Interface Options show them and the radio is on), can be switched on in
+  the preview to check a theme with them; a theme cannot switch them on.
 - **Export**: `Export .muxthm` downloads the archive, with the Theme Picker
   picture and the moving background. On the console, put it in an `ARCHIVE`
   folder on the SD card and install it with Archive Manager; it then shows up

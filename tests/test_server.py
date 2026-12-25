@@ -371,10 +371,20 @@ class ArchiveCrossCheck(unittest.TestCase):
                     cp.optionxform = str
                     cp.read_file(io.StringIO(text))
                     self.assertTrue(cp.sections(), path)
-                continue
+                # The rest of the variant still goes through a real archive:
+                # the same theme without the media only the page draws.
+                v["boot"] = {}
+                v.setdefault("launcher", {})["layout"] = "list"
+                wall = v.setdefault("wallpaper", {})
+                wall["decor"] = False
+                for sl in wall.get("screens", {}).values():
+                    sl["kind"] = "same"
             with tempfile.TemporaryDirectory() as tmp:
+                src = os.path.join(tmp, "t.json")
+                with open(src, "w") as f:
+                    json.dump(v, f)
                 out = os.path.join(tmp, "t.muxthm")
-                subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), out],
+                subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), src, out],
                                check=True, capture_output=True)
                 with zipfile.ZipFile(out) as z:
                     self.assertIsNone(z.testzip())

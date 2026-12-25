@@ -1,6 +1,5 @@
 // The rules the bundled variants are held to, as plain functions over a
-// normalized theme, shared by the tests (tests/export.test.mjs) and the
-// polish report (tools/polish-report.mjs):
+// normalized theme, used by the tests (tests/export.test.mjs):
 //
 //   - textPairs(t): every text, icon and indicator colour the preview draws
 //     with the colour really behind it (opacities resolved against what is

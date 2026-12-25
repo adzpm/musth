@@ -245,7 +245,8 @@ let iconEnv = null;
 let tintCanvas = null;
 // `plain` is the colour of a built-in icon when tinting is off.
 function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour) {
-  const key = group === 'header' ? 'header/battery' : `${group}/${name}`;
+  // Every battery level is one replaceable icon; Bluetooth and Wi-Fi are their own.
+  const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
@@ -465,8 +466,9 @@ function drawHeader(ctx, t, L, env, screen) {
     const tw = textWidth(ctx, env, pct, size);
     const p = statusPositions(t, L, tw, env.status);
     for (const ic of p.icons) {
-      drawIcon(ctx, ICONS.header[`${ic.name}_active`], ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), t.icons.stroke);
-      hit('battery', ic.x, 4, p.size, hh - 8);
+      // The theme's own icon for it when it has one, as the console shows it.
+      drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
+      hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
     }
     drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
     hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
@@ -1076,7 +1078,8 @@ function drawHelp(ctx, t, L, env) {
   const inner = w - 4 - 2 * padX;
   const ix = x + 2 + padX;
   const titleH = box.height + 16;
-  label(ctx, env, 'Explore Content', size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  // The help window's header is the screen's title (module/muxplore.c uses muxplore.title).
+  label(ctx, env, TITLES.content, size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
   hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
   const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
   const lines = wrapLines(ctx, env, text, size, inner);

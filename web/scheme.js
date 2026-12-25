@@ -1734,7 +1734,7 @@ export function themeEntries(input, assets = {}) {
   for (const [role, r] of Object.entries(SPLASH_ROLES)) {
     if (t.boot[role].kind === 'console') continue;
     const bytes = assets.boot && assets.boot[role];
-    if (!bytes) throw new Error(`The ${r.label.toLowerCase()} picture is made by the page`);
+    if (!bytes) throw new Error(`The ${r.label.toLowerCase()} picture is made by the page (export from the builder page).`);
     add(`${RES}/image/${role}.png`, bytes);
     add(`${role}.json`, splashJson(t));
   }
