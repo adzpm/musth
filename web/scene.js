@@ -621,20 +621,21 @@ export const SPLASH_PROPS = {
   size: N('Text size', 10, 120), y: N('Top', 0, 470),
   align: { label: 'Alignment', choices: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] },
   on: { label: 'Shown', bool: true }, w: N('Length', 2, 600), thick: N('Thickness', 1, 40),
+  x: N('Move across', -40, 40),
 };
 
 export const SPLASH = [
   { role: 'backdrop', kind: 'backdrop', part: 'bootBackdrop', props: {} },
-  { role: 'title', kind: 'text', part: 'bootTitle', props: { text: '', size: 52, y: 186, align: 'center' } },
-  { role: 'line', kind: 'line', part: 'bootLine', props: { on: true, w: 72, thick: 4, y: 262 } },
-  { role: 'caption', kind: 'text', part: 'bootCaption', props: { text: '', size: 20, y: 280, align: 'center' } },
+  { role: 'title', kind: 'text', part: 'bootTitle', props: { text: '', size: 52, y: 186, align: 'center', x: 0 } },
+  { role: 'line', kind: 'line', part: 'bootLine', props: { on: true, w: 72, thick: 4, y: 262, align: 'center', x: 0 } },
+  { role: 'caption', kind: 'text', part: 'bootCaption', props: { text: '', size: 20, y: 280, align: 'center', x: 0 } },
 ];
 
 export const SPLASH_PARTS = {
   bootBackdrop: ['Background', 'The picture\'s background, top to bottom. With a picture of your own it shows through its transparent parts (the console paints it from <role>.json).'],
   bootTitle: ['Name', 'The theme\'s name unless you type another text.'],
-  bootLine: ['Line', ''],
-  bootCaption: ['Caption', 'A short line under the name.'],
+  bootLine: ['Line', 'Lines up with the text: centred, or on its left or right edge.'],
+  bootCaption: ['Caption', 'A short line with the name.'],
   bootPicture: ['Your picture', 'Your own picture, 640×480.'],
   bootConsole: ['The console\'s own', 'musth writes nothing for this picture, so the console shows its own.'],
 };
@@ -682,9 +683,13 @@ export function splashOps(values, col, name, { W = 640, H = 480, backdrop = true
       if (backdrop) ops.push({ op: 'rect', part, x: 0, y: 0, w: W, h: H, r: 0, fill: col('boot.background'), fillEnd: col('boot.gradient'), alpha: 255, border: 0 });
     } else if (l.kind === 'text') {
       const text = l.role === 'title' ? p.text || name : p.text;
-      if (text) ops.push({ op: 'text', part, text, size: p.size, x: pad, y: p.y, w: W - 2 * pad, h: Math.round(p.size * 1.35), align: p.align, colour: col(l.role === 'title' ? 'boot.title' : 'boot.caption') });
+      if (text) ops.push({ op: 'text', part, text, size: p.size, x: pad + p.x, y: p.y, w: W - 2 * pad, h: Math.round(p.size * 1.35), align: p.align, colour: col(l.role === 'title' ? 'boot.title' : 'boot.caption') });
     } else if (l.kind === 'line' && p.on) {
-      ops.push({ op: 'line', part, x: Math.round((W - p.w) / 2), y: p.y, w: p.w, h: p.thick, colour: col('boot.line') });
+      // The line lines up with the text the same way: centred, or on the
+      // left or right text edge; `x` moves any layer across, to line its
+      // ink up with the others.
+      const x = p.align === 'left' ? pad : p.align === 'right' ? W - pad - p.w : Math.round((W - p.w) / 2);
+      ops.push({ op: 'line', part, x: x + p.x, y: p.y, w: p.w, h: p.thick, colour: col('boot.line') });
     }
   }
   return ops;

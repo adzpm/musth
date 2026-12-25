@@ -2568,3 +2568,22 @@ test('header titles are the frontend\'s module titles', () => {
   // common/display/language.c: muxplore.title is "Explore"; "Explore Content" is the main menu item.
   assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
 });
+
+test('drawn pictures: the line follows an alignment and every layer can move across; the defaults draw as before', async () => {
+  const { splashOps, defaultSplash } = await import('../web/scene.js');
+  const c = () => '#000000';
+  const base = splashOps(defaultSplash('reboot'), c, 'Name');
+  const line = base.find((o) => o.part === 'bootLine');
+  assert.deepEqual([line.x, line.w], [284, 72], 'a centred line as before');
+  assert.equal(base.find((o) => o.part === 'bootTitle').x, 40);
+  const left = splashOps({ ...defaultSplash('reboot'), line: { ...defaultSplash('reboot').line, align: 'left', x: 4 }, title: { ...defaultSplash('reboot').title, x: -3 } }, c, 'Name');
+  assert.equal(left.find((o) => o.part === 'bootLine').x, 44);
+  assert.equal(left.find((o) => o.part === 'bootTitle').x, 37);
+  const right = splashOps({ ...defaultSplash('reboot'), line: { ...defaultSplash('reboot').line, align: 'right' } }, c, 'Name');
+  assert.equal(right.find((o) => o.part === 'bootLine').x, 640 - 40 - 72);
+  // Opened values are kept in range.
+  const t = normalize({ boot: { reboot: { kind: 'drawn', layers: { line: { align: 'sideways', x: 999 }, title: { x: -999 } } } } });
+  assert.equal(t.boot.reboot.layers.line.align, 'center');
+  assert.equal(t.boot.reboot.layers.line.x, 40);
+  assert.equal(t.boot.reboot.layers.title.x, -40);
+});
