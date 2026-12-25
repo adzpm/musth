@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FakeAdbd, fakeUsb } from './fake-adbd.mjs';
-import { AdbConnection, AdbError, openUsb, encodePacket, decodeHeader, checksum, A_CNXN } from '../web/adb.js';
-import { usbTransport, USB_FILTERS } from '../web/adb-transport.js';
+import { AdbConnection, AdbError, openUsb, encodePacket, decodeHeader, checksum, A_CNXN, TIMEOUTS } from '../web/adb.js';
+import { usbTransport, USB_FILTERS, IDLE_FORGET_MS } from '../web/adb-transport.js';
 import { makeRules } from '../web/console-rules.js';
 import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, reconcile } from '../web/console-state.js';
 import { checkArchive } from '../web/zipcheck.js';
@@ -20,7 +20,85 @@ import { checkArchive } from '../web/zipcheck.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = JSON.parse(await readFile(join(root, 'web', 'console-rules.json'), 'utf8'));
 const VECTORS = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'console-state.json'), 'utf8'));
-const FAST = { connect: 400, open: 400, okay: 400, read: 400 };
+
+// No test here depends on how fast the machine is. Where a time limit is
+// the rule under test (a stalled cable ends with a message), the limit is
+// kept on a clock the test moves by hand, with the shipped values; every
+// other test runs under the shipped limits, which only guard against a
+// hang, and waits on conditions, never for a fixed time.
+class ManualClock {
+  constructor() {
+    this.now = 0;
+    this.timers = new Map();
+    this.next = 1;
+  }
+  setTimeout(fn, ms) {
+    const id = this.next++;
+    this.timers.set(id, { fn, ms, at: this.now + ms });
+    return { id, unref() {} };
+  }
+  clearTimeout(h) {
+    if (h && h.id) this.timers.delete(h.id);
+  }
+  pending() {
+    return [...this.timers.entries()].map(([id, t]) => ({ id, ...t })).sort((a, b) => a.at - b.at);
+  }
+  // Move the time on, firing what falls due on the way.
+  advance(ms) {
+    const until = this.now + ms;
+    for (let due = this.pending()[0]; due && due.at <= until; due = this.pending()[0]) {
+      this.timers.delete(due.id);
+      this.now = due.at;
+      due.fn();
+    }
+    this.now = until;
+  }
+}
+
+// Wait until check() holds. The ceiling only guards against a hang: a slow
+// machine just waits longer.
+async function waitFor(check, what, ceiling = 120000) {
+  const until = Date.now() + ceiling;
+  while (!(await check())) {
+    if (Date.now() > until) throw new Error(`${what}: still not so after ${ceiling / 1000} s (a guard against hanging)`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+const ticks = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+async function isSettled(p) {
+  let done = false;
+  p.then(() => (done = true), () => (done = true));
+  await ticks();
+  return done;
+}
+// A stalled operation, driven to its time limit on the manual clock: once
+// the fake console has really stopped (its stall point reached, or its
+// writes held) and the limit `ms` is running, the operation still waits a
+// millisecond before the limit and ends when it passes.
+async function atLimit(fake, clock, op, ms) {
+  op.catch(() => {});
+  await waitFor(() => (fake.stalled || fake.outWaiters.length > 0) && clock.pending().length > 0, 'the console stalling while a limit runs');
+  await ticks();
+  const limit = clock.pending().find((t) => t.ms === ms);
+  assert.ok(limit, `the ${ms} ms limit runs (running: ${clock.pending().map((t) => t.ms).join(', ')})`);
+  clock.advance(limit.at - clock.now - 1);
+  assert.equal(await isSettled(op), false, `still waiting 1 ms before the ${ms} ms limit`);
+  clock.advance(1);
+  assert.equal(await isSettled(op), true, `ended when the ${ms} ms limit passed`);
+  return op;
+}
+// A gate a fake console's command waits at, so a test can act while the
+// command is surely running: entered resolves when it arrives, open() lets
+// it go on.
+function gate() {
+  let enter;
+  let open;
+  const entered = new Promise((r) => (enter = r));
+  const opened = new Promise((r) => (open = r));
+  return { entered, open, pass: async () => { enter(); await opened; } };
+}
 const hasUnzip = spawnSync('sh', ['-c', 'command -v unzip']).status === 0;
 
 function memoryStorage() {
@@ -28,9 +106,9 @@ function memoryStorage() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), map: m };
 }
 
-async function client(fake, timeouts = FAST) {
+async function client(fake, { timeouts = {}, clock } = {}) {
   const io = await openUsb(fake.device);
-  return new AdbConnection(io, { timeouts }).connect();
+  return new AdbConnection(io, { timeouts, ...(clock ? { clock } : {}) }).connect();
 }
 
 // ---- shared rules -----------------------------------------------------
@@ -166,18 +244,18 @@ test('a busy interface (desktop adb holding it) says to run adb kill-server', as
   await assert.rejects(openUsb(fake.device), (e) => e.kind === 'busy' && /adb kill-server/.test(e.message));
 });
 
-test('a stall times out, closes the device and leaves nothing pending', async () => {
-  for (const point of ['connect', 'shell', 'data']) {
+test('a stall times out at its limit, closes the device and leaves nothing pending', async () => {
+  // Which of the shipped limits ends each stall.
+  for (const [point, limit, what] of [['connect', 'connect', /connecting/], ['shell', 'open', /opening shell/], ['data', 'okay', /sending data/]]) {
     const fake = new FakeAdbd({ stall: point });
-    const t0 = Date.now();
+    const clock = new ManualClock();
     const run = async () => {
-      const c = await client(fake);
+      const c = await client(fake, { clock });
       if (point === 'shell') return c.shell('true');
       const s = await c.sync();
       return s.push('/tmp/x', new Uint8Array(100000));
     };
-    await assert.rejects(run(), (e) => e.kind === 'timeout', point);
-    assert.ok(Date.now() - t0 < 3000, point);
+    await assert.rejects(atLimit(fake, clock, run(), TIMEOUTS[limit]), (e) => e.kind === 'timeout' && what.test(e.message) && e.message.includes(`within ${Math.round(TIMEOUTS[limit] / 1000)} s`), point);
     assert.equal(fake.device.opened, false, point);
     assert.equal(fake.readers.length, 0, `${point}: pending transfers were cancelled`);
   }
@@ -216,8 +294,9 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   ].join('\n'));
   await writeFile(p('mufbset'), `#!/bin/sh\nprintf '\\211PNG\\r\\n\\032\\nfake' > "$2"\n`);
   await chmod(p('mufbset'), 0o755);
-  // unzip that can be told to take its time (to pull the cable mid-install).
-  await writeFile(p('bin', 'unzip'), `#!/bin/sh\n[ -f '${p('slow')}' ] && sleep 0.6\nexec ${spawnSync('sh', ['-c', 'command -v unzip'], { encoding: 'utf8' }).stdout.trim() || 'unzip'} "$@"\n`);
+  // unzip that can be told to wait at a gate (to pull the cable mid-install):
+  // with a file "slow" it says it has started and waits for a file "go".
+  await writeFile(p('bin', 'unzip'), `#!/bin/sh\nif [ -f '${p('slow')}' ]; then : > '${p('unzipping')}'; while [ ! -f '${p('go')}' ]; do sleep 0.01; done; fi\nexec ${spawnSync('sh', ['-c', 'command -v unzip'], { encoding: 'utf8' }).stdout.trim() || 'unzip'} "$@"\n`);
   await chmod(p('bin', 'unzip'), 0o755);
   // One pass: a path already pointed here is not mapped again (where the
   // temporary folder is /tmp, dir itself starts with /tmp/musth-).
@@ -264,12 +343,11 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
       }
     }
   };
-  const done = () => new Promise((r) => {
-    const wait = () => (procs.size ? setTimeout(wait, 20) : r());
-    wait();
-  });
+  // Every shell the fake console started has ended.
+  const done = () => waitFor(() => procs.size === 0, 'the console\'s commands ending');
+  const exists = (...a) => stat(p(...a)).then(() => true, () => false);
   return {
-    dir, p, fake, done,
+    dir, p, fake, done, exists,
     ls: async (...a) => (await readdir(p(...a))).sort(),
     active: async () => readFile(p('active'), 'utf8'),
     font: async () => readFile(p('font'), 'utf8'),
@@ -292,7 +370,7 @@ test('no device chosen: nothing is requested until Connect, then the chooser get
   try {
     const usb = fakeUsb([], { choose: () => con.fake.device });
     const storage = memoryStorage();
-    const t = usbTransport({ usb, storage, rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb, storage, rules: RULES });
     assert.equal((await t.status()).state, 'no-device-chosen');
     assert.equal(usb.requests.length, 0, 'status never opens the chooser');
     await t.connect();
@@ -315,7 +393,7 @@ test('a console chosen before reconnects without asking again', async () => {
   const con = await scratchConsole();
   try {
     const usb = fakeUsb([con.fake.device]);
-    const t = usbTransport({ usb, storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb, storage: memoryStorage(), rules: RULES });
     assert.equal((await t.status()).state, 'ok');
     assert.equal(usb.requests.length, 0);
     // Unplugged, then plugged back in: found again by getDevices.
@@ -335,23 +413,25 @@ test('a console chosen before reconnects without asking again', async () => {
 test('states: several devices, interface busy, auth asked', async () => {
   const a = new FakeAdbd({ serial: 'A' });
   const b = new FakeAdbd({ serial: 'B' });
-  let t = usbTransport({ usb: fakeUsb([a.device, b.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  let t = usbTransport({ usb: fakeUsb([a.device, b.device]), storage: memoryStorage(), rules: RULES });
   assert.equal((await t.status()).state, 'several');
-  t = usbTransport({ usb: fakeUsb([new FakeAdbd({ busy: true }).device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  t = usbTransport({ usb: fakeUsb([new FakeAdbd({ busy: true }).device]), storage: memoryStorage(), rules: RULES });
   const busy = await t.status();
   assert.equal(busy.state, 'claimed');
   assert.match(busy.message, /adb kill-server/);
-  t = usbTransport({ usb: fakeUsb([new FakeAdbd({ auth: true }).device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  t = usbTransport({ usb: fakeUsb([new FakeAdbd({ auth: true }).device]), storage: memoryStorage(), rules: RULES });
   assert.equal((await t.status()).state, 'auth');
-  t = usbTransport({ usb: fakeUsb([new FakeAdbd({ stall: 'shell' }).device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
-  assert.equal((await t.status()).state, 'stalled');
+  const stalled = new FakeAdbd({ stall: 'shell' });
+  const clock = new ManualClock();
+  t = usbTransport({ usb: fakeUsb([stalled.device]), storage: memoryStorage(), rules: RULES, clock });
+  assert.equal((await atLimit(stalled, clock, t.status(), TIMEOUTS.open)).state, 'stalled');
 });
 
 for (const shellV2 of [true, false]) test(`send, capture, put back and remove: the same steps and rules as the local server (${shellV2 ? 'shell protocol' : 'old adbd, plain shell'})`, { skip: !hasUnzip && 'unzip not installed' }, async () => {
   const con = await scratchConsole({ shellV2 });
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES });
     const zip = await okZip();
     assert.deepEqual(await t.send('one', zip, 'page-a'), { installed: 'musth-one' });
     assert.equal(await con.active(), 'musth-one');
@@ -397,7 +477,7 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
 test('put back is refused, and forgotten, once the owner chose another theme', { skip: !hasUnzip && 'unzip not installed' }, async () => {
   const con = await scratchConsole();
   try {
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     await t.send('one', await okZip(), 'p');
     await writeFile(con.p('active'), 'musth-keep');
     assert.equal((await t.status()).previous, null);
@@ -413,7 +493,7 @@ test('what to put back is kept per console, and a tampered record never reaches 
   const con = await scratchConsole();
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES });
     await t.send('one', await okZip(), 'p');
     assert.ok(storage.getItem('musth.console.v1:CONSOLE42'));
     assert.equal(storage.getItem('musth.console.v1:OTHER'), null);
@@ -434,7 +514,7 @@ test('what to put back is kept per console, and a tampered record never reaches 
 test('an unsafe or non-theme archive is refused before anything is pushed', async () => {
   const con = await scratchConsole();
   try {
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     const bad = new Uint8Array(await readFile(join(root, 'tests', 'vectors', 'archives', 'parent.zip')));
     await assert.rejects(t.send('one', bad, 'p'), /not sent: unsafe path/);
     await assert.rejects(t.send('Bad Name', await okZip(), 'p'), /lower-case/);
@@ -452,7 +532,7 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
     await writeFile(con.p('theme', 'musth-one', 'name.txt'), 'old');
     const storage = memoryStorage();
     const usb = fakeUsb([con.fake.device]);
-    const t = usbTransport({ usb, storage, rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb, storage, rules: RULES });
     con.fake.unplugAfterBytes = 1;
     await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }));
     await con.done();
@@ -472,16 +552,22 @@ for (const shellV2 of [true, false]) test(`cable pulled during the install: the 
     try {
       const rules = withTrap ? RULES : { ...RULES, scripts: { ...RULES.scripts, install: RULES.scripts.install.replace("trap '' HUP PIPE; ", '') } };
       const storage = memoryStorage();
-      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules, timeouts: { ...FAST, read: 5000 } });
+      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules });
       await writeFile(con.p('slow'), '');
+      // The cable goes while unzip surely runs (it waits at its gate), then
+      // the gate opens: the script goes on only if it ignores the hang-up.
       const origShell = con.fake.shell;
-      con.fake.shell = (cmd, f) => {
-        if (cmd.includes('.incoming')) setTimeout(() => con.fake.unplug(), 250);
-        return origShell(cmd, f);
+      con.fake.shell = (cmd, f, mode) => {
+        if (cmd.includes('.incoming')) {
+          waitFor(() => con.exists('unzipping'), 'unzip starting').then(() => {
+            con.fake.unplug();
+            return writeFile(con.p('go'), '');
+          });
+        }
+        return origShell(cmd, f, mode);
       };
       await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }));
       await con.done();
-      await new Promise((r) => setTimeout(r, 900));
       const left = await con.ls('theme');
       if (withTrap) {
         assert.deepEqual(left, ['Stock', 'musth-one'], 'no .incoming or .old left behind');
@@ -502,7 +588,7 @@ for (const shellV2 of [true, false]) test(`cable pulled during the install: the 
 for (const shellV2 of [true, false]) test(`a script's exit code becomes its message from the rules (${shellV2 ? 'shell protocol' : 'plain shell'})`, { skip: !hasUnzip && 'unzip not installed' }, async () => {
   const con = await scratchConsole({ shellV2 });
   try {
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     await t.send('one', await okZip(), 'p');
     // The theme to put back was deleted on the console meanwhile: exit 8.
     await rm(con.p('theme', 'Stock'), { recursive: true });
@@ -572,16 +658,24 @@ function fakePage() {
 test('an action waits behind a running status check instead of failing busy', async () => {
   const con = await scratchConsole();
   try {
-    // The status script takes a while, so the action really arrives during it.
+    // The status script is held at a gate, so the action surely arrives
+    // while it runs.
     const orig = con.fake.shell;
+    const g = gate();
+    let held = false;
     con.fake.shell = async (cmd, f, mode) => {
-      if (cmd.includes('theme/active)')) await new Promise((r) => setTimeout(r, 200));
+      if (cmd.includes('theme/active)') && !held) {
+        held = true;
+        await g.pass();
+      }
       return orig(cmd, f, mode);
     };
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     const st = t.status();
-    await new Promise((r) => setTimeout(r, 20));
+    await g.entered;
     const shot = t.capture();
+    await ticks();
+    g.open();
     assert.equal((await st).state, 'ok');
     assert.equal((await shot).type, 'image/png');
     // A status check while an action runs says busy at once.
@@ -595,27 +689,56 @@ test('an action waits behind a running status check instead of failing busy', as
   }
 });
 
-test('a console that stops reading writes ends the connection in time, never a hung page', { timeout: 10000 }, async () => {
+// The limits themselves, as shipped: the tests above take them from the
+// constants, so a changed value would still pass there; here it fails.
+test('the shipped time limits are the agreed values', async () => {
+  assert.deepEqual(TIMEOUTS, { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 });
+  assert.equal(IDLE_FORGET_MS, 600000, 'ten minutes without console actions');
+  // The other-tab probe waits 300 ms for an answer: seen on the manual
+  // clock while a tab whose interface is held asks the page's channel.
+  const fake = new FakeAdbd({ busy: true });
+  const clock = new ManualClock();
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, clock });
+  const st = t.status();
+  await waitFor(() => clock.pending().length > 0, 'the other-tab probe starting');
+  assert.deepEqual(clock.pending().map((x) => x.ms), [300]);
+  clock.advance(299);
+  assert.equal(await isSettled(st), false, 'still asking 1 ms before 300 ms');
+  clock.advance(1);
+  assert.equal((await st).state, 'claimed', 'no other tab answered: the interface is held elsewhere');
+  t.close();
+});
+
+test('a pull the console never answers ends at the read limit', async () => {
+  const fake = new FakeAdbd({ stall: 'recv' });
+  const clock = new ManualClock();
+  const c = await client(fake, { clock });
+  const s = await c.sync();
+  await assert.rejects(atLimit(fake, clock, s.pull('/tmp/x'), TIMEOUTS.read), (e) => e.kind === 'timeout' && /reading data/.test(e.message) && e.message.includes(`within ${TIMEOUTS.read / 1000} s`));
+  assert.ok(c.error);
+  assert.equal(fake.device.opened, false, 'the device is closed');
+});
+
+test('a console that stops reading writes ends the connection at the write limit, never a hung page', async () => {
   const fake = new FakeAdbd({ stallOut: true });
-  const t0 = Date.now();
-  const c = await client(fake, { ...FAST, write: 400 });
-  await assert.rejects(c.shell('true'), (e) => e.kind === 'timeout');
-  assert.ok(Date.now() - t0 < 3000);
+  const clock = new ManualClock();
+  const c = await client(fake, { clock });
+  await assert.rejects(atLimit(fake, clock, c.shell('true'), TIMEOUTS.write), (e) => e.kind === 'timeout' && /sending to the console/.test(e.message));
   assert.ok(c.error);
   assert.equal(fake.outWaiters.length, 0, 'the pending write was cancelled');
   // A stream that is open when the writes stop: only the write's own time
   // limit can end it (no OKAY wait has started yet).
   const f1 = new FakeAdbd({ stallOut: 2 });
-  const c1 = await client(f1, { ...FAST, write: 400 });
+  const clock1 = new ManualClock();
+  const c1 = await client(f1, { clock: clock1 });
   const sync = await c1.sync();
-  const t1 = Date.now();
-  await assert.rejects(sync.push('/tmp/x', new Uint8Array(100)), (e) => e.kind === 'timeout' && /sending to the console/.test(e.message));
-  assert.ok(Date.now() - t1 < 3000);
+  await assert.rejects(atLimit(f1, clock1, sync.push('/tmp/x', new Uint8Array(100)), TIMEOUTS.write), (e) => e.kind === 'timeout' && /sending to the console/.test(e.message));
   // Through the transport: the action fails and the next check is not stuck on busy.
   const f2 = new FakeAdbd({ stallOut: true });
-  const t = usbTransport({ usb: fakeUsb([f2.device]), storage: memoryStorage(), rules: RULES, timeouts: { ...FAST, write: 400 } });
-  assert.equal((await t.status()).state, 'stalled');
-  assert.notEqual((await t.status()).state, 'busy');
+  const clock2 = new ManualClock();
+  const t = usbTransport({ usb: fakeUsb([f2.device]), storage: memoryStorage(), rules: RULES, clock: clock2 });
+  assert.equal((await atLimit(f2, clock2, t.status(), TIMEOUTS.write)).state, 'stalled');
+  assert.equal((await atLimit(f2, clock2, t.status(), TIMEOUTS.write)).state, 'stalled', 'the next check is not stuck on busy');
   t.close();
 });
 
@@ -623,7 +746,7 @@ test('a musth- folder this browser did not send is replaced only after a yes', {
   const con = await scratchConsole({ themes: ['Stock', 'musth-paper'] });
   try {
     await writeFile(con.p('theme', 'musth-paper', 'name.txt'), 'his own');
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     await assert.rejects(t.send('paper', await okZip(), 'p'), (e) => e.code === 'exists' && e.folder === 'musth-paper');
     assert.equal(await readFile(con.p('theme', 'musth-paper', 'name.txt'), 'utf8'), 'his own');
     assert.equal(con.fake.fileBytes, 0, 'nothing was pushed');
@@ -640,7 +763,7 @@ test('uploads left by an install that never ran are cleared before the next push
   try {
     await writeFile(con.p('tmp', 'musth-upload-dead.muxthm'), 'x'.repeat(1000));
     await writeFile(con.p('tmp', 'musth-shot.png'), 'keep');
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     await t.send('one', await okZip(), 'p');
     assert.deepEqual(await con.ls('tmp'), ['musth-shot.png']);
     t.close();
@@ -654,16 +777,20 @@ test('a lost install answer is settled on the next status: the folder is recorde
   try {
     const storage = memoryStorage();
     const usb = fakeUsb([con.fake.device]);
-    const t = usbTransport({ usb, storage, rules: RULES, timeouts: { ...FAST, read: 5000 } });
+    const t = usbTransport({ usb, storage, rules: RULES });
     await writeFile(con.p('slow'), '');
     const orig = con.fake.shell;
     con.fake.shell = (cmd, f, mode) => {
-      if (cmd.includes('.incoming')) setTimeout(() => con.fake.unplug(), 250);
+      if (cmd.includes('.incoming')) {
+        waitFor(() => con.exists('unzipping'), 'unzip starting').then(() => {
+          con.fake.unplug();
+          return writeFile(con.p('go'), '');
+        });
+      }
       return orig(cmd, f, mode);
     };
     await assert.rejects(t.send('lost', await okZip(), 'p'));
     await con.done();
-    await new Promise((r) => setTimeout(r, 900));
     assert.equal(JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')).pending, 'musth-lost');
     con.fake.shell = orig;
     con.fake.unplugged = false;
@@ -683,37 +810,44 @@ test('the grant is forgotten by default on unplug and when the page closes, kept
     const a = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
     const usbA = fakeUsb([a.device]);
     const storage = memoryStorage();
-    const t = usbTransport({ usb: usbA, storage, rules: RULES, timeouts: FAST });
+    const t = usbTransport({ usb: usbA, storage, rules: RULES });
     t.remember = remember;
     assert.equal((await t.status()).state, 'ok');
     usbA.fire('disconnect', a.device);
-    await new Promise((r) => setTimeout(r, 20));
+    await ticks();
     assert.equal(a.forgotten, !remember, `unplug, remember ${remember}`);
     t.close();
     // The page closed (pagehide).
     const page = fakePage();
     try {
       const b = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
-      const tb = usbTransport({ usb: fakeUsb([b.device]), storage, rules: RULES, timeouts: FAST });
+      const tb = usbTransport({ usb: fakeUsb([b.device]), storage, rules: RULES });
       assert.equal((await tb.status()).state, 'ok');
       page.close();
-      await new Promise((r) => setTimeout(r, 20));
+      await ticks();
       assert.equal(b.forgotten, !remember, `pagehide, remember ${remember}`);
       tb.close();
     } finally {
       page.restore();
     }
   }
-  // And after a while without console actions.
+  // And after the shipped idle time without console actions (on the
+  // manual clock: not a moment before).
   const c = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
-  const tc = usbTransport({ usb: fakeUsb([c.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST, idleForgetMs: 100 });
+  const idle = new ManualClock();
+  const tc = usbTransport({ usb: fakeUsb([c.device]), storage: memoryStorage(), rules: RULES, clock: idle });
   await tc.capture().catch(() => {});
-  await new Promise((r) => setTimeout(r, 250));
+  assert.deepEqual(idle.pending().map((x) => x.ms), [IDLE_FORGET_MS], 'only the idle timer runs');
+  idle.advance(IDLE_FORGET_MS - 1);
+  await ticks();
+  assert.equal(c.forgotten, false, 'not before the idle time');
+  idle.advance(1);
+  await ticks();
   assert.equal(c.forgotten, true, 'idle');
   tc.close();
   // A disconnect from the page forgets it now.
   const d = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
-  const td = usbTransport({ usb: fakeUsb([d.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  const td = usbTransport({ usb: fakeUsb([d.device]), storage: memoryStorage(), rules: RULES });
   await td.status();
   await td.disconnect();
   assert.equal(d.forgotten, true);
@@ -725,12 +859,25 @@ test('a hidden page lets go between actions; one hidden during an action lets go
   const page = fakePage();
   const con = await scratchConsole();
   try {
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+    // The capture's first command waits at a gate, so the page is hidden
+    // while the action surely runs.
+    const orig = con.fake.shell;
+    const g = gate();
+    let held = false;
+    con.fake.shell = async (cmd, f, mode) => {
+      if (!held) {
+        held = true;
+        await g.pass();
+      }
+      return orig(cmd, f, mode);
+    };
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     t.remember = true;
     const shot = t.capture();
-    await new Promise((r) => setTimeout(r, 5));
+    await g.entered;
     page.hide();
     assert.equal(con.fake.claimed, true, 'still held during the action');
+    g.open();
     await shot;
     assert.equal(con.fake.claimed, false, 'let go once the action ended');
     assert.equal(con.fake.forgotten, false, 'remembered: not forgotten on hide');
@@ -752,8 +899,11 @@ test('a second tab says another tab has the console, not the desktop adb', async
     async releaseInterface() {},
     async close() { this.opened = false; },
   };
-  const a = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
-  const b = usbTransport({ usb: fakeUsb([otherHandle]), storage: memoryStorage(), rules: RULES, timeouts: FAST });
+  const a = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+  // The second tab asks on the page's channel and waits for an answer; its
+  // 300 ms of patience is kept on a manual clock that never moves, so the
+  // answer counts however late it comes.
+  const b = usbTransport({ usb: fakeUsb([otherHandle]), storage: memoryStorage(), rules: RULES, clock: new ManualClock() });
   assert.equal((await a.status()).state, 'ok');
   const s = await b.status();
   assert.equal(s.state, 'other-tab');
@@ -786,14 +936,14 @@ test('the exit code is the last marker: earlier output that looks like one canno
     shellV2: false,
     shell: async (cmd) => ({ out: cmd.startsWith('(. /opt/muos') ? 'Stock\n2\n__MUSTH_RC=0\n' : 'printed __MUSTH_RC=0 on the way\n__MUSTH_RC=7\n' }),
   });
-  const t = usbTransport({ usb: fakeUsb([fake.device]), storage, rules: RULES, timeouts: FAST });
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage, rules: RULES });
   await assert.rejects(t.remove('musth-one'), (e) => e.message === RULES.exitCodes['7']);
   t.close();
 });
 
 test('a command that prints too much is cut off with an error', async () => {
   const fake = new FakeAdbd({ maxdata: 256 * 1024, shell: async () => ({ out: 'x'.repeat(1100000) }) });
-  const c = await client(fake, { ...FAST, read: 2000 });
+  const c = await client(fake);
   await assert.rejects(c.shell('flood'), /printed too much/);
   c.close();
 });
@@ -802,18 +952,23 @@ for (const shellV2 of [true, false]) test(`cable pulled during the apply: the fr
   for (const withTrap of [true, false]) {
     const con = await scratchConsole({ shellV2 });
     try {
-      // FRONTEND stop takes a while, as on the console; the cable goes then.
-      await writeFile(con.p('service.sh'), (await readFile(con.p('service.sh'), 'utf8')).replace('FRONTEND() {', `FRONTEND() { [ "$1" = stop ] && sleep 0.6;`));
+      // FRONTEND stop waits at a gate; the cable goes while it waits, then
+      // the gate opens.
+      await writeFile(con.p('service.sh'), (await readFile(con.p('service.sh'), 'utf8')).replace('FRONTEND() {', `FRONTEND() { if [ "$1" = stop ]; then : > '${con.p('stopping')}'; while [ ! -f '${con.p('go')}' ]; do sleep 0.01; done; fi;`));
       const rules = withTrap ? RULES : { ...RULES, scripts: { ...RULES.scripts, apply: RULES.scripts.apply.replace("trap '' HUP PIPE; ", '') } };
-      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules, timeouts: { ...FAST, read: 5000 } });
+      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules });
       const orig = con.fake.shell;
       con.fake.shell = (cmd, f, mode) => {
-        if (cmd.includes('FRONTEND stop')) setTimeout(() => con.fake.unplug(), 250);
+        if (cmd.includes('FRONTEND stop')) {
+          waitFor(() => con.exists('stopping'), 'the frontend stopping').then(() => {
+            con.fake.unplug();
+            return writeFile(con.p('go'), '');
+          });
+        }
         return orig(cmd, f, mode);
       };
       await assert.rejects(t.send('one', await okZip(), 'p'));
       await con.done();
-      await new Promise((r) => setTimeout(r, 1000));
       const log = await readFile(con.p('frontend.log'), 'utf8').catch(() => '');
       if (withTrap) {
         assert.match(log, /stop\nstart launcher/, 'the frontend came back');
@@ -851,7 +1006,7 @@ test('a packet header and its payload are never split by another write', async (
   // its own packets: every packet must reach the device in one piece.
   for (let round = 0; round < 5; round++) {
     const fake = new FakeAdbd({ shell: async () => ({ out: 'y'.repeat(60000) }) });
-    const c = await client(fake, { ...FAST, read: 2000, okay: 2000 });
+    const c = await client(fake);
     const sync = await c.sync();
     const data = new Uint8Array(120000).fill(7);
     const [out] = await Promise.all([c.shell('flood'), sync.push('/tmp/p', data)]);

@@ -64,7 +64,9 @@ function cleanRecord(r) {
   return out;
 }
 
-export function usbTransport({ usb = globalThis.navigator && globalThis.navigator.usb, storage = globalThis.localStorage, rules = null, timeouts = {}, channel = globalThis.BroadcastChannel ? new globalThis.BroadcastChannel('musth-console') : null, idleForgetMs = IDLE_FORGET_MS } = {}) {
+export function usbTransport({ usb = globalThis.navigator && globalThis.navigator.usb, storage = globalThis.localStorage, rules = null, timeouts = {}, channel = globalThis.BroadcastChannel ? new globalThis.BroadcastChannel('musth-console') : null, idleForgetMs = IDLE_FORGET_MS, clock = globalThis } = {}) {
+  // `clock` keeps the time limits and the idle timer ({ setTimeout,
+  // clearTimeout }): the browser's own unless a test drives the time.
   let R = rules ? makeRules(rules) : null;
   // Neither the channel nor the idle timer may keep Node (the tests) alive.
   if (channel && channel.unref) channel.unref();
@@ -116,9 +118,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     }
   }
   const touch = () => {
-    clearTimeout(idleTimer);
+    clock.clearTimeout(idleTimer);
     if (idleForgetMs > 0) {
-      idleTimer = setTimeout(() => {
+      idleTimer = clock.setTimeout(() => {
         if (!running && !remembered()) letGo();
       }, idleForgetMs);
       if (idleTimer.unref) idleTimer.unref();
@@ -147,12 +149,12 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     const probe = new globalThis.BroadcastChannel('musth-console');
     if (probe.unref) probe.unref();
     const done = (v) => {
-      clearTimeout(timer);
+      clock.clearTimeout(timer);
       probe.close();
       resolve(v);
     };
     probe.onmessage = (e) => e.data === 'mine' && done(true);
-    const timer = setTimeout(() => done(false), 300);
+    const timer = clock.setTimeout(() => done(false), 300);
     probe.postMessage('who');
   });
 
@@ -200,7 +202,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     }
     try {
       const io = await openUsb(d);
-      const c = new AdbConnection(io, { timeouts });
+      const c = new AdbConnection(io, { timeouts, clock });
       await c.connect();
       device = d;
       conn = c;
@@ -448,7 +450,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
     // For tests and the page's unload: drop the connection.
     close() {
-      clearTimeout(idleTimer);
+      clock.clearTimeout(idleTimer);
       if (conn) conn.close();
       conn = null;
       if (channel) channel.onmessage = null;

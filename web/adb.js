@@ -181,9 +181,12 @@ export const MAX_QUEUE = 16 << 20;
 export const A_VERSION_MIN = 0x01000000;
 
 export class AdbConnection {
-  constructor(io, { timeouts = {} } = {}) {
+  // `clock`: where the time limits are kept ({ setTimeout, clearTimeout });
+  // the browser's own unless a test drives the time itself.
+  constructor(io, { timeouts = {}, clock = globalThis } = {}) {
     this.io = io;
     this.timeouts = { ...TIMEOUTS, ...timeouts };
+    this.clock = clock;
     this.streams = new Map();
     this.nextId = 1;
     this.error = null;
@@ -215,13 +218,13 @@ export class AdbConnection {
   limit(promise, ms, what) {
     let timer;
     const t = new Promise((_, reject) => {
-      timer = setTimeout(() => {
+      timer = this.clock.setTimeout(() => {
         const err = new AdbError('timeout', `${what}: the console did not answer within ${Math.round(ms / 1000)} s; replug the cable and connect again`);
         this.fail(err);
         reject(err);
       }, ms);
     });
-    return Promise.race([promise, t, this.closed.promise]).finally(() => clearTimeout(timer));
+    return Promise.race([promise, t, this.closed.promise]).finally(() => this.clock.clearTimeout(timer));
   }
 
   // One packet out, with a time limit: a device that stops reading its OUT
