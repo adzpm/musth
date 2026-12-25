@@ -63,11 +63,16 @@ one of these:
 - **Exact**: ported from the C code the console runs and checked bit for
   bit against that code (`tests/vectors/`): text rasterisation
   (stb_truetype), text layout (LVGL's line breaking and dots), LVGL's
-  corner and border shapes and gradient strips, and SVG icons (plutosvg and
-  plutovg), for the SVG features the port reads.
-- **Derived**: read from the frontend's source and checked against captures
-  of a real console where one shows it: where labels and icons are centred,
-  the focused row's fill, and the screen's own gradient.
+  corner and border shapes and gradient strips, SVG icons (plutosvg and
+  plutovg) for the SVG features the port reads, and TrueType and OpenType
+  (CFF) outlines.
+- **Derived**: read from the frontend's and LVGL's source and checked
+  against captures of a real console where one shows it: where labels and
+  icons are centred, the focused row's fill, the screen's own gradient, how
+  a content list scrolls and dims the rows cut off at its edges, how the
+  counter reads its separator, the help window's layout, and how gradient
+  backgrounds are drawn (opaque, rounded ones in parts; no capture shows a
+  gradient cell yet).
 - **Fitted**: how the console's GPU rounds a blended pixel (fitted to screen
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
