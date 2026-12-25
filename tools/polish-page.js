@@ -273,5 +273,46 @@ export async function inkOf(url, box, tol = 40) {
   return inkBox('__ink', box, tol);
 }
 
-window.polish = { inkOf, optics, zoom, shoot, sheet, diffBox, inkBox, histogram, facts, box, textInk };
+// Bands of ink in a kept shot drawn on a vertical gradient (each row of the
+// backdrop is one colour): rows where some pixel differs from the row's
+// first pixel, merged into bands with their left and right ink.
+export function bands(key, tol = 40) {
+  const p = pixels(key);
+  const out = [];
+  let cur = null;
+  for (let y = 0; y < H; y++) {
+    const b = y * W * 4;
+    let x0 = -1, x1 = -1;
+    for (let x = 0; x < W; x++) {
+      const i = b + x * 4;
+      if (Math.max(Math.abs(p[i] - p[b]), Math.abs(p[i + 1] - p[b + 1]), Math.abs(p[i + 2] - p[b + 2])) > tol) {
+        if (x0 < 0) x0 = x;
+        x1 = x;
+      }
+    }
+    if (x0 >= 0) {
+      if (cur && cur.y1 === y - 1) { cur.y1 = y; cur.x0 = Math.min(cur.x0, x0); cur.x1 = Math.max(cur.x1, x1); }
+      else { cur = { y0: y, y1: y, x0, x1 }; out.push(cur); }
+    }
+  }
+  return out;
+}
+
+// Several PNGs (data URLs) side by side, `cols` across, at `scale`.
+export async function montage(urls, cols, scale = 1) {
+  const imgs = await Promise.all(urls.map(async (u) => { const i = new Image(); i.src = u; await i.decode(); return i; }));
+  const gap = 8;
+  const c = document.createElement('canvas');
+  const rows = Math.ceil(imgs.length / cols);
+  c.width = cols * W * scale + (cols + 1) * gap;
+  c.height = rows * H * scale + (rows + 1) * gap;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080';
+  g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingEnabled = false;
+  imgs.forEach((im, i) => g.drawImage(im, gap + (i % cols) * (W * scale + gap), gap + Math.floor(i / cols) * (H * scale + gap), W * scale, H * scale));
+  return c.toDataURL('image/png');
+}
+
+window.polish = { montage, bands, inkOf, optics, zoom, shoot, sheet, diffBox, inkBox, histogram, facts, box, textInk };
 window.polishReady = true;

@@ -204,7 +204,9 @@ export async function run(o) {
       const diffs = {};
       for (let f = 1; f < 8; f++) diffs[`main-${f}`] = await evaluate(b, `polish.diffBox('main-0', 'main-${f}')`);
       const optics = await evaluate(b, `polish.optics(${json})`);
-      await writeFile(join(dir, 'facts.json'), JSON.stringify({ ...facts, diffs, optics }, null, 1));
+      const splash = {};
+      for (const k of ['ov-bootlogo', 'ov-bootcharge', 'ov-reboot', 'ov-shutdown']) splash[k] = await evaluate(b, `polish.bands('${k}')`);
+      await writeFile(join(dir, 'facts.json'), JSON.stringify({ ...facts, diffs, optics, splash }, null, 1));
       if (o.sheets) {
         const keys = shots.filter((s) => s.sheet !== false).map((s) => s.key);
         await writeFile(join(o.out, `${v.name}-sheet-1x.png`), png(await evaluate(b, `polish.sheet(${JSON.stringify(keys)}, { cols: 4, scale: 1, title: ${JSON.stringify(v.name + ' at 1x')} })`)));
@@ -239,6 +241,21 @@ async function inkFile([file, ...boxes]) {
   }
 }
 
+// node tools/polish.mjs montage out.png cols a.png b.png ...: pictures side by side
+async function montageFiles([out, cols, ...files]) {
+  const srv = await serve(join(repo, 'web'), 8744);
+  const b = await launch();
+  try {
+    await b.send('Page.navigate', { url: 'http://127.0.0.1:8744/__polish.html' });
+    for (let i = 0; i < 200 && !(await evaluate(b, 'window.polishReady === true').catch(() => false)); i++) await new Promise((r) => setTimeout(r, 50));
+    const urls = await Promise.all(files.map(async (f) => `data:image/png;base64,${(await readFile(f)).toString('base64')}`));
+    await writeFile(out, png(await evaluate(b, `polish.montage(${JSON.stringify(urls)}, ${Number(cols)})`)));
+  } finally {
+    await b.close();
+    srv.close();
+  }
+}
+
 // node tools/polish.mjs zoom in.png x y w h scale out.png
 async function zoomFile([file, x, y, w, h, scale, out]) {
   const srv = await serve(join(repo, 'web'), 8742);
@@ -256,7 +273,7 @@ async function zoomFile([file, x, y, w, h, scale, out]) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  (argv[0] === 'zoom' ? zoomFile(argv.slice(1)) : argv[0] === 'ink' ? inkFile(argv.slice(1)) : run(args(argv))).catch((e) => {
+  (argv[0] === 'montage' ? montageFiles(argv.slice(1)) : argv[0] === 'zoom' ? zoomFile(argv.slice(1)) : argv[0] === 'ink' ? inkFile(argv.slice(1)) : run(args(argv))).catch((e) => {
     console.error(e.message);
     process.exit(1);
   });
