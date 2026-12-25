@@ -147,7 +147,7 @@ export async function launch() {
   let failed = null;
   // The browser's last words, for the message when it does not start.
   let said = '';
-  proc.stderr.on('data', (d) => (said = (said + d).slice(-600)));
+  proc.stderr.on('data', (d) => (said = (said + d).slice(-4000)));
   proc.on('error', (e) => (failed = e));
   const close = async () => {
     if (closed) return;
@@ -172,7 +172,7 @@ export async function launch() {
 
 async function connect(proc, profile, close, keep, bin, failed, said) {
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !existsSync(portFile) && !failed(); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 600 && !existsSync(portFile) && !failed(); i++) await new Promise((r) => setTimeout(r, 50));
   if (failed()) throw new Error(`the browser did not start (${bin}): ${failed().message}`);
   if (!existsSync(portFile)) throw new Error(`the browser did not start (${bin})${said().trim() ? `: ${said().trim()}` : ''}`);
   const [port] = (await readFile(portFile, 'utf8')).split('\n');
