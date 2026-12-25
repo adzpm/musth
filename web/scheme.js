@@ -1336,7 +1336,12 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['COUNTER_BACKGROUND', ini(col(t, 'counter.fill'))], ['COUNTER_BACKGROUND_ALPHA', col(t, 'counter.fillAlpha')],
     ['COUNTER_TEXT', ini(col(t, 'counter.text'))], ['COUNTER_TEXT_ALPHA', 255],
     // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
-    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)], ['COUNTER_TEXT_SEPARATOR', ' / '],
+    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)],
+    // The frontend's ini reader (vendor/mini parse_value) keeps everything
+    // after '=' as the value, the space section() writes after it included,
+    // so '/ ' reads as ' / ', as the stock theme's line does; ' / ' read as
+    // '  / ' and put two spaces before the slash on the console.
+    ['COUNTER_TEXT_SEPARATOR', '/ '],
   ]));
   s.push(section('misc', [
     ['CONTENT_ITEM_COUNT', L.content.count],

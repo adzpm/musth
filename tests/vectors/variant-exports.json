@@ -1,8 +1,8 @@
 {
- "comment": "SHA-256 of every file the command-line export writes for the four original variants, recorded before per-screen wallpapers were added. Untouched variants must export exactly these files. The variants are kept as they were then in tests/vectors/frozen-variants/.",
+ "comment": "SHA-256 of every file the command-line export writes for the four original variants, recorded before per-screen wallpapers were added; default.ini since differs only in COUNTER_TEXT_SEPARATOR, written so the console reads a space, a slash and a space. Untouched variants must export exactly these files. The variants are kept as they were then in tests/vectors/frozen-variants/.",
  "variants": {
   "1-paper.json": {
-   "640x480/scheme/default.ini": "ed8e2a051a6cdfda74aed7dfdc9e7778a79b3a8b828d5ff7ba3dc3e34e6f0def",
+   "640x480/scheme/default.ini": "28146cb40cb651e03e4e7cb4b0ce7c9f28e616adba2ec6ff324c04c6cdb930ff",
    "640x480/scheme/muxcollect.ini": "1a2939a9d0a6abd1d9aaa02d14feb9a6052f31f7e91b926d9839a2d76e34ba08",
    "640x480/scheme/muxhistory.ini": "1a2939a9d0a6abd1d9aaa02d14feb9a6052f31f7e91b926d9839a2d76e34ba08",
    "640x480/scheme/muxlaunch.ini": "17ca3453ac771c05a888e1fa997a0b25f3851f4ca5501691deff1744b9df6def",
@@ -81,7 +81,7 @@
    "640x480/image/grid/muxlaunch/info.svg": "916715bb893a7c5452701aa4672fbafa81ae79a560b5748381e78189268a43de",
    "640x480/image/grid/muxlaunch/reboot.svg": "91ebbcd8adc8be48d364316e75a9bef186de7bd3b293f3fcc9ee3dc4d2088945",
    "640x480/image/grid/muxlaunch/shutdown.svg": "74012ced0b2d45ad6eff11f83b1e4cbda99d3b664c15cca209a98c1a3671076b",
-   "640x480/scheme/default.ini": "3d8123a451b87fda9e564006ebed0779f3c386775b612dfbf183a596f62c1cfe",
+   "640x480/scheme/default.ini": "444e4739aaf09f924e2e4ff5420c136bb3e855f50b9bac6ddb84a55dba2cfd81",
    "640x480/scheme/muxcollect.ini": "b76fd26c71ecd05ca09b19e9d89d9233efef1ca5593d63d50f004dce12cceeae",
    "640x480/scheme/muxhistory.ini": "b76fd26c71ecd05ca09b19e9d89d9233efef1ca5593d63d50f004dce12cceeae",
    "640x480/scheme/muxlaunch.ini": "ef0d0565ffc36b3ec033c7d098db42559cf12625cec012d0be6762d0c631aa01",
@@ -160,7 +160,7 @@
    "640x480/image/grid/muxlaunch/info.svg": "3411cf6f96e490c2eaf2a0273d007ef87e240854b018da4c205ac1e9e0588d9a",
    "640x480/image/grid/muxlaunch/reboot.svg": "51f927c8e8bca48f31537b92dfa69f85fde54ebfe90265f60831ac5487965ad3",
    "640x480/image/grid/muxlaunch/shutdown.svg": "35551c878670ef06349948d1109366cf5044242d61455d9a6c5390362127c29b",
-   "640x480/scheme/default.ini": "407f2cb317e5aaa44f9a43c0403b74cc12b643a220dcce817623caa8ca90841f",
+   "640x480/scheme/default.ini": "12498ba7464058da75a68f1b94ac083a6c5f5759559e14c078635b64fc1e3aaa",
    "640x480/scheme/muxcollect.ini": "7aebe588cba4827c93f38e3f6f24d1b53196cb171f59b8c869daec6cceba883e",
    "640x480/scheme/muxhistory.ini": "7aebe588cba4827c93f38e3f6f24d1b53196cb171f59b8c869daec6cceba883e",
    "640x480/scheme/muxlaunch.ini": "c90710170f3868746980effdcfde6a111d5aa1abbb0eecbfb89a7e165a2f4cc3",
@@ -239,7 +239,7 @@
    "640x480/image/grid/muxlaunch/info.svg": "2bfb48dd39d87017dabc748e671ada42994b6a363e524d8ebeaf2bd778c6110d",
    "640x480/image/grid/muxlaunch/reboot.svg": "98f2aa3159933fbd3d525bd5b620cc5565f3ac6d78bdcc9a257f447b4ba3003b",
    "640x480/image/grid/muxlaunch/shutdown.svg": "8d9cb2c9f86416dd7bf9ce04afff2d08766f6e5e0e1de85cc32d5f636d181d8b",
-   "640x480/scheme/default.ini": "22357bc04e30760657894b989372cff9f04d97edcadb0c8b0744cddae4589ad6",
+   "640x480/scheme/default.ini": "e9167116d8d7a8ea3bc992a9135d4dd11d4d048b37d11c5d1f6c17a93193fd41",
    "640x480/scheme/muxcollect.ini": "d9b458734988060fa0f0cf9e5af333ea6626c00af41a516c54b71822eb5bf125",
    "640x480/scheme/muxhistory.ini": "d9b458734988060fa0f0cf9e5af333ea6626c00af41a516c54b71822eb5bf125",
    "640x480/scheme/muxlaunch.ini": "332931ed20a0e71962e6ad8d30341a9d3a1217a80d9c8849dc48b5c1aba789a0",

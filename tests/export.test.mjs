@@ -2553,3 +2553,13 @@ test('Information lists the frontend\'s own items in its order', () => {
   // module/ui/ui_muxshare.h INFO_ELEMENTS with the labels of common/display/language.c.
   assert.deepEqual(INFO_ITEMS.map(([, label]) => label), ['Community News', 'Activity Tracker', 'Screenshots', 'Storage Space', 'Input Tester', 'Device Details', 'Supporters and Credits', 'Reload Frontend', 'Third Party']);
 });
+
+// The frontend's ini reader keeps every character after '=' (vendor/mini
+// parse_value, strtok_r with no delimiters), so the counter's separator must
+// come out as " / " that way, like the stock theme's "COUNTER_TEXT_SEPARATOR = / ".
+// The old line put two spaces before the slash on the console.
+test('the counter separator reads as " / " on the console', () => {
+  const lines = schemeFiles(normalize({}))['640x480/scheme/default.ini'].split('\n');
+  const line = lines.find((l) => l.startsWith('COUNTER_TEXT_SEPARATOR'));
+  assert.equal(line.slice(line.indexOf('=') + 1), ' / ');
+});
