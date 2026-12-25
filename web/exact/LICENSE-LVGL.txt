@@ -1,6 +1,8 @@
 web/exact/lvmask.js, raster.js, label.js and txt.js re-implement drawing
 and text layout rules of LVGL 8.4 (the version the muOS 2606.0 frontend
-builds with), which is under this licence:
+builds with), which is under this licence. (The screen gradient in
+raster.js is not LVGL's: it is the frontend's behaviour, described in
+musth's own words above the function and written from that description.)
 
 MIT licence
 Copyright (c) 2021 LVGL Kft

@@ -3,7 +3,7 @@ import { makeMp4, mp4VideoCodec } from '../mp4.js';
 import { paintMotion } from '../motion.js';
 import { fontById } from '../fonts.js';
 import { makeZip } from '../zip.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, Painter } from '../render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS } from '../compose.js';
 import { ICONS } from '../icons.js';
 import { GLYPHS } from '../glyphs.js';
 import { layout } from '../scheme.js';
@@ -304,7 +304,8 @@ function syncControls() {
   $('overlay-pick').value = preview.overlay;
   for (const b of [...bindings, ...quickBindings]) {
     b.row.hidden = b.when ? !b.when(theme) : false;
-    b.sync();
+    // Rows of kinds this page does not build (set them on the main page).
+    if (b.sync) b.sync();
   }
 }
 
@@ -1149,7 +1150,7 @@ async function render() {
   await loadWallpaper();
   const customIcons = await customIconMap();
   if (mine !== renderToken) return;
-  const frame = new Painter();
+  const ctx = $('preview').getContext('2d');
   const regions = [];
   const env = {
     regions,
@@ -1159,15 +1160,13 @@ async function render() {
     counterVisible: theme.list.counterHide === 0 || performance.now() - lastMove < theme.list.counterHide * 1000,
     motionVideo: motionVideo(),
     family: font.family,
-    fontBytes: font.bytes,
     metrics: font.metrics,
     wallpaper: wallpaperCanvas(),
     showTitle: preview.showTitle,
     overlay: preview.overlay,
     focus: focus[screen],
   };
-  drawScreen(frame, theme, screen, env);
-  frame.toCanvas($('preview'));
+  drawScreen(ctx, theme, screen, env);
   lastAnimating = Boolean(env.animating);
   lastRegions = regions;
   if (hoverRegion && lastMouse) hoverRegion = regionAtXY(...lastMouse);
@@ -1373,13 +1372,11 @@ async function buildArchive() {
   const shot = document.createElement('canvas');
   shot.width = SCREEN.w;
   shot.height = SCREEN.h;
-  const frame = new Painter();
-  drawScreen(frame, t, 'main', {
+  drawScreen(shot.getContext('2d'), t, 'main', {
     customIcons: await customIconMap(),
-    family: font.family, fontBytes: font.bytes, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
+    family: font.family, metrics: font.metrics, wallpaper: wallpaperCanvas(), showTitle: false, focus: 0,
     motionPhase: 0, motionVideo: motionVideo(),
   });
-  frame.toCanvas(shot);
   const wp = t.wallpaper.mode === 'image' ? wallpaperCanvas() : null;
   const entries = themeEntries(t, {
     ...(await motionAssets(t)),

@@ -3,6 +3,7 @@
 // lv_draw_mask_radius, mask_mix; lv_draw_sdl_mask.c: dump). LVGL is MIT
 // licensed (Copyright (c) 2021 LVGL Kft); this is a re-implementation of
 // the same integer arithmetic.
+import { keep } from './cache.js';
 
 const udiv255 = (x) => (x * 0x8081) >>> 23;
 
@@ -21,7 +22,7 @@ function circle(radius) {
   const opaStart = new Int32Array(radius + 2 + 64).fill(-1);
   const xStart = new Int32Array(radius + 2 + 64).fill(-1);
   c = { radius, cirOpa, opaStart, xStart };
-  circles.set(radius, c);
+  keep(circles, radius, c, 256);
   if (radius === 1) {
     cirOpa[0] = 180; opaStart[0] = 0; opaStart[1] = 1; xStart[0] = 0;
     return c;

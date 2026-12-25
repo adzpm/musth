@@ -13,6 +13,10 @@ export function drawLine(font, text, x, y, put, letterSpace = 0) {
     const gd = font.glyph(cp, 0);
     if (gd.h && gd.w && gd.adv !== undefined) {
       const bm = font.bitmap(cp);
+      if (!bm) {
+        if (g.adv > 0) px += g.adv + letterSpace;
+        continue;
+      }
       const gx = px + gd.ox;
       const gy = y + (font.lineHeight - font.baseLine) - gd.h - gd.oy;
       for (let r = 0; r < gd.h; r++) for (let c = 0; c < gd.w; c++) {

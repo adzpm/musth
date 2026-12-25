@@ -582,6 +582,13 @@ export function makeGlyphBitmap(info, g, scale, w, h) {
 
 // ---------------------------------------------------------------- tiny_ttf
 
+// The glyph bitmap cache the 2606.0 frontend gives tiny_ttf for a font of
+// `size` px (common/ui/font.c): 128 KB up to 28 px, 256 KB up to 48 px,
+// 512 KB above.
+export const glyphCacheBytes = (size) => (size > 48 ? 512 : size > 28 ? 256 : 128) * 1024;
+const KEPT_BYTES = 4 << 20;
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 // LVGL tiny_ttf as patched in the 2606.0 frontend, for a font stb_truetype
 // reads (shaping only applies to fonts whose default features substitute
 // glyphs; none of the bundled fonts do, see the report).
@@ -594,8 +601,14 @@ export function tinyTtf(bytes, size) {
   if (baseLine < 0) baseLine = 0;
   if (baseLine > lineHeight) baseLine = lineHeight;
   const bitmaps = new Map();
+  let kept = 0;
   const font = {
     info, scale, size, lineHeight, baseLine,
+    cacheBytes: glyphCacheBytes(size),
+    // Set when a glyph is too large for the console to draw, and the time
+    // spent rasterising, for the page's notes and its time limit.
+    skipped: false,
+    spentMs: 0,
     glyph(cp, next = 0) {
       if (cp < 0x20 || cp === 0xf8ff || cp === 0x200c) return { adv: 0, w: 0, h: 0, ox: 0, oy: 0 };
       const g1 = findGlyphIndex(info, cp);
@@ -609,14 +622,31 @@ export function tinyTtf(bytes, size) {
         w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1, ox: b.x0, oy: -b.y1, g: g1,
       };
     },
+    // The glyph's 8-bit coverage, or null where the console draws nothing:
+    // a bitmap larger than tiny_ttf's glyph cache is refused (lv_lru_set),
+    // which also bounds what one glyph may cost here. Kept bitmaps are
+    // bounded too, the oldest dropped first.
     bitmap(cp) {
       let bm = bitmaps.get(cp);
-      if (bm) return bm;
+      if (bm !== undefined) return bm;
       const g1 = findGlyphIndex(info, cp);
       const b = glyphBitmapBox(info, g1, scale);
       const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
-      bm = makeGlyphBitmap(info, g1, scale, w, h);
+      if (w * h > font.cacheBytes) {
+        font.skipped = true;
+        bm = null;
+      } else {
+        const t0 = now();
+        bm = makeGlyphBitmap(info, g1, scale, w, h);
+        font.spentMs += now() - t0;
+      }
       bitmaps.set(cp, bm);
+      kept += bm ? bm.length : 0;
+      for (const [k, v] of bitmaps) {
+        if (kept <= KEPT_BYTES) break;
+        bitmaps.delete(k);
+        kept -= v ? v.length : 0;
+      }
       return bm;
     },
   };

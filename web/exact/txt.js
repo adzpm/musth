@@ -135,6 +135,10 @@ export function dotted(font, text, W, H, ls = 0, lineSpace = 0, align = 'left', 
   const height = n * lh + Math.max(0, n - 1) * lineSpace;
   if (height <= H || height <= lh || cp.length <= 3) return { text, dotted: false };
   const dot = glyphW(font, 46, 46);
+  // The frontend's lv_label.c adds pad_left back and takes one more dot
+  // width off; lv_label_get_letter_on then takes pad_left off again, so in
+  // content coordinates (which letterOn uses) the label's padding drops out
+  // and only the extra dot width remains.
   const px = W - (dot + ls) * 3 - (muos ? dot : 0);
   let py = H;
   const over = py % (lh + lineSpace);

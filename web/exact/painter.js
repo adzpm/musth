@@ -3,8 +3,9 @@
 // canvas fallback, composited into the same pixels, for what is not yet.
 // Exports bake from the same frame, so what is exported is what was shown.
 
-import { rectBg, rectBorder, text as drawText, gradientAt } from './raster.js';
+import { rectBg, rectBorder, text as drawText, gradientAt, blend } from './raster.js';
 import { layoutLabel, dotted } from './txt.js';
+import { keep } from './cache.js';
 
 const area = (x1, y1, x2, y2) => ({ x1, y1, x2, y2 });
 function intersect(a, b) {
@@ -20,7 +21,7 @@ export function rgbOf(c) {
   let s = typeof c === 'string' ? c.trim() : '';
   if (/^#[0-9a-f]{3}$/i.test(s)) s = '#' + [...s.slice(1)].map((x) => x + x).join('');
   v = /^#[0-9a-f]{6}/i.test(s) ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : [0, 0, 0];
-  RGB.set(c, v);
+  keep(RGB, c, v, 4096);
   return v;
 }
 
@@ -124,6 +125,31 @@ export class Painter {
   // result is laid over the frame (plain source-over). With a `key`, what
   // fn drew is kept and reused for the same key at the same sub-pixel
   // position (icons and pictures repeat from frame to frame).
+  // A picture (RGBA, straight alpha) at (x, y) as an LVGL image is drawn:
+  // each pixel blended at its alpha and opacity `a`, or with `recolour`
+  // set, that colour at the picture's alpha (full recolouring).
+  pixels(px, x, y, recolour = null, a = 255) {
+    const c = recolour === null ? null : rgbOf(recolour);
+    const clip = this.clip, d = px.data, opa = clampOpa(a);
+    for (let j = 0; j < px.h; j++) {
+      const yy = y + j;
+      if (yy < clip.y1 || yy > clip.y2) continue;
+      for (let i = 0; i < px.w; i++) {
+        const xx = x + i;
+        if (xx < clip.x1 || xx > clip.x2) continue;
+        const o = (j * px.w + i) * 4;
+        if (!d[o + 3]) continue;
+        if (d[o + 3] === 255 && opa === 255 && !c) {
+          // An opaque pixel is the picture's own (what the blend gives too).
+          const t = (yy * this.w + xx) * 4;
+          this.data[t] = d[o]; this.data[t + 1] = d[o + 1]; this.data[t + 2] = d[o + 2]; this.data[t + 3] = 255;
+          continue;
+        }
+        blend(this.img, xx, yy, c || [d[o], d[o + 1], d[o + 2]], d[o + 3], opa);
+      }
+    }
+  }
+
   approx(box, fn, key = null) {
     const x1 = Math.floor(box.x), y1 = Math.floor(box.y);
     const w = Math.ceil(box.x + box.w) - x1, h = Math.ceil(box.y + box.h) - y1;

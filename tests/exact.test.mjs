@@ -20,11 +20,22 @@ import { tmpdir } from 'node:os';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const f = Math.fround;
 
-// %.9g of a float, as printf writes it for these scales (0.001 .. 1)
+// %.9g of a float, as printf writes it for these scales (0.001 .. 1): from
+// the exact decimal value, ties to even.
 function g9(v) {
-  let s = Number(v).toPrecision(9);
-  if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '');
-  return s;
+  if (!(v > 0 && v < 1)) return String(Number(Number(v).toPrecision(9)));
+  const exact = Number(v).toFixed(60).replace(/0+$/, '');
+  const [, frac] = exact.split('.');
+  const lead = frac.match(/^0*/)[0].length;
+  const digits = frac.slice(lead);
+  if (digits.length <= 9) return exact.replace(/\.$/, '');
+  let keep = BigInt(digits.slice(0, 9));
+  const rest = digits.slice(9);
+  if (rest[0] > '5' || (rest[0] === '5' && (/[1-9]/.test(rest.slice(1)) || keep % 2n === 1n))) keep += 1n;
+  let s = keep.toString();
+  let zeros = lead;
+  if (s.length > 9) { s = s.slice(0, 9); zeros -= 1; }
+  return ('0.' + '0'.repeat(zeros) + s).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 function refOutput(font) {
@@ -53,10 +64,12 @@ test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled f
   const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
   const entries = Object.entries(vectors.outputs);
   assert.ok(entries.length >= 40);
+  // A legacy kern table (every bundled font kerns through GPOS).
+  assert.ok(entries.some(([k]) => k.startsWith('tests/fonts/arvo/')), 'a font with a kern table is covered');
   const cache = new Map();
   for (const [key, want] of entries) {
     const [file, size] = key.split('@');
-    if (!cache.has(file)) cache.set(file, new Uint8Array(await readFile(join(root, 'web', file))));
+    if (!cache.has(file)) cache.set(file, new Uint8Array(await readFile(join(root, file))));
     const got = createHash('sha256').update(refOutput(tinyTtf(cache.get(file), Number(size)))).digest('hex');
     assert.equal(got, want, key);
   }
@@ -143,7 +156,7 @@ test('corner and border fragments, gradients, line breaking and dots print what 
   for (const [key, want] of Object.entries(vectors.outputs)) {
     if (!key.startsWith('text:')) continue;
     const [file, size] = key.slice(5).split('@');
-    const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', file))), Number(size));
+    const font = tinyTtf(new Uint8Array(await readFile(join(root, file))), Number(size));
     assert.equal(sha(lvglText(font)), want, key);
   }
 });
@@ -226,4 +239,48 @@ test("the screen gradient: the frontend's own dithered gradient, quirks included
   const h = screenGradient(640, 1, [10, 10, 10], [0, 0, 0], { vertical: false, dither: false });
   assert.deepEqual(px(h, 640, 0, 0), [10, 10, 10]);
   assert.deepEqual(px(h, 640, 11, 0), [255, 255, 255]);
+});
+
+test('exported pictures are composed exactly as on main (compose.js is main renderer; the PNGs match where the browser does)', async (t) => {
+  const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'picture-exports.json'), 'utf8'));
+  const text = await readFile(join(root, 'web', 'compose.js'), 'utf8');
+  const marker = '// ---- the renderer, unchanged, below ----\n';
+  assert.ok(text.includes(marker));
+  assert.equal(createHash('sha256').update(text.slice(text.indexOf(marker) + marker.length)).digest('hex'), V.renderSha256, 'compose.js is the renderer of main, unchanged');
+  const { findBrowser, exportPictures } = await import('../tools/picture-exports.mjs');
+  const browser = await findBrowser();
+  if (!browser || typeof WebSocket === 'undefined') {
+    t.skip('no headless Chromium here to draw the pictures');
+    return;
+  }
+  const got = await exportPictures(join(root, 'web'), browser);
+  if (got.browser !== V.browser) {
+    t.skip(`the pictures were recorded in ${V.browser}; this is ${got.browser}, whose canvas text differs`);
+    return;
+  }
+  assert.deepEqual(got.themes, V.themes);
+});
+
+test('the fitted blend: sample values where half precision and the rounding point each decide the result', async () => {
+  const { blend } = await import('../web/exact/raster.js');
+  // [src, dst, coverage, out]: grey levels. The first three change if the
+  // colour and alpha are not rounded to half precision, the last if the
+  // framebuffer rounds at .5 exactly (ROUND_BIAS 0).
+  for (const [src, dst, a, out] of [[0, 117, 243, 5], [0, 156, 210, 27], [0, 208, 144, 90], [21, 143, 210, 42]]) {
+    const img = { w: 1, h: 1, data: new Uint8ClampedArray([dst, dst, dst, 255]) };
+    blend(img, 0, 0, [src, src, src], a);
+    assert.equal(img.data[0], out, `${src} over ${dst} at ${a}`);
+  }
+});
+
+test('a glyph larger than the console glyph cache is not drawn (tiny_ttf refuses it), and costs nothing here', async () => {
+  const { glyphCacheBytes } = await import('../web/exact/stbtt.js');
+  assert.deepEqual([glyphCacheBytes(20), glyphCacheBytes(29), glyphCacheBytes(49)], [128 << 10, 256 << 10, 512 << 10]);
+  const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', 'atkinson', 'AtkinsonHyperlegible-Regular.ttf')));
+  const big = tinyTtf(bytes, 1200);
+  assert.equal(big.bitmap(0x57), null);
+  assert.equal(big.skipped, true);
+  const fine = tinyTtf(bytes, 300);
+  assert.ok(fine.bitmap(0x57) instanceof Uint8Array);
+  assert.equal(fine.skipped, false);
 });

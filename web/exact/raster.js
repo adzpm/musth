@@ -8,6 +8,7 @@
 
 import { radiusMask, dumpMask } from './lvmask.js';
 import { drawLine } from './label.js';
+import { keep } from './cache.js';
 
 // ---------------------------------------------------------------- GPU blend
 
@@ -22,9 +23,19 @@ function half(v) {
 const HALF = new Float64Array(256);
 for (let i = 0; i < 256; i++) HALF[i] = half(i / 255);
 
-// Measured on console captures: a blended value goes to the lower integer
-// up to a hair above .5. Single-glyph pixels put the threshold between
-// .5014 and .5018 (none of the measured values fall in that gap).
+// What is derived and what is fitted in this blend. Derived: SDL's GLES2
+// renderer blends with glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA) and
+// takes the texture's alpha times the alpha modulation. Fitted, to the
+// anti-aliased text edge pixels of screen captures of one console (a
+// Mali GPU): the fragment colour and alpha are rounded to half precision
+// (the shaders' mediump, a hypothesis the captures agree with), and the
+// framebuffer rounds a blended value to the lower integer up to a hair
+// above .5 (ROUND_BIAS; the captures put that point between .5014 and
+// .5018). If either were wrong on another device (highp shaders, a GPU
+// that rounds at .5 exactly), edge pixels of text and rounded corners would
+// differ by one level (1/255) on some colour pairs; shapes, positions and
+// solid fills would not change. tests/exact.test.mjs holds the model to
+// sample values where each fitted choice decides the result.
 export const ROUND_BIAS = 1.6e-3;
 
 // One channel of SDL_BLENDMODE_BLEND: src * a + dst * (1 - a).
@@ -141,7 +152,7 @@ function bgFrag(r) {
   let t = bgFrags.get(r);
   if (!t) {
     t = dumpMask(area(0, 0, r - 1, r - 1), [radiusMask(area(0, 0, r * 2 - 1, r * 2 - 1), r)]);
-    bgFrags.set(r, t);
+    keep(bgFrags, r, t, 256);
   }
   return t;
 }
@@ -270,7 +281,7 @@ export function rectBorder(img, coords, clip, radius, side, width, rgb, opa = 25
     if (rout > 0) masks.push(radiusMask(fa, rout, false));
     masks.push(radiusMask(area(fa.x1 + off.x1, fa.y1 + off.y1, fa.x2 + off.x2, fa.y2 + off.y2), rin, true));
     frag = dumpMask(fa, masks);
-    borderFrags.set(key, frag);
+    keep(borderFrags, key, frag, 256);
   }
   drawCorners(img, frag, fs, coords, draw, rgb, opa, true);
   drawBorders(img, frag, fs, coords, draw, rgb, opa, true);
@@ -308,7 +319,7 @@ export function gradientStrip(c0, c1) {
   if (!s) {
     s = [];
     for (let i = 0; i < 256; i++) s.push(gradientColour(c0, c1, 256, i));
-    strips.set(key, s);
+    keep(strips, key, s, 256);
   }
   return s;
 }
@@ -333,43 +344,69 @@ export function gradientAt(coords, draw, c0, c1, vertical = true) {
 
 // ---------------------------------------------------------------- screen gradient
 
-// The screen's background gradient (BACKGROUND_GRADIENT_*): the 2606.0
-// frontend computes it itself into a full-screen canvas (common/ui/common.c,
-// generate_gradient_with_bayer_dither), with a 4x4 ordered dither of -7..+8
-// on every channel, and draws that as an opaque picture. Re-implemented from
-// reading, quirks included: across the screen the colour moves by a whole
-// step per pixel, worked out once, and wraps around past 0 or 255 before the
-// dither clamps it.
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// The screen's background gradient (BACKGROUND_GRADIENT_*). The 2606.0
+// frontend draws this one itself, as a full-screen picture, and this is the
+// rule it follows, as seen on the console and in its behaviour, written
+// here in musth's own terms:
+//
+// - The ramp covers a span of the axis (rows for a vertical gradient,
+//   columns for a horizontal one): from start/255 to stop/255 of its
+//   length, both rounded down and kept on the screen; an empty or reversed
+//   span means the whole axis.
+// - Vertical: every row has one level, its distance into the span scaled
+//   to 0..255 (rounded down, held at both ends), and one colour, the
+//   first colour moved towards the second by level/256 of the difference
+//   (rounded down, also for negative differences).
+// - Horizontal: every row starts from the colour at the screen's left edge
+//   and moves by one fixed whole step per pixel, the difference spread
+//   over the span and rounded down twice (once per 255, once per 256).
+//   That step is not held at the ends: a channel that runs past 0 or 255
+//   wraps around.
+// - Dithered (BACKGROUND_GRADIENT_DITHER): each channel gets an ordered
+//   offset of -7..+8 from the standard 4x4 Bayer index, by row and column
+//   modulo 4, and is then held to 0..255.
+//
+// The result is opaque RGBA for the whole screen.
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const screenGradients = new Map();
+
+// The ramp's first position and length along an axis of `length`.
+function rampSpan(length, start, stop) {
+  const at = (v) => Math.min(Math.max(Math.trunc((v * length) / 255), 0), length);
+  const [s, e] = [at(start), at(stop)];
+  return s < e ? [s, e - s] : [0, Math.max(1, length)];
+}
+
 export function screenGradient(w, h, c0, c1, { vertical = true, dither = true, start = 0, stop = 255 } = {}) {
   const key = [w, h, c0, c1, vertical, dither, start, stop].join('|');
-  let buf = screenGradients.get(key);
-  if (buf) return buf;
-  const span = vertical ? h : w;
-  let sp = Math.trunc((start * span) / 255), ep = Math.trunc((stop * span) / 255);
-  sp = Math.min(Math.max(sp, 0), span);
-  ep = Math.min(Math.max(ep, 0), span);
-  if (sp >= ep) { sp = 0; ep = span; }
-  const ov = Math.max(1, ep - sp);
-  const d = [0, 1, 2].map((k) => c1[k] - c0[k]);
-  buf = new Uint8ClampedArray(w * h * 4);
-  let o = 0;
-  for (let y = 0; y < h; y++) {
-    const pos = vertical ? y : 0;
-    const grad = Math.min(255, Math.max(0, Math.trunc(((pos - sp) * 255) / ov)));
-    const c = [0, 1, 2].map((k) => c0[k] + ((d[k] * grad) >> 8));
-    const step = [0, 1, 2].map((k) => (vertical ? 0 : Math.trunc((d[k] * 255) / ov) >> 8));
+  const known = screenGradients.get(key);
+  if (known) return known;
+  const length = vertical ? h : w;
+  const [first, span] = rampSpan(length, start, stop);
+  const diff = [0, 1, 2].map((k) => c1[k] - c0[k]);
+  const toward = (level) => diff.map((d, k) => c0[k] + ((d * level) >> 8));
+  const levelAt = (pos) => Math.min(255, Math.max(0, Math.trunc(((pos - first) * 255) / span)));
+  // The colour before dithering at each position along the axis.
+  const profile = new Int32Array(length * 3);
+  if (vertical) {
+    for (let p = 0; p < length; p++) profile.set(toward(levelAt(p)), p * 3);
+  } else {
+    const left = toward(levelAt(0));
+    const step = diff.map((d) => Math.trunc((d * 255) / span) >> 8);
+    for (let p = 0; p < length; p++) for (let k = 0; k < 3; k++) profile[p * 3 + k] = (left[k] + step[k] * p) & 255;
+  }
+  const buf = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0, o = 0; y < h; y++) {
     for (let x = 0; x < w; x++, o += 4) {
-      const bv = dither ? BAYER[((y & 3) << 2) | (x & 3)] - 7 : 0;
-      for (let k = 0; k < 3; k++) {
-        const v = c[k] & 255; // lv_color_make takes uint8_t
-        buf[o + k] = dither ? Math.min(255, Math.max(0, v + bv)) : v;
-      }
+      const p = (vertical ? y : x) * 3;
+      const offset = dither ? BAYER4[((y & 3) << 2) | (x & 3)] - 7 : 0;
+      buf[o] = profile[p] + offset;
+      buf[o + 1] = profile[p + 1] + offset;
+      buf[o + 2] = profile[p + 2] + offset;
       buf[o + 3] = 255;
-      if (!vertical) for (let k = 0; k < 3; k++) c[k] += step[k];
     }
   }
-  screenGradients.set(key, buf);
+  // About 1.2 MB each: only the last few.
+  keep(screenGradients, key, buf, 4);
   return buf;
 }

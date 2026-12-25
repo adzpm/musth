@@ -51,13 +51,14 @@ cc -O1 -ffp-contract=off -w -DLV_CONF_SKIP -DLV_COLOR_DEPTH=32 -DLV_MEM_CUSTOM=1
   $(find "$lv/src" -name '*.c' | sort) -lm
 
 sum() { shasum -a 256 | cut -d' ' -f1; }
-fonts=$(cd "$repo/web" && ls fonts/*/*.ttf | sort)
+# The bundled fonts, and fonts kept for the tests only (tests/fonts/).
+fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf | sort)
 {
   printf '{\n  "stb_truetype": "%s",\n  "outputs": {\n' "$STB_COMMIT"
   first=1
   for rel in $fonts; do
     for size in 12 16 20 21 25 31 40; do
-      s=$("$tmp/stbtt-ref" "$repo/web/$rel" "$size" | sum)
+      s=$("$tmp/stbtt-ref" "$repo/$rel" "$size" | sum)
       [ $first = 1 ] || printf ',\n'
       first=0
       printf '    "%s@%s": "%s"' "$rel" "$size" "$s"
@@ -70,7 +71,7 @@ fonts=$(cd "$repo/web" && ls fonts/*/*.ttf | sort)
   printf '    "shapes": "%s"' "$("$tmp/lvgl-ref" | sum)"
   for rel in $fonts; do
     for size in 20 25; do
-      printf ',\n    "text:%s@%s": "%s"' "$rel" "$size" "$("$tmp/lvgl-ref" "$repo/web/$rel" "$size" | sum)"
+      printf ',\n    "text:%s@%s": "%s"' "$rel" "$size" "$("$tmp/lvgl-ref" "$repo/$rel" "$size" | sum)"
     done
   done
   printf '\n  }\n}\n'

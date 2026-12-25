@@ -11,6 +11,7 @@ import { screenGradient } from './exact/raster.js';
 import { tinyTtf } from './exact/stbtt.js';
 import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt.js';
 import { scaleEm } from './ttf.js';
+import { keep } from './exact/cache.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -216,7 +217,7 @@ function path2d(d) {
   let p = pathCache.get(d);
   if (!p) {
     p = new Path2D(d);
-    pathCache.set(d, p);
+    keep(pathCache, d, p, 512);
   }
   return p;
 }
@@ -308,13 +309,22 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
 // theme font, or for list text (panel: true) the em-scaled copy the export
 // writes, at the size the frontend gives the panel section.
 const fontCache = new WeakMap();
+// A font that has spent this long rasterising is drawn by the browser from
+// then on, with a note, so a hostile font cannot hold the page.
+const FONT_TIME_MS = 2000;
+const FONT_SIZES_KEPT = 24;
 function consoleFont(env, size, panel = false) {
   const bytes = env.fontBytes;
   let per = fontCache.get(bytes);
   if (!per) fontCache.set(bytes, (per = new Map()));
   const key = `${panel ? 'p' : 'd'}${size}`;
   let f = per.get(key);
+  if (f && f.spentMs > FONT_TIME_MS) {
+    env.fontSlow = true;
+    return null;
+  }
   if (f === undefined) {
+    if (per.size >= FONT_SIZES_KEPT) per.delete(per.keys().next().value);
     try {
       const src = panel && size !== PANEL_DEFAULT_SIZE ? scaleEm(bytes, PANEL_DEFAULT_SIZE / size) : bytes;
       f = tinyTtf(src, panel ? PANEL_DEFAULT_SIZE : size);
@@ -340,7 +350,7 @@ function note(ctx, text) {
 
 // A label the port cannot draw: the browser's text, said so on the page.
 function browserLabel(ctx, env, text, size, x, top, h, color, align, maxW) {
-  note(ctx, 'Text in this font is drawn by the browser, not yet the console’s way.');
+  note(ctx, env.fontSlow ? 'This font takes too long to draw the console’s way, so the browser draws its text.' : 'Text in this font is drawn by the browser, not yet the console’s way.');
   const box = lineBox(env.metrics, size);
   ctx.approx({ x: Number.isFinite(maxW) && align !== 'left' ? x - maxW : x - (align === 'left' ? 0 : SCREEN.w), y: top - 8, w: Number.isFinite(maxW) ? maxW * 2 : SCREEN.w * 2, h: h + 16 }, (c) => {
     c.font = `${size}px "${env.family}"`;
@@ -359,7 +369,8 @@ function browserLabel(ctx, env, text, size, x, top, h, color, align, maxW) {
 function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = Infinity, panel = false) {
   const font = consoleFont(env, size, panel);
   if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
-  if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters on the console (ligatures, alternates); the preview shows them unchanged.');
+  if (font.skipped) note(ctx, 'Some letters of this font are too large for the console’s glyph cache: the console leaves them out, and so does the preview.');
+  if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.');
   const tw = widthOf(font, cps(text));
   // A list row's label is aligned to the middle of the row (mid()); the
   // others measured on the console sit at the floor of the halved space.
@@ -443,6 +454,20 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
   env.footerDecor = null;
   const w = effectiveWall(t, slot);
   const imgs = env.wallImages || {};
+  // Where the export writes a PNG (every screen's wallpaper with a
+  // decoration or a picture, and each screen's own), the console shows that
+  // picture as it is: the one ui.js composed as exported. A flat or gradient
+  // background with no decoration writes no PNG and is drawn here, as the
+  // frontend draws it.
+  const pics = (env.pictures && env.pictures.wall) || {};
+  const pic = pics[w.source];
+  if (pic) {
+    ctx.pixels(pic, 0, 0);
+    if (hits && w.decor) {
+      for (const o of decorOps(w.layers, (sl) => col(t, sl), { hh: t.header.height, fh: t.footer.height, W, H })) decorHit(env, o);
+    }
+    return;
+  }
   ctx.clear(col(t, w.bg));
   if (w.source === 'all' && env.poster) {
     ctx.approx({ x: 0, y: 0, w: W, h: H }, (c) => c.drawImage(env.poster, 0, 0, W, H), `img:${idOf(env.poster)}`);
@@ -466,19 +491,22 @@ export function drawWallpaper(ctx, t, env, slot, { hits = false } = {}) {
       const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
       label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
     }
-    if (hits) {
-      // A frame is clickable along its border, not across the screen.
-      if (o.part === 'decoFrame') {
-        const b = Math.max(6, o.border + 4);
-        hit(o.part, o.x - 2, o.y - 2, o.w + 4, b);
-        hit(o.part, o.x - 2, o.y + o.h - b + 2, o.w + 4, b);
-      } else if (o.part === 'decoPill') {
-        // Under the footer bar: offered again above the bar's own area
-        // when the bar lets it show (drawFooter).
-        env.footerDecor = { id: o.part, x: o.x, y: o.y, w: o.w, h: o.h };
-      } else hit(o.part, o.x, o.y - (o.op === 'line' ? 3 : 0), o.w, Math.max(o.h, 6));
-    }
+    if (hits) decorHit(env, o);
   }
+}
+
+// Where a decoration layer can be clicked.
+function decorHit(env, o) {
+  // A frame is clickable along its border, not across the screen.
+  if (o.part === 'decoFrame') {
+    const b = Math.max(6, o.border + 4);
+    hit(o.part, o.x - 2, o.y - 2, o.w + 4, b);
+    hit(o.part, o.x - 2, o.y + o.h - b + 2, o.w + 4, b);
+  } else if (o.part === 'decoPill') {
+    // Under the footer bar: offered again above the bar's own area
+    // when the bar lets it show (drawFooter).
+    env.footerDecor = { id: o.part, x: o.x, y: o.y, w: o.w, h: o.h };
+  } else hit(o.part, o.x, o.y - (o.op === 'line' ? 3 : 0), o.w, Math.max(o.h, 6));
 }
 
 function drawBackground(ctx, t, env, screen) {
@@ -1395,15 +1423,23 @@ export function drawSplash(ctx, t, env, role, { hits = true } = {}) {
     return;
   }
   const ops = splashOps(b.layers, (slot) => col(t, slot), t.name, { backdrop: true });
+  // The picture as exported (ui.js, composed by compose.js), placed as it is.
+  const pic = env.pictures && env.pictures.splash && env.pictures.splash[role];
   if (b.kind === 'image') {
     const bg = ops[0];
     fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, bg.fill, 255, bg.fillEnd);
     const img = env.bootImages && env.bootImages[role];
-    if (img) ctx.approx({ x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, (c) => c.drawImage(img, 0, 0, SCREEN.w, SCREEN.h), `img:${idOf(img)}`);
+    if (pic) ctx.pixels(pic, 0, 0);
+    else if (img) ctx.approx({ x: 0, y: 0, w: SCREEN.w, h: SCREEN.h }, (c) => c.drawImage(img, 0, 0, SCREEN.w, SCREEN.h), `img:${idOf(img)}`);
     if (hits) {
       hit('bootBackdrop', 0, 0, SCREEN.w, SCREEN.h);
       hit('bootPicture', 0, 0, SCREEN.w, SCREEN.h);
     }
+    return;
+  }
+  if (pic) {
+    ctx.pixels(pic, 0, 0);
+    if (hits) for (const o of ops) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6));
     return;
   }
   drawSplashOps(ctx, env, ops, hits);
@@ -1455,6 +1491,14 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
     if (l && (role === 'backdrop' || t.menu.backdrop)) hit(l.part, 0, 0, SCREEN.w, SCREEN.h);
   }
   hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
+  // The picture as exported (ui.js, composed by compose.js), shown as the
+  // console shows a PNG: placed as it is and blended where it is open.
+  const pic = env.pictures && env.pictures.menu;
+  if (pic) {
+    ctx.pixels(pic, 0, 0);
+    for (const o of ops) if (o.hit !== false) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6), o.name ? { name: o.name, group: o.group } : {});
+    return;
+  }
   for (const o of ops) {
     if (o.op === 'rect') {
       fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
