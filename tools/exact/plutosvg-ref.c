@@ -5,6 +5,7 @@
 // web/exact/plutovg.js must print the same (tests/exact.test.mjs).
 //
 //   plutosvg-ref SIZE[,SIZE...] FILE.svg [FILE.svg ...]
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
