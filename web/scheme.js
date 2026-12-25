@@ -17,6 +17,9 @@ import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLAT
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
 export const THEME_VERSION = '2606.0';
+// The counter's separator as the export writes it; the console reads it with
+// one more leading space (iniRead).
+export const COUNTER_SEPARATOR = '/ ';
 
 // Own wallpapers per screen: the screen in the preview, the frontend
 // modules whose wallpaper it is, and its label. The frontend looks a
@@ -1133,6 +1136,10 @@ const TEXT_ALIGN = { left: 1, center: 2, right: 3, hidden: 1 };
 // [navigation] ALIGNMENT: 3-5 are flex space-around, -between and -evenly.
 const NAV_ALIGN = { left: 0, center: 1, right: 2, around: 3, between: 4, evenly: 5, hidden: 0 };
 
+// mini.c keeps everything after the '=' of a line (it trims only the key), so a
+// string value written as "KEY = value" reads back with a leading space.
+export const iniRead = (v) => ` ${v}`;
+
 function section(name, pairs) {
   const lines = [`[${name}]`];
   for (const [k, v] of pairs) lines.push(`${k} = ${v}`);
@@ -1383,7 +1390,7 @@ export function defaultIni(t, motion = motionOn(t)) {
     // after '=' as the value, the space section() writes after it included,
     // so '/ ' reads as ' / ', as the stock theme's line does; ' / ' read as
     // '  / ' and put two spaces before the slash on the console.
-    ['COUNTER_TEXT_SEPARATOR', '/ '],
+    ['COUNTER_TEXT_SEPARATOR', COUNTER_SEPARATOR],
   ]));
   s.push(section('misc', [
     ['CONTENT_ITEM_COUNT', L.content.count],

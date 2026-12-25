@@ -467,3 +467,47 @@ test('icons: curve work is counted, and a redraw stops at its time', async () =>
   assert.ok(drawn > 0, 'icons were drawn until the time ran out');
   assert.ok(performance.now() - t0 < 600, 'the redraw stopped at its time');
 });
+
+test('lists: scroll position, hidden and peeking rows as the frontend sets them', async () => {
+  const { listScroll, rowOpacity, styleOpaOf, PEEK_OPACITY } = await import('../web/render.js');
+  // nav.c update_scroll_position: the focus kept in the middle in panel
+  // pitches, half a pitch with an even row count, stopping at the last page.
+  const L = { content: { count: 8, panel: 48 } };
+  assert.deepEqual([0, 3, 4, 5, 13, 14, 17].map((f) => listScroll(L, 18, f)), [0, 0, 24, 72, 456, 480, 480]);
+  assert.equal(listScroll(L, 8, 7), 0);
+  const odd = { content: { count: 7, panel: 50 } };
+  assert.deepEqual([3, 4, 10, 11].map((f) => listScroll(odd, 12, f)), [0, 50, 250, 250]);
+  // nav.c blank_overflow_rows: a 2 px grace at each edge of the panel.
+  assert.equal(rowOpacity(46, 46, 46, 384), 255);
+  assert.equal(rowOpacity(3, 46, 46, 384), 0);
+  assert.equal(rowOpacity(4, 46, 46, 384), PEEK_OPACITY);
+  assert.equal(rowOpacity(43, 46, 46, 384), PEEK_OPACITY);
+  assert.equal(rowOpacity(44, 46, 46, 384), 255);
+  assert.equal(rowOpacity(43 + 384, 46, 46, 384), 0);
+  assert.equal(rowOpacity(46 + 384 - 46 + 3, 46, 46, 384), PEEK_OPACITY);
+  // LVGL 8.4 multiplies the style opacity into each part: (255 * 48) >> 8,
+  // then (47 * part) >> 8 for a part drawn at full opacity.
+  assert.equal(styleOpaOf(PEEK_OPACITY), 47);
+  assert.equal(styleOpaOf(255), 255);
+  const p = new Painter(1, 1);
+  p.clear('#000000');
+  p.opa = styleOpaOf(PEEK_OPACITY);
+  p.rect(0, 0, 1, 1, 0, '#ffffff');
+  const q = new Painter(1, 1);
+  q.clear('#000000');
+  q.rect(0, 0, 1, 1, 0, '#ffffff', (47 * 255) >> 8);
+  assert.deepEqual([...p.data], [...q.data]);
+});
+
+test('the content counter reads its separator the way the console reads the theme', async () => {
+  const { COUNTER_SEPARATOR, iniRead, schemeFiles, normalize } = await import('../web/scheme.js');
+  // mini.c trims the key but keeps everything after "=", so the written
+  // "COUNTER_TEXT_SEPARATOR = value" reads back with one more leading space.
+  const files = schemeFiles(normalize({}));
+  const text = Object.entries(files).find(([k]) => /default\.ini$/.test(k))?.[1];
+  assert.ok(text, 'the default scheme is written');
+  const line = String(text).split('\n').find((l) => l.startsWith('COUNTER_TEXT_SEPARATOR'));
+  assert.equal(line.slice(line.indexOf('=') + 1), iniRead(COUNTER_SEPARATOR));
+  // What musth writes is read back as ' / ', the stock theme's separator.
+  assert.equal(iniRead(COUNTER_SEPARATOR), ' / ');
+});

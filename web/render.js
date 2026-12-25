@@ -3,7 +3,7 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { builtInIcon, iconSvg, filledSvg } from './icons.js';
-import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE } from './scheme.js';
+import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE, COUNTER_SEPARATOR, iniRead } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
 import { Painter, rgbOf } from './exact/painter.js';
@@ -739,16 +739,34 @@ export function hintPositions(t, px, widths) {
   });
 }
 
-// muOS keeps the focused row in the middle of the list and scrolls by pixels,
-// so rows at the edges can be cut in half.
-function listScroll(L, n, focus) {
-  const pitch = L.content.itemH + L.content.rowGap;
-  const total = n * pitch - L.content.rowGap;
-  const view = L.content.panel * L.content.count;
-  if (total <= view) return 0;
-  const want = focus * pitch + L.content.itemH / 2 - view / 2;
-  return Math.round(Math.max(0, Math.min(total - view, want)));
+// Where a list scrolls to (common/ui/nav.c update_scroll_position): the
+// focused row is kept in the middle, in whole rows of the panel pitch
+// (a half row with an even count), and the end stops at the last full page.
+export function listScroll(L, n, focus) {
+  const count = L.content.count;
+  if (n <= count) return 0;
+  const half = (count - 1) / 2;
+  let rows = focus > half ? focus - half : 0;
+  if (focus >= n - half - 1) rows = n - count;
+  return Math.round(rows * L.content.panel);
 }
+
+// Opacity of a row peeking in at the top or bottom of a scrolled list
+// (theme PEEK_OPACITY, which musth does not set).
+export const PEEK_OPACITY = 48;
+
+// A row's opacity in a list panel (nav.c blank_overflow_rows, with its 2 px
+// grace): hidden outside the panel, PEEK_OPACITY where it is cut off.
+export function rowOpacity(y, h, panelY, panelH) {
+  const y2 = y + h - 1, p1 = panelY, p2 = panelY + panelH - 1;
+  if (y2 <= p1 + 2 || y >= p2 - 2) return 0;
+  if (y < p1 - 2 || y2 > p2 + 2) return PEEK_OPACITY;
+  return 255;
+}
+
+// The opacity LVGL 8.4 multiplies into every part an object draws
+// (lv_obj_get_style_opa_recursive: (255 * opa) >> 8 below LV_OPA_MAX).
+export const styleOpaOf = (opa) => (opa >= 253 ? 255 : (255 * opa) >> 8);
 
 function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   const { itemH } = L.content;
@@ -767,71 +785,79 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   ctx.clipRect(0, L.content.y, SCREEN.w, view);
   items.forEach(([glyph, text], index) => {
     const y = L.content.y + index * pitch - scroll;
-    if (y + itemH < L.content.y || y > L.content.y + view) return;
-    const focused = index === focus;
-    const w = focused ? L.list.markFocus : L.list.markItem;
-    const dx = w;
-    let x = L.list.x;
-    let width = listWidth;
-    if (fit) {
-      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
-      x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+    const opa = rowOpacity(y, itemH, L.content.y, view);
+    if (!opa) return;
+    const was = ctx.opa;
+    ctx.opa = styleOpaOf(opa);
+    drawRow();
+    ctx.opa = was;
+    function drawRow() {
+      const focused = index === focus;
+      const w = focused ? L.list.markFocus : L.list.markItem;
+      const dx = w;
+      let x = L.list.x;
+      let width = listWidth;
+      if (fit) {
+        width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
+        x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+      }
+      // One object whose focused state replaces its background: the focus
+      // fill is drawn instead of the item fill, not over it.
+      if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
+      else fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
+      hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
+      if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
+      else if (col(t, 'item.markAlpha') > 0) {
+        borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'), col(t, 'item.markAlpha'));
+      }
+      if (t.list.glyphs) {
+        const gs = L.list.glyphSize;
+        drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
+        hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
+      }
+      const tx = x + dx + L.list.textX;
+      const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
+      const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
+      const tw = textWidth(ctx, env, text, t.font.list, true);
+      // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
+      // text moves down by the padding and loses as much at the bottom; a
+      // wrapping label grows instead and, centred in the row, moves by half.
+      const pad = L.list.textPadTop;
+      const wrapMode = t.list.longNames === 'wrap';
+      // label() centres a row's line as LVGL does (LEFT_MID, mid()).
+      const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
+      const lineH = lineHeightOf(env, t.font.list, true);
+      const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
+      ctx.save();
+      if (pad > 0 && !wrapMode) {
+        ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
+      }
+      if (tw > avail && wrapMode) {
+        wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail, true);
+      } else if (tw > avail && focused && env.now !== undefined) {
+        // The console's default name scrolling: bounce at 60 px/s with a 2 s
+        // pause at each end (Interface Options can change or stop it).
+        env.animating = true;
+        const d = tw - avail + 4;
+        const move = (d / 60) * 1000;
+        const cycle = 2 * (2000 + move);
+        const ph = env.now % cycle;
+        const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
+        ctx.clipRect(tx, y, avail, itemH);
+        label(ctx, env, text, t.font.list, tx - Math.round(off), ty, itemH, colour, 'left', Infinity, true);
+      } else {
+        label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail, true);
+      }
+      ctx.restore();
     }
-    // One object whose focused state replaces its background: the focus
-    // fill is drawn instead of the item fill, not over it.
-    if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
-    else fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
-    hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
-    if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
-    else if (col(t, 'item.markAlpha') > 0) {
-      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'), col(t, 'item.markAlpha'));
-    }
-    if (t.list.glyphs) {
-      const gs = L.list.glyphSize;
-      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
-      hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
-    }
-    const tx = x + dx + L.list.textX;
-    const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
-    const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
-    const tw = textWidth(ctx, env, text, t.font.list, true);
-    // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
-    // text moves down by the padding and loses as much at the bottom; a
-    // wrapping label grows instead and, centred in the row, moves by half.
-    const pad = L.list.textPadTop;
-    const wrapMode = t.list.longNames === 'wrap';
-    // label() centres a row's line as LVGL does (LEFT_MID, mid()).
-    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
-    const lineH = lineHeightOf(env, t.font.list, true);
-    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
-    ctx.save();
-    if (pad > 0 && !wrapMode) {
-      ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
-    }
-    if (tw > avail && wrapMode) {
-      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail, true);
-    } else if (tw > avail && focused && env.now !== undefined) {
-      // The console's default name scrolling: bounce at 60 px/s with a 2 s
-      // pause at each end (Interface Options can change or stop it).
-      env.animating = true;
-      const d = tw - avail + 4;
-      const move = (d / 60) * 1000;
-      const cycle = 2 * (2000 + move);
-      const ph = env.now % cycle;
-      const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
-      ctx.clipRect(tx, y, avail, itemH);
-      label(ctx, env, text, t.font.list, tx - Math.round(off), ty, itemH, colour, 'left', Infinity, true);
-    } else {
-      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail, true);
-    }
-    ctx.restore();
   });
   ctx.restore();
 }
 
 // The "3 / 12" badge in content lists: list font, right-aligned under the header.
 function drawCounter(ctx, t, L, env, focus, n) {
-  const text = `${focus + 1} / ${n}`;
+  // muxshare.c: "%d%s%d" with the separator as the console read it from the theme.
+  const text = `${focus + 1}${iniRead(COUNTER_SEPARATOR)}${n}`;
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
   const k = L.counter;
