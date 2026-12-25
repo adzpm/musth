@@ -856,3 +856,13 @@ test('a packet header and its payload are never split by another write', async (
     c.close();
   }
 });
+
+test('a preview page (server.py --no-console) offers no console at all, not even WebUSB', async () => {
+  const { pickTransport } = await import('../web/console.js');
+  const doc = (content) => ({ querySelector: () => ({ content }) });
+  const t = pickTransport(doc('off'), fakeUsb([]));
+  assert.equal(t.available, false);
+  assert.equal(t.kind, 'off');
+  assert.match(t.unavailableText, /switched off/);
+  assert.equal(pickTransport(doc('__MUSTH_' + 'TOKEN__'), fakeUsb([])).kind, 'usb');
+});

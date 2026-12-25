@@ -351,6 +351,25 @@ class ArchiveCrossCheck(unittest.TestCase):
     def test_variants_open_with_stdlib(self):
         vdir = os.path.join(ROOT, "web", "variants")
         for name in sorted(n for n in os.listdir(vdir) if n != "index.json"):
+            with open(os.path.join(vdir, name)) as f:
+                pictures = json.load(f).get("launcher", {}).get("layout") == "pictures"
+            if pictures:
+                # Drawn menu pictures need the page: the command line says so,
+                # and the scheme files still parse.
+                with tempfile.TemporaryDirectory() as tmp:
+                    proc = subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), os.path.join(tmp, "t.muxthm")],
+                                          capture_output=True, text=True)
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertRegex(proc.stderr, "(made|drawn) by the page")
+                code = ("import {schemeFiles} from './web/scheme.js'; import {readFileSync} from 'node:fs';"
+                        f"console.log(JSON.stringify(schemeFiles(JSON.parse(readFileSync({json.dumps(os.path.join(vdir, name))}, 'utf8')))))")
+                files = json.loads(subprocess.run(["node", "--input-type=module", "-e", code], cwd=ROOT, check=True, capture_output=True, text=True).stdout)
+                for path, text in files.items():
+                    cp = configparser.ConfigParser(interpolation=None, strict=True)
+                    cp.optionxform = str
+                    cp.read_file(io.StringIO(text))
+                    self.assertTrue(cp.sections(), path)
+                continue
             with tempfile.TemporaryDirectory() as tmp:
                 out = os.path.join(tmp, "t.muxthm")
                 subprocess.run(["node", os.path.join(ROOT, "tools", "export.mjs"), os.path.join(vdir, name), out],
@@ -362,6 +381,21 @@ class ArchiveCrossCheck(unittest.TestCase):
                         cp.optionxform = str
                         cp.read_file(io.StringIO(z.read(ini).decode()))
                         self.assertTrue(cp.sections(), ini)
+
+    def test_own_png_icons_need_the_flag(self):
+        png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "t.json")
+            out = os.path.join(tmp, "t.muxthm")
+            with open(src, "w") as f:
+                json.dump({"icons": {"custom": {"muxlaunch/explore": png}}}, f)
+            cli = ["node", os.path.join(ROOT, "tools", "export.mjs")]
+            proc = subprocess.run(cli + [src, out], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("--accept-own-icons", proc.stderr)
+            subprocess.run(cli + ["--accept-own-icons", src, out], check=True, capture_output=True)
+            with zipfile.ZipFile(out) as z:
+                self.assertIn("glyph/muxlaunch/explore.png", z.namelist())
 
 
 if __name__ == "__main__":
@@ -642,6 +676,26 @@ class StaticMode(unittest.TestCase):
             self.assertEqual(self.req("GET", path)[0], 200, path)
         self.assertEqual(self.req("GET", "/api/console")[0], 404)
         self.assertEqual(self.req("POST", "/api/console/send?name=x")[0], 404)
+
+
+class NoConsoleMode(unittest.TestCase):
+    """--no-console: plain files and a page that offers no console actions."""
+
+    def test_page_switches_the_console_off(self):
+        httpd = make_server(0, token="t0k", static=True, console_off=True)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("GET", "/", headers={"Host": f"127.0.0.1:{port}"})
+            page = c.getresponse().read()
+            self.assertIn(b'name="musth-token" content="off"', page)
+            self.assertNotIn(b"t0k", page)
+            c.request("GET", "/api/console", headers={"Host": f"127.0.0.1:{port}", "X-Musth-Token": "t0k"})
+            self.assertEqual(c.getresponse().status, 404)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
 
 class ServerHardening(unittest.TestCase):

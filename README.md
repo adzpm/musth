@@ -30,7 +30,8 @@ console line says which):
   done with it (see "The browser's USB permission" below), so Connect asks
   again next time unless you choose to remember it.
 
-Either way the console needs ADB over USB enabled.
+Either way the console needs ADB over USB enabled. `python3 server.py --no-console`
+serves the page as a preview with every console action switched off.
 
 The page is plain files with relative paths, so it works from any folder and
 any host, at `/musth/` on GitHub Pages or at `/` on a domain of its own.
@@ -208,7 +209,10 @@ The rules:
   files, size and compression, a central directory that agrees with its end
   record and with the local headers (busybox unzip reads those), and it must
   have `version.txt`. PNGs from an opened file are drawn again by the browser
-  before they go to the console.
+  before they go to the console. When a file is opened (and when the kept
+  draft is restored), every picture is decoded first; one that cannot be
+  decoded is left out with a note, and one bad picture never stops the
+  preview, the thumbnails or the export.
 - **A re-send never breaks the active theme**: the new copy is unpacked into
   a hidden folder beside it, checked, and only then swapped in; the old copy
   is put back if the swap fails. The theme is made active only after that.
@@ -308,7 +312,7 @@ to its internal icon set) with the theme's colours.
 - muOS settings win over the theme: whether the screen title, clock, battery
   percentage or network icon show, box art position and size, and the
   selection animation are console settings (Configuration, Interface Options).
-- Only the main menu gets the grid or row; other screens stay lists.
+- Only the main menu gets the grid, row or pictures; other screens stay lists.
 - 2606.0 sizes list text with its "panel" font section, which outside grid
   mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
   works around it with a copy of the font whose em square is scaled so that
@@ -431,6 +435,51 @@ way 2606.0 does; click the window in the preview to inspect it.
 | Terminal (muxterm) | background, text | text size (`[terminal] FONT_SIZE`) | the console's monospace font; its own terminal options win |
 | Video player (and games' corner labels) | time and status text (`FOOTER_TEXT`); bar track and level shared | – | black boxes at 140 with 4 px corners; footer font; the badge icon is the system one unless replaced |
 
+## Picture main menu
+
+Main menu → Layout: **Pictures** draws the main menu as eight full-screen
+pictures, one per item (explore, collection, history, apps, info, config,
+reboot, shutdown). The console shows the focused item's picture
+(`image/wall/muxlaunch/<item>.png`) over the real list, which stays for focus
+and navigation but is made invisible in `muxlaunch.ini` (every list text,
+glyph, background, indicator and shadow alpha 0, grid counts 0).
+
+- **Drawn or your own.** Each picture is drawn by musth from a template, or
+  replaced by your own picture (other sizes are scaled and cropped to
+  640×480). Drawn pictures are never stored: they are drawn again from the
+  scene, so changing a named colour redraws all eight.
+- **Scenes.** A template is a list of layers (backdrop, backdrop picture,
+  rectangle or pill, line, text that is fixed or shows the focused item's
+  name or description, item tiles laid out as a row, a sliding strip or a
+  4×2 grid with a normal and a focused style, position dots). Each layer is
+  a part: click it in the preview, or pick it under "Parts on this screen",
+  to set its colours and shape. Icons are the theme's own; fonts are the
+  theme's font.
+- **Templates.** "Title and icon strip" (the focused item's name large with
+  a line of description over a strip of the eight icons) and "4×2 with
+  description" (a panel with a 4×2 grid of labelled tiles and a description
+  line). Choosing one also picks the D-pad pattern that fits it.
+- **D-pad.** The five patterns the 2606.0 frontend has without a grid
+  (`[misc] NAVIGATION_TYPE`): up and down one by one (0), left and right one
+  by one (1), 4×2 with up and down jumping a row (2), 4×2 wrapping inside
+  each row (4), and 3 on top with 5 below (5). The preview's arrow keys move
+  the focus exactly as the console does (`web/scene.js` `navMove`, from
+  `muxlaunch.c` and `grid_nav.c`); the inspector warns when a pattern does
+  not match the drawing, such as a 4×2 picture with left and right only.
+- **Main-menu switches.** Button hints, screen title and footer text can be
+  turned off for the main menu alone; they are written into `muxlaunch.ini`
+  only. The clock, battery and hints are still drawn live on top.
+- **Moving background.** The console plays the video in place of any
+  wallpaper, so with a moving background the pictures go to
+  `image/static/muxlaunch/<item>.png` with `STATIC_ALIGNMENT=3` (full screen,
+  behind the list) and are drawn without their backdrop, so the video shows
+  around them. The preview shows the same.
+- Text drawn into the pictures does not follow the console's language or
+  font setting.
+- The menu pictures, drawn or your own, are made by the page (it draws the
+  scenes and re-encodes your own), so `tools/export.mjs` refuses a Pictures
+  theme instead of passing stored bytes on.
+
 ## Passcode screen
 
 The Passcode screen (key `4`) draws the screen muOS shows before a protected action
@@ -511,4 +560,6 @@ python3 -m unittest tests.test_server
 ```
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
-preview image).
+preview image). It cannot draw pictures again the way the page does, so it
+refuses own menu pictures, and writes your own PNG icons as they are only
+with `--accept-own-icons`.

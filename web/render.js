@@ -5,6 +5,7 @@
 import { ICONS } from './icons.js';
 import { layout, SCREEN, motionOn, col } from './scheme.js';
 import { paintMotion } from './motion.js';
+import { sceneOps, templateLayers, MENU_ITEMS } from './scene.js';
 
 export const SCREENS = ['main', 'content', 'settings'];
 
@@ -333,25 +334,39 @@ function drawHeader(ctx, t, L, env, screen) {
     const cw = textWidth(ctx, env, clock, size);
     hit('clock', align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2, 4, cw, hh - 8);
   }
-  if (env.showTitle) {
+  if (env.showTitle && !(screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.title)) {
     // A full-width label: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT.
     const a = t.geo.titleAlign;
     const tx = a === 'left' ? t.geo.titlePadLeft : a === 'right' ? W - t.geo.titlePadRight : W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
     label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
   }
   if (t.header.battery) {
-    // Status glyphs are drawn at the header height; the percentage sits left
-    // of the battery (right of it when the clock is on the right).
     const px = L.header.h;
-    const right = t.header.clock !== 'right';
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const x = right ? W - L.headerText.statusRight - px : L.headerText.statusLeft;
-    drawGlyph(ctx, t, 'header', 'capacity_80', x, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
-    hit('battery', right ? x - 8 - tw : x, 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
-    const tx = right ? x - 8 - tw : x + px + 8;
-    label(ctx, env, pct, size, tx, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
+    const p = statusPositions(t, L, tw);
+    drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
+    hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
+    label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
+}
+
+// Where the battery percentage and icon go. The frontend lays the status
+// out in one row, always in this order: Bluetooth, Wi-Fi, the percentage
+// (4 px padding on its left), the battery icon (common/ui/common.c,
+// ui_con_glyphs). [status] ALIGN puts the row at the right, or at the left
+// when the clock is on the right; the order stays the same either way.
+// Bluetooth and Wi-Fi show only when the console's settings show them, so
+// the preview leaves them out. Measured on the console: with the row on the
+// left the percentage comes first, then the icon.
+export function statusPositions(t, L, tw) {
+  const px = L.header.h;
+  if (t.header.clock !== 'right') {
+    const iconX = SCREEN.w - L.headerText.statusRight - px;
+    return { iconX, textX: iconX - 8 - tw };
+  }
+  const textX = L.headerText.statusLeft + 4;
+  return { textX, iconX: textX + tw + 8 };
 }
 
 function drawFooter(ctx, t, L, env, screen, focus) {
@@ -361,6 +376,7 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   fillBox(ctx, 0, top, W, fh, 0, col(t, 'footer.bar'), t.footer.barAlpha);
   hit('footer', 0, top, W, fh);
   if (t.footer.hints === 'hidden') return;
+  if (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.hints) return;
   const size = t.font.footer;
   // Footer glyphs come out at 3/4 of the list item height (or [glyph] FOOTER).
   const px = L.hint.iconPx;
@@ -1142,6 +1158,60 @@ function drawOverlay(ctx, t, L, env, kind) {
   else if (kind === 'video') drawVideo(ctx, t, L, env);
 }
 
+// ---------------------------------------------------------------- picture menu
+
+// One menu picture: the user's own picture for the item, or the scene drawn
+// from the template. `backdrop: false` leaves the scene's backdrop out (a
+// moving background plays behind the pictures). env.menuImages holds the
+// decoded own pictures ({ own: { item: image }, backdrop: image }).
+export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
+  const item = MENU_ITEMS[focus] || MENU_ITEMS[0];
+  const imgs = env.menuImages || {};
+  const own = imgs.own && imgs.own[item];
+  if (own) {
+    ctx.drawImage(own, 0, 0, SCREEN.w, SCREEN.h);
+    hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
+    return;
+  }
+  const ops = sceneOps(t, focus, (slot) => col(t, slot), { backdrop });
+  // The backdrop and backdrop picture cover the screen: listed as parts, but
+  // under the "Menu pictures" area so a click on empty space selects that.
+  for (const role of ['backdrop', 'image']) {
+    const l = templateLayers(t).find((x) => x.role === role);
+    if (l && (role === 'backdrop' || t.menu.backdrop)) hit(l.part, 0, 0, SCREEN.w, SCREEN.h);
+  }
+  hit('menuPictures', 0, 0, SCREEN.w, SCREEN.h);
+  for (const o of ops) {
+    if (o.op === 'rect') {
+      fillBox(ctx, o.x, o.y, o.w, o.h, o.r, o.fill, o.alpha, o.fillEnd);
+      if (o.border > 0) borderBox(ctx, o.x, o.y, o.w, o.h, o.r, 'frame', o.border, o.borderColour);
+    } else if (o.op === 'line') {
+      ctx.fillStyle = o.colour;
+      ctx.fillRect(o.x, o.y, o.w, o.h);
+    } else if (o.op === 'text') {
+      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+    } else if (o.op === 'icon') {
+      drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour);
+    } else if (o.op === 'image' && imgs.backdrop) {
+      ctx.save();
+      ctx.globalAlpha = alpha(o.alpha);
+      ctx.drawImage(imgs.backdrop, o.x, o.y, o.w, o.h);
+      ctx.restore();
+    }
+    if (o.hit !== false) hit(o.part, o.x, o.y, o.w, Math.max(o.h, 6), o.name ? { name: o.name, group: o.group } : {});
+  }
+}
+
+// The main menu in the Pictures layout: the background (a moving one plays
+// under the pictures), the focused item's picture, and the header and footer
+// the frontend still draws live on top.
+function drawPicturesMain(ctx, t, env, focus) {
+  const moving = motionOn(t) && !env.stillBackground;
+  drawMenuPicture(ctx, t, env, focus, { backdrop: !motionOn(t) });
+  return moving;
+}
+
 // env: { family, metrics, wallpaper (image or null), showTitle, focus, overlay }
 export function drawScreen(ctx, theme, screen, env) {
   const t = theme;
@@ -1151,8 +1221,10 @@ export function drawScreen(ctx, theme, screen, env) {
   iconEnv = env;
   ctx.save();
   drawBackground(ctx, t, env, screen);
-  hit('background', 0, 0, SCREEN.w, SCREEN.h);
-  if (screen === 'main') {
+  if (!(screen === 'main' && t.launcher.layout === 'pictures')) hit('background', 0, 0, SCREEN.w, SCREEN.h);
+  if (screen === 'main' && t.launcher.layout === 'pictures') {
+    drawPicturesMain(ctx, t, env, focus);
+  } else if (screen === 'main') {
     if (L.grid) drawGrid(ctx, t, L, env, focus);
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
   } else if (screen === 'settings') {

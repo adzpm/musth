@@ -585,6 +585,8 @@ K.wireKeys({
 
 (async () => {
   K.restore();
+  // Pictures of the kept draft that cannot be decoded are dropped, with a note.
+  K.checkRestoredPictures().catch((e) => K.fail(e));
   buildTop();
   buildStage();
   buildLeft();

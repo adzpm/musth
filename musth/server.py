@@ -63,7 +63,7 @@ class State:
         self.data.setdefault("devices", {})[serial or "unknown"] = rec
 
 
-def make_handler(token, console, state, port_holder, static=False):
+def make_handler(token, console, state, port_holder, static=False, console_off=False):
     # One adb conversation at a time. Actions wait for it; a status check that
     # finds it taken answers "busy" with the last known state instead of
     # starting a second adb call that would be slow or fail.
@@ -191,6 +191,10 @@ def make_handler(token, console, state, port_holder, static=False):
                 data = f.read()
             if full.endswith("index.html") and not static:
                 data = data.replace(b"__MUSTH_TOKEN__", token.encode())
+            elif full.endswith("index.html") and console_off:
+                # A preview server: the page offers no console actions at all,
+                # neither through this server nor over WebUSB.
+                data = data.replace(b"__MUSTH_TOKEN__", b"off")
             ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
             # Always revalidate: the page is edited while the server runs.
             extra = {"Cache-Control": "no-cache"}
@@ -313,14 +317,14 @@ def load_variants():
     return out
 
 
-def make_server(port=8686, console=None, state=None, token=None, static=False):
+def make_server(port=8686, console=None, state=None, token=None, static=False, console_off=False):
     """static: serve the page as plain files, the way GitHub Pages does: no
     API and no token in the page, so the page talks to the console over
     WebUSB itself."""
     token = token or secrets.token_urlsafe(24)
     port_holder = [port]
     if static:
-        handler = make_handler(token, None, None, port_holder, static=True)
+        handler = make_handler(token, None, None, port_holder, static=True, console_off=console_off)
     else:
         handler = make_handler(token, console or Console(), state or State(), port_holder)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)

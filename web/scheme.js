@@ -10,6 +10,7 @@ import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm } from './ttf.js';
 import { FONTS } from './fonts.js';
+import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, menuPicturePath } from './scene.js';
 
 export const SCREEN = { w: 640, h: 480 };
 export const RES = '640x480';
@@ -42,6 +43,9 @@ export const DEFAULT_THEME = {
   font: { id: 'atkinson', list: 22, header: 20, footer: 18, panel: 20 },
   list: { items: 8, padLeft: 16, radius: 8, focusFill: 255, mark: 'none', markWidth: 4, panelAlpha: 0, glyphs: true, margin: 0, longNames: 'scroll', counterHide: 0 },
   launcher: { layout: 'list', columns: 3, labels: 'current', cellRadius: 14, iconSize: 64, cellAlpha: 0 },
+  // The Pictures main menu (scene.js): template, D-pad pattern, main-menu
+  // switches, item texts, own pictures and the layers' values.
+  menu: defaultMenu(),
   header: { height: 44, barAlpha: 0, clock: 'left', battery: true },
   footer: { height: 44, barAlpha: 0, hints: 'left' },
   icons: { stroke: 1.75, tint: true, custom: {} },
@@ -100,7 +104,9 @@ const ENUMS = {
   'wallpaper.direction': ['vertical', 'horizontal'],
   'list.mark': ['none', 'left', 'bottom', 'frame'],
   'list.longNames': ['scroll', 'wrap'],
-  'launcher.layout': ['list', 'grid', 'row', 'rail'],
+  'launcher.layout': ['list', 'grid', 'row', 'rail', 'pictures'],
+  'menu.template': TEMPLATE_IDS,
+  'menu.nav': NAV_IDS,
   'launcher.labels': ['current', 'below', 'none'],
   'header.clock': ['left', 'center', 'right', 'hidden'],
   'footer.hints': ['left', 'center', 'right', 'around', 'between', 'evenly', 'hidden'],
@@ -267,6 +273,29 @@ export const SLOTS = {
   'terminal.background': { part: 'ovTerminal', label: 'Background', def: 'background' },
   'footer.text': { part: 'ovVideo', label: 'Time and status text (FOOTER_TEXT)', def: 'text', shared: 'also the playtime and FPS labels in games' },
 };
+// The Pictures main menu's layers (scene.js LAYER_PARTS). Each starts from
+// the list part with the same role, so a theme made before pictures gets
+// pictures in its own colours.
+Object.assign(SLOTS, {
+  'pic.backdrop': { part: 'picBackdrop', label: 'Colour', def: { slot: 'screen.background' } },
+  'pic.backdropEnd': { part: 'picBackdrop', label: 'Colour, bottom', def: { slot: 'pic.backdrop' } },
+  'pic.caption': { part: 'picCaption', label: 'Text', def: { slot: 'focusItem.mark' } },
+  'pic.title': { part: 'picTitle', label: 'Text', def: { slot: 'item.text' } },
+  'pic.desc': { part: 'picDesc', label: 'Text', def: { slot: 'item.disabled' } },
+  'pic.line': { part: 'picLine', label: 'Line', def: { slot: 'focusItem.mark' } },
+  'pic.panel.fill': { part: 'picPanel', label: 'Fill', def: { slot: 'focusItem.fill' } },
+  'pic.panel.border': { part: 'picPanel', label: 'Border', def: { slot: 'item.disabled' } },
+  'pic.tile.fill': { part: 'picTiles', label: 'Fill', def: { slot: 'focusItem.fill' } },
+  'pic.tile.border': { part: 'picTiles', label: 'Border', def: { slot: 'item.disabled' } },
+  'pic.tile.icon': { part: 'picTiles', label: 'Icon', def: { slot: 'listIcon.normal' } },
+  'pic.tile.label': { part: 'picTiles', label: 'Label', def: { slot: 'item.text' } },
+  'pic.tileFocus.fill': { part: 'picTileFocus', label: 'Fill', def: { slot: 'focusItem.mark' } },
+  'pic.tileFocus.border': { part: 'picTileFocus', label: 'Border', def: { slot: 'focusItem.mark' } },
+  'pic.tileFocus.icon': { part: 'picTileFocus', label: 'Icon', def: { slot: 'screen.background' } },
+  'pic.tileFocus.label': { part: 'picTileFocus', label: 'Label', def: { slot: 'screen.background' } },
+  'pic.dot': { part: 'picDots', label: 'Dots', def: { slot: 'item.disabled' } },
+  'pic.dotFocus': { part: 'picDots', label: 'Focused item\'s dot', def: { slot: 'focusItem.mark' } },
+});
 for (const b of HINT_BUTTONS) {
   SLOTS[`hint.${b}.glyph`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} icon`, def: { slot: 'hint.glyph' }, ...(['a', 'b', 'x', 'y'].includes(b) ? { shared: 'footer and keyboard hints' } : {}) };
   SLOTS[`hint.${b}.text`] = { part: 'hint', button: b, label: `${HINT_NAMES[b]} text`, def: { slot: 'hint.text' } };
@@ -450,6 +479,10 @@ export function mediaOf(t) {
   if (t.wallpaper && t.wallpaper.image) out.push(t.wallpaper.image);
   if (t.wallpaper && t.wallpaper.motion && t.wallpaper.motion.video) out.push(t.wallpaper.motion.video);
   for (const url of Object.values((t.icons && t.icons.custom) || {})) out.push(url);
+  if (t.menu) {
+    for (const url of Object.values(t.menu.own || {})) out.push(url);
+    if (t.menu.backdrop) out.push(t.menu.backdrop);
+  }
   return out;
 }
 
@@ -484,6 +517,7 @@ export function normalize(input) {
           def[key] = Math.min(hi, Math.max(lo, path === 'icons.stroke' ? Math.round(n * 100) / 100 : path === 'list.counterHide' ? Math.round(n * 2) / 2 : Math.round(n)));
         }
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
+      else if (group === 'menu') def[key] = cleanMenuValue(key, v, def[key]);
       else if (key === 'id') def[key] = fontById(String(v)).id;
       else if (key === 'image') def[key] = typeof v === 'string' && WALLPAPER_URL.test(v) && v.length <= MAX_WALLPAPER_BYTES * 1.4 ? v : '';
       else if (path === 'icons.custom') def[key] = cleanCustomIcons(v);
@@ -548,6 +582,33 @@ function cleanCustomIcons(v) {
     if (allowed.has(key) && typeof url === 'string' && ICON_URL.test(url) && url.length <= MAX_ICON_BYTES * 1.4 && (url.startsWith('data:image/png') || svgIsClean(url))) out[key] = url;
   }
   return out;
+}
+
+// A menu picture of the user's own (or the backdrop picture): a PNG data URL
+// of exactly 640x480 (the page scales other sizes to it) within the
+// wallpaper's size limit. Anything else from an opened file is dropped.
+export function isScreenPng(url) {
+  if (typeof url !== 'string' || !WALLPAPER_URL.test(url) || url.length > MAX_WALLPAPER_BYTES * 1.4) return false;
+  try {
+    const head = atob(url.slice(url.indexOf(',') + 1, url.indexOf(',') + 1 + 44));
+    const b = Uint8Array.from(head, (c) => c.charCodeAt(0));
+    const v = new DataView(b.buffer);
+    return v.getUint32(0) === 0x89504e47 && v.getUint32(12) === 0x49484452 && v.getUint32(16) === SCREEN.w && v.getUint32(20) === SCREEN.h;
+  } catch {
+    return false;
+  }
+}
+
+function cleanMenuValue(key, v, def) {
+  if (key === 'items') return cleanItems(v);
+  if (key === 'layers') return cleanLayers(v, def);
+  if (key === 'backdrop') return isScreenPng(v) ? v : '';
+  if (key === 'own') {
+    const out = {};
+    if (v && typeof v === 'object') for (const k of MENU_ITEMS) if (isScreenPng(v[k])) out[k] = v[k];
+    return out;
+  }
+  return def;
 }
 
 // Moving background: a built-in loop painted in the theme colours ("drift",
@@ -718,7 +779,7 @@ export function layout(t) {
           }
         : null,
     };
-  } else if (lay !== 'list') {
+  } else if (lay !== 'list' && lay !== 'pictures') {
     const side = 16;
     const cols = lay === 'grid' ? 4 : t.launcher.columns;
     const rows = lay === 'grid' ? 2 : 1;
@@ -1098,7 +1159,38 @@ export function defaultIni(t, motion = motionOn(t)) {
   return s.join('\n\n') + '\n';
 }
 
+// The Pictures main menu (report T3-T5): the real list stays, with focus
+// and navigation, but every part of it is invisible, so only the focused
+// item's picture shows; the D-pad pattern and the main-menu switches.
+// Heights and the item count are written again so nothing falls back to
+// the compiled defaults (42, 42, 11).
+const NAV_BUTTONS = ['LR', 'UD', 'A', 'B', 'C', 'X', 'Y', 'Z', 'MENU'];
+export function picturesIni(t, motion = motionOn(t)) {
+  const L = layout(t);
+  const hints = t.menu.hints && t.footer.hints !== 'hidden' ? 255 : 0;
+  const s = [];
+  if (motion && t.wallpaper.motion.scope === 'main') s.push(section('background', [['BACKGROUND_ALPHA', 0], ['BACKGROUND_GRADIENT_DIRECTION', 0]]));
+  s.push(section('grid', [['COLUMN_COUNT', 0], ['ROW_COUNT', 0]]));
+  s.push(section('list', [
+    ['LIST_DEFAULT_TEXT_ALPHA', 0], ['LIST_FOCUS_TEXT_ALPHA', 0], ['LIST_DISABLED_TEXT_ALPHA', 0],
+    ['LIST_DEFAULT_GLYPH_ALPHA', 0], ['LIST_FOCUS_GLYPH_ALPHA', 0],
+    ['LIST_DEFAULT_BACKGROUND_ALPHA', 0], ['LIST_FOCUS_BACKGROUND_ALPHA', 0],
+    ['LIST_DEFAULT_INDICATOR_ALPHA', 0], ['LIST_FOCUS_INDICATOR_ALPHA', 0],
+    ['LIST_DEFAULT_SHADOW_ALPHA', 0], ['LIST_FOCUS_SHADOW_ALPHA', 0],
+  ]));
+  s.push(section('misc', [
+    ['NAVIGATION_TYPE', NAV[t.menu.nav].type],
+    ['CONTENT_ITEM_COUNT', L.content.count],
+    ...(motion ? [['STATIC_ALIGNMENT', 3]] : []),
+  ]));
+  s.push(section('header', [['HEADER_HEIGHT', t.header.height], ['HEADER_TEXT_ALPHA', t.menu.title ? 255 : 0]]));
+  s.push(section('footer', [['FOOTER_HEIGHT', t.footer.height], ['FOOTER_TEXT_ALPHA', t.menu.footerText ? 255 : 0]]));
+  s.push(section('navigation', NAV_BUTTONS.flatMap((b) => [[`NAV_${b}_GLYPH_ALPHA`, hints], [`NAV_${b}_TEXT_ALPHA`, hints]])));
+  return s.join('\n\n') + '\n';
+}
+
 export function launchIni(t, motion = motionOn(t)) {
+  if (t.launcher.layout === 'pictures') return picturesIni(t, motion);
   const bg = motion && t.wallpaper.motion.scope === 'main'
     ? section('background', [['BACKGROUND_ALPHA', 0], ['BACKGROUND_GRADIENT_DIRECTION', 0]]) + '\n\n'
     : '';
@@ -1269,6 +1361,18 @@ export function themeEntries(input, assets = {}) {
     add(`${RES}/image/wall/default.png`, assets.wallpaper);
   }
 
+  // The Pictures main menu: eight 640x480 pictures, drawn by the page from
+  // the scene or the user's own re-encoded by the page (assets.menuPictures:
+  // { item: PNG bytes }). An own picture is never passed on as it was stored:
+  // without the page's bytes there is nothing to write.
+  if (t.launcher.layout === 'pictures') {
+    for (const item of MENU_ITEMS) {
+      const bytes = assets.menuPictures && assets.menuPictures[item];
+      if (!bytes) throw new Error(`The menu picture for "${item}" is missing: menu pictures, drawn or your own, are made by the page (export from the builder page).`);
+      add(menuPicturePath(RES, item, motion), bytes);
+    }
+  }
+
   // Icons: built-in line icons as white SVG the frontend recolours, or, with
   // tinting off, drawn in their final colour. A user icon replaces the file
   // under the same name; .svg is looked up before .png, so only one is shipped.
@@ -1320,6 +1424,9 @@ export function themeEntries(input, assets = {}) {
   const saved = clone(t);
   if (saved.wallpaper.image) saved.wallpaper.image = '';
   if (saved.wallpaper.motion.video) saved.wallpaper.motion.video = '';
+  // The pictures themselves are in the archive; the settings file stays small.
+  saved.menu.own = {};
+  saved.menu.backdrop = '';
   add('musth.json', JSON.stringify(saved, null, 2) + '\n');
   return entries;
 }
