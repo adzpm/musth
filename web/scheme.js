@@ -824,14 +824,24 @@ export function svgIsClean(url) {
   return /<\s*svg[\s>]/.test(text);
 }
 
-// How many elements drawing an SVG takes, with every <use> counted as a
-// copy of what it points at (copies of copies included), or Infinity for a
-// <use> that points at itself, an id used twice, or an SVG nested past
-// MAX_SVG_DEPTH. A few hundred bytes of nested <use> can stand for a
-// million elements, which holds the browser for many seconds when it
-// decodes the picture; such an icon is refused before it gets there.
+// How many elements drawing an SVG takes, with every reference counted as
+// a copy of what it points at (copies of copies included), or Infinity for
+// an SVG the page does not take. A few hundred bytes of nested <use> can
+// stand for a million elements, which holds the browser for many seconds
+// when it decodes the picture; such an icon is refused before it gets there.
+//
+// The rule does not model how a browser resolves references; it allows
+// only what is plainly safe. After XML decoding:
+// - an id (id, xml:id) is a plain name (PLAIN_NAME), used once;
+// - an href (under any prefix) is exactly "#" and a plain name;
+// - url(...) in any attribute (fill, stroke, clip-path, mask, filter,
+//   marker-*, style, ...) is exactly url(#plain-name);
+// - every reference names exactly one id in the file;
+// - no attribute value holds a backslash (a CSS escape could spell url);
+// and anything else is refused.
 export const MAX_SVG_NODES = 10000;
 const MAX_SVG_DEPTH = 256;
+const PLAIN_NAME = /^[A-Za-z0-9_.-]+$/;
 // An attribute value as the XML parser gives it: character and the five
 // predefined entity references decoded.
 function xmlText(v) {
@@ -846,27 +856,32 @@ export function svgDrawnNodes(text) {
   const byId = new Map();
   const stack = [root];
   for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<\s*(\/?)\s*([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g)) {
-    const [, close, name, rest] = m;
+    const [, close, , rest] = m;
     if (close) {
       if (stack.length > 1) stack.pop();
       continue;
     }
     const node = { kids: [], uses: [] };
-    // Ids as the browser reads them (character references decoded). A
-    // repeated id is refused: browsers resolve a reference to the first
-    // element with it, and a well-formed icon has none.
-    for (const a of rest.matchAll(/(?:^|\s)(?:xml:)?id\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-      const id = xmlText(a[1] ?? a[2]);
-      if (byId.has(id)) return Infinity;
-      byId.set(id, node);
-    }
-    if (name === 'use') {
-      // Every reference counts, under any prefix (one bound to XLink works
-      // as xlink:), with the white space a URL may carry around it.
-      for (const h of rest.matchAll(/(?:^|\s)(?:[\w.-]+:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
-        const ref = xmlText(h[1] ?? h[2]).trim();
-        if (ref.startsWith('#')) node.uses.push(ref.slice(1));
+    for (const a of rest.matchAll(/([^\s=/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const local = a[1].slice(a[1].lastIndexOf(':') + 1);
+      const value = xmlText(a[2] ?? a[3]);
+      if (value.includes('\\')) return Infinity;
+      if (local === 'id') {
+        if (!PLAIN_NAME.test(value) || byId.has(value)) return Infinity;
+        byId.set(value, node);
+        continue;
       }
+      if (local === 'href') {
+        if (!(value.startsWith('#') && PLAIN_NAME.test(value.slice(1)))) return Infinity;
+        node.uses.push(value.slice(1));
+        continue;
+      }
+      // url(#name), and no other url( of any spelling.
+      const rid = value.replace(/url\(#([A-Za-z0-9_.-]+)\)/g, (u, ref) => {
+        node.uses.push(ref);
+        return '';
+      });
+      if (/url\s*\(/i.test(rid)) return Infinity;
     }
     stack[stack.length - 1].kids.push(node);
     if (!/\/\s*$/.test(rest)) {
@@ -887,7 +902,8 @@ export function svgDrawnNodes(text) {
     }
     for (const u of node.uses) {
       const target = byId.get(u);
-      if (target) n += count(target, depth + 1);
+      // A reference to no id is refused: what it means is the browser's.
+      n += target ? count(target, depth + 1) : Infinity;
       if (!(n <= MAX_SVG_NODES)) break;
     }
     visiting.delete(node);

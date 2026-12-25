@@ -1084,7 +1084,8 @@ test('an opened file cannot bring in a wallpaper or icon the page would not make
   const png = 'data:image/png;base64,iVBORw0KGgo=';
   assert.equal(S.normalize({ wallpaper: { mode: 'image', image: png } }).wallpaper.image, png);
   const svg = (s) => 'data:image/svg+xml;base64,' + Buffer.from(s).toString('base64');
-  const good = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 1h22"/><use href="#a"/></svg>');
+  // A reference names an id in the file (web/scheme.js svgDrawnNodes).
+  const good = svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path id="a" d="M1 1h22"/><use href="#a"/></svg>');
   const bad = [
     '<svg viewBox="0 0 1 1"><script>alert(1)</script></svg>',
     '<svg viewBox="0 0 1 1"><image href="http://example.com/x.png"/></svg>',

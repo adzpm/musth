@@ -486,7 +486,7 @@ test('fonts: the drawing-work estimate holds, outlines outside their box include
 // the browser (drawing an SVG the port refuses) takes many seconds over:
 // such an icon is refused before it reaches the browser, on upload, in an
 // opened file and in the kept draft (scheme.js svgIsClean via normalize).
-test('icons: an SVG whose <use> copies multiply is refused before the browser sees it', async () => {
+test('icons: an SVG whose references multiply, or are not plain #names, is refused before the browser sees it', async () => {
   const { svgIsClean, svgDrawnNodes, MAX_SVG_NODES, normalize } = await import('../web/scheme.js');
   const nest = (fan, depth) => {
     let s = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24"><defs><path id="p0" d="M0 0h1v1z"/>';
@@ -525,6 +525,41 @@ test('icons: an SVG whose <use> copies multiply is refused before the browser se
   }
   // An external reference under another prefix is refused too.
   assert.equal(svgIsClean(url('<svg xmlns="http://www.w3.org/2000/svg" xmlns:a="http://www.w3.org/1999/xlink" width="24" height="24"><use a:href="http://example.com/x.svg#y"/></svg>')), false);
+  // The rule allows only plain references. The review's percent-encoded
+  // fragments (#p%31 for #p1) are refused, and so is every reference that
+  // is not exactly #plain-name naming one id, in every attribute that can
+  // carry one.
+  assert.equal(svgIsClean(url(nest(10, 6).replace(/href="#p(\d)"/g, (m, d) => `href="#p%3${d}"`))), false, 'percent-encoded fragments');
+  const shape = (attrs, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24"><defs><linearGradient id="g"><stop offset="0"/></linearGradient><clipPath id="c"><rect width="9" height="9"/></clipPath></defs><rect width="24" height="24" ${attrs}/>${extra}</svg>`;
+  const plain = {
+    fill: 'fill="url(#g)"',
+    stroke: 'stroke="url(#g)"',
+    'clip-path': 'clip-path="url(#c)"',
+    style: 'style="fill:url(#g);clip-path:url(#c)"',
+    href: '', // the <use> below
+  };
+  for (const [name, attrs] of Object.entries(plain)) assert.equal(svgIsClean(url(shape(attrs, name === 'href' ? '<use href="#c"/>' : ''))), true, `plain ${name}`);
+  const refused = {
+    'fill, percent': 'fill="url(#%67)"',
+    'stroke, quoted': `stroke="url('#g')"`,
+    'clip-path, white space': 'clip-path="url( #c)"',
+    'mask, no such id': 'mask="url(#m)"',
+    'filter, percent': 'filter="url(#c%20)"',
+    'marker-start, upper case': 'marker-start="URL(#c)"',
+    'marker-end, escaped in CSS': 'marker-end="\\75rl(#c)"',
+    'style, escaped url': 'style="fill:\\75 rl(#g)"',
+    'style, percent': 'style="fill:url(#g%31)"',
+    'href, percent': 'href="#c%31"',
+    'href, empty name': 'href="#"',
+    'href, white space inside': 'href="#c "',
+    'xlink:href, no such id': 'xlink:href="#nope"',
+  };
+  for (const [name, attrs] of Object.entries(refused)) {
+    assert.equal(svgIsClean(url(shape(attrs))), false, name);
+    assert.equal(svgDrawnNodes(shape(attrs)), Infinity, name);
+  }
+  // Ids are plain names too.
+  for (const id of ['a b', 'a%31', 'a#b', 'é', '']) assert.equal(svgDrawnNodes(`<svg><g id="${id}"/></svg>`), Infinity, `id ${JSON.stringify(id)}`);
   // A few copies are fine.
   assert.equal(svgIsClean(url(nest(2, 3))), true);
   const t = normalize({ icons: { custom: { 'muxlaunch/explore': url(bomb), 'muxlaunch/apps': url(nest(2, 3)) } } });

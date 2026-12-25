@@ -1751,7 +1751,7 @@ export async function openJson() {
     return;
   }
   const heavy = heavySvgIcons(raw);
-  if (heavy) toast(`Left out ${heavy === 1 ? 'an SVG icon' : `${heavy} SVG icons`} that repeat their parts too many times (nested <use>) to be drawn safely.`, true);
+  if (heavy) toast(`Left out ${heavy === 1 ? 'an SVG icon' : `${heavy} SVG icons`} that repeat their parts too many times, or refer to their parts other than by a plain #name, to be drawn safely.`, true);
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
@@ -2281,7 +2281,7 @@ function sanitizeSvg(text) {
   walk(root);
   if (!root.getAttribute('viewBox') && !(root.getAttribute('width') && root.getAttribute('height'))) throw new Error('The SVG needs a viewBox or a width and height.');
   const textOut = new XMLSerializer().serializeToString(root);
-  if (!(svgDrawnNodes(textOut) <= MAX_SVG_NODES)) throw new Error('That SVG repeats its parts too many times (nested <use>) to be drawn safely.');
+  if (!(svgDrawnNodes(textOut) <= MAX_SVG_NODES)) throw new Error('That SVG repeats its parts too many times, or refers to its parts other than by a plain #name (an id of letters, digits, _, - and .), so it cannot be drawn safely.');
   const bytes = new TextEncoder().encode(textOut);
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
