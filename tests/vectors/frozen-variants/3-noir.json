@@ -1,0 +1,209 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Noir",
+  "colors": [
+    {
+      "id": "black",
+      "name": "Black",
+      "value": "#000000"
+    },
+    {
+      "id": "grey",
+      "name": "Grey",
+      "value": "#9a9a9a"
+    },
+    {
+      "id": "dim-grey",
+      "name": "Dim grey",
+      "value": "#5c5c5c"
+    },
+    {
+      "id": "white",
+      "name": "White",
+      "value": "#ffffff"
+    },
+    {
+      "id": "dark-grey",
+      "name": "Dark grey",
+      "value": "#4d4d4d"
+    },
+    {
+      "id": "near-black",
+      "name": "Near black",
+      "value": "#0f0f0f"
+    },
+    {
+      "id": "line",
+      "name": "Line",
+      "value": "#2b2b2b"
+    }
+  ],
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "space-mono",
+    "list": 21,
+    "header": 17,
+    "footer": 16,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 28,
+    "radius": 0,
+    "focusFill": 0,
+    "mark": "none",
+    "markWidth": 2,
+    "panelAlpha": 0,
+    "glyphs": false,
+    "margin": 0
+  },
+  "launcher": {
+    "layout": "row",
+    "columns": 3,
+    "labels": "current",
+    "cellRadius": 0,
+    "iconSize": 132,
+    "cellAlpha": 0
+  },
+  "header": {
+    "height": 40,
+    "barAlpha": 0,
+    "clock": "right",
+    "battery": false
+  },
+  "footer": {
+    "height": 40,
+    "barAlpha": 0,
+    "hints": "hidden"
+  },
+  "icons": {
+    "stroke": 1.1
+  },
+  "boxart": {
+    "listWidth": 360
+  },
+  "links": {
+    "screen.background": "black",
+    "screen.gradient": "black",
+    "header.bar": "black",
+    "header.title": "grey",
+    "clock.text": "grey",
+    "battery.normal": "grey",
+    "battery.charging": "white",
+    "status.active": "grey",
+    "status.normal": "dim-grey",
+    "footer.bar": "black",
+    "hint.glyph": "white",
+    "hint.text": "grey",
+    "item.text": "grey",
+    "item.fill": "black",
+    "item.disabled": "dim-grey",
+    "item.mark": "white",
+    "focusItem.fill": "black",
+    "focusItem.text": "white",
+    "focusItem.mark": "white",
+    "listIcon.normal": "dark-grey",
+    "listIcon.focus": "white",
+    "counter.text": "grey",
+    "counter.fill": "near-black",
+    "counter.border": "white",
+    "boxart.tint": "grey",
+    "cell.fill": "black",
+    "cell.fillEnd": "black",
+    "cell.text": "grey",
+    "cell.mark": "white",
+    "cellFocus.fill": "black",
+    "cellFocus.fillEnd": "black",
+    "cellFocus.mark": "white",
+    "cellFocus.text": "white",
+    "menuIcon.normal": "dark-grey",
+    "menuIcon.focus": "white",
+    "label.text": "grey",
+    "label.fill": "black",
+    "label.fillEnd": "black",
+    "label.border": "white",
+    "msg.fill": "black",
+    "msg.border": "white",
+    "msg.text": "white",
+    "help.fill": "black",
+    "help.border": "dark-grey",
+    "help.title": "white",
+    "help.text": "grey",
+    "dlg.fill": "black",
+    "dlg.border": "dark-grey",
+    "dlg.title": "white",
+    "dlg.text": "grey",
+    "dlg.option": "black",
+    "dlg.selection": "white",
+    "bar.fill": "black",
+    "bar.border": "dark-grey",
+    "bar.icon": "white",
+    "bar.value": "white",
+    "osk.fill": "black",
+    "osk.border": "line",
+    "osk.text": "grey",
+    "osk.textFocus": "black",
+    "osk.keyFocus": "white",
+    "osk.keyBorder": "line",
+    "osk.keyBorderFocus": "white",
+    "load.fill": "black",
+    "load.text": "grey",
+    "charge.fill": "black",
+    "charge.text": "grey",
+    "footer.text": "grey",
+    "roll.text": "dim-grey",
+    "roll.fill": "near-black",
+    "roll.selectText": "white",
+    "roll.selectFill": "black",
+    "roll.border": "line",
+    "terminal.text": "grey",
+    "terminal.background": "black",
+    "hint.lr.glyph": "white",
+    "hint.lr.text": "grey",
+    "hint.ud.glyph": "white",
+    "hint.ud.text": "grey",
+    "hint.a.glyph": "white",
+    "hint.a.text": "grey",
+    "hint.b.glyph": "white",
+    "hint.b.text": "grey",
+    "hint.c.glyph": "white",
+    "hint.c.text": "grey",
+    "hint.x.glyph": "white",
+    "hint.x.text": "grey",
+    "hint.y.glyph": "white",
+    "hint.y.text": "grey",
+    "hint.z.glyph": "white",
+    "hint.z.text": "grey",
+    "hint.menu.glyph": "white",
+    "hint.menu.text": "grey"
+  },
+  "overrides": {
+    "motion.colour": "#595959",
+    "motion.light": "#191919",
+    "battery.low": "#dc6761",
+    "msg.success": "#4d9e4d",
+    "msg.warning": "#d9a33a",
+    "msg.error": "#c24b4b",
+    "dlg.dim": 200,
+    "bar.borderAlpha": 255,
+    "bar.track": "#262626",
+    "osk.key": "#0d0d0d"
+  },
+  "geo": {
+    "msgRadius": 0,
+    "helpRadius": 0,
+    "dlgRadius": 0,
+    "dlgSelRadius": 0,
+    "barRadius": 0,
+    "barHeight": 28,
+    "barY": 420,
+    "barProgressHeight": 2,
+    "barProgressRadius": 0,
+    "oskRadius": 0,
+    "oskKeyRadius": 0,
+    "loadY": 0
+  }
+}

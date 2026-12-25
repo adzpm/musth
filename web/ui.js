@@ -67,7 +67,7 @@ export const state = {
   overlay: 'none',
   focus: { main: 0, content: 1, apps: 0, settings: 0, info: 0, passcode: 0 },
   part: null, // { id, name?, group? }
-  preview: { showTitle: false, playMotion: true },
+  preview: { showTitle: false, playMotion: true, bluetooth: false, network: false },
   variants: [],
   // Page layout, kept between reloads.
   ui: { zoom: 'fit', open: {}, group: 'Colours' },
@@ -535,6 +535,7 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     chargeMetrics: chargeFont ? chargeFont.metrics : null,
     wallpaper,
     showTitle: state.preview.showTitle,
+    status: { bluetooth: state.preview.bluetooth, network: state.preview.network },
     overlay,
     focus: focus ?? state.focus[screen],
     motionPhase: live ? motionPhase(t) : 0,

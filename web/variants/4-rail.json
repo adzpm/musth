@@ -6,22 +6,7 @@
     {
       "id": "mist",
       "name": "Mist",
-      "value": "#e9ecef"
-    },
-    {
-      "id": "slate",
-      "name": "Slate",
-      "value": "#1f2933"
-    },
-    {
-      "id": "steel",
-      "name": "Steel",
-      "value": "#7b8794"
-    },
-    {
-      "id": "rail-green",
-      "name": "Rail green",
-      "value": "#2f6f5e"
+      "value": "#eaedf1"
     },
     {
       "id": "white",
@@ -29,24 +14,54 @@
       "value": "#ffffff"
     },
     {
-      "id": "slate-grey",
-      "name": "Slate grey",
-      "value": "#52606d"
-    },
-    {
       "id": "mist-deep",
       "name": "Mist, deep",
-      "value": "#d5d9dc"
-    },
-    {
-      "id": "line-grey",
-      "name": "Line grey",
-      "value": "#b0b5ba"
+      "value": "#dce0e5"
     },
     {
       "id": "edge",
       "name": "Edge",
-      "value": "#d5dade"
+      "value": "#c6cbd1"
+    },
+    {
+      "id": "steel",
+      "name": "Steel",
+      "value": "#66707a"
+    },
+    {
+      "id": "slate-grey",
+      "name": "Slate grey",
+      "value": "#4a545f"
+    },
+    {
+      "id": "slate",
+      "name": "Slate",
+      "value": "#1e2731"
+    },
+    {
+      "id": "line-violet",
+      "name": "Line violet",
+      "value": "#5d3890"
+    },
+    {
+      "id": "violet-wash",
+      "name": "Violet wash",
+      "value": "#e1d9f2"
+    },
+    {
+      "id": "signal-green",
+      "name": "Signal green",
+      "value": "#33854a"
+    },
+    {
+      "id": "amber",
+      "name": "Signal amber",
+      "value": "#d09033"
+    },
+    {
+      "id": "brick",
+      "name": "Signal red",
+      "value": "#af3d34"
     }
   ],
   "wallpaper": {
@@ -61,30 +76,30 @@
   },
   "list": {
     "items": 8,
-    "padLeft": 16,
-    "radius": 10,
+    "padLeft": 9,
+    "radius": 12,
     "focusFill": 255,
     "mark": "none",
     "markWidth": 3,
     "panelAlpha": 0,
     "glyphs": true,
-    "margin": 12
+    "margin": 15
   },
   "launcher": {
     "layout": "rail",
     "labels": "current",
-    "cellRadius": 18,
+    "cellRadius": 20,
     "iconSize": 52,
     "cellAlpha": 0
   },
   "header": {
-    "height": 42,
+    "height": 48,
     "barAlpha": 0,
     "clock": "left",
     "battery": true
   },
   "footer": {
-    "height": 42,
+    "height": 44,
     "barAlpha": 0,
     "hints": "left"
   },
@@ -96,124 +111,301 @@
   },
   "links": {
     "screen.background": "mist",
+    "screen.gradient": "mist-deep",
+    "motion.colour": "mist-deep",
+    "motion.light": "edge",
     "header.bar": "mist",
     "header.title": "slate",
     "clock.text": "slate",
     "battery.normal": "slate",
-    "battery.charging": "rail-green",
+    "battery.charging": "line-violet",
+    "battery.low": "brick",
     "status.active": "slate",
     "status.normal": "steel",
     "footer.bar": "mist",
-    "hint.glyph": "rail-green",
+    "hint.glyph": "slate",
     "hint.text": "slate",
     "item.text": "slate",
     "item.fill": "white",
     "item.disabled": "steel",
-    "item.mark": "rail-green",
-    "focusItem.fill": "rail-green",
+    "item.mark": "line-violet",
+    "focusItem.fill": "line-violet",
     "focusItem.text": "white",
-    "focusItem.mark": "rail-green",
+    "focusItem.mark": "line-violet",
     "listIcon.normal": "slate-grey",
     "listIcon.focus": "white",
     "counter.text": "slate",
     "counter.fill": "mist-deep",
-    "counter.border": "rail-green",
+    "counter.border": "line-violet",
     "boxart.tint": "slate",
     "cell.fill": "white",
     "cell.fillEnd": "white",
     "cell.text": "slate",
-    "cell.mark": "rail-green",
-    "cellFocus.fill": "rail-green",
-    "cellFocus.fillEnd": "rail-green",
-    "cellFocus.mark": "rail-green",
+    "cell.mark": "edge",
+    "cellFocus.fill": "line-violet",
+    "cellFocus.fillEnd": "line-violet",
+    "cellFocus.mark": "line-violet",
     "cellFocus.text": "white",
     "menuIcon.normal": "slate-grey",
     "menuIcon.focus": "white",
-    "label.text": "rail-green",
+    "label.text": "line-violet",
     "label.fill": "white",
     "label.fillEnd": "white",
-    "label.border": "rail-green",
+    "label.border": "line-violet",
     "msg.fill": "white",
-    "msg.border": "rail-green",
+    "msg.border": "line-violet",
     "msg.text": "slate",
+    "msg.success": "signal-green",
+    "msg.warning": "amber",
+    "msg.error": "brick",
     "help.fill": "white",
     "help.border": "edge",
-    "help.title": "rail-green",
+    "help.title": "line-violet",
     "help.text": "slate",
     "dlg.fill": "white",
     "dlg.border": "edge",
-    "dlg.title": "rail-green",
+    "dlg.title": "line-violet",
     "dlg.text": "slate",
     "dlg.option": "white",
-    "dlg.selection": "rail-green",
+    "dlg.selection": "line-violet",
     "bar.fill": "white",
-    "bar.border": "line-grey",
+    "bar.border": "edge",
     "bar.icon": "slate-grey",
     "bar.track": "edge",
-    "bar.value": "rail-green",
-    "osk.fill": "mist",
-    "osk.border": "line-grey",
-    "osk.text": "slate",
-    "osk.textFocus": "white",
-    "osk.key": "white",
-    "osk.keyFocus": "rail-green",
-    "osk.keyBorder": "line-grey",
-    "osk.keyBorderFocus": "rail-green",
+    "bar.value": "line-violet",
+    "osk.fill": "slate",
+    "osk.border": "slate",
+    "osk.text": "white",
+    "osk.textFocus": "slate",
+    "osk.key": "slate-grey",
+    "osk.keyFocus": "white",
+    "osk.keyBorder": "edge",
+    "osk.keyBorderFocus": "white",
     "load.fill": "mist",
     "load.text": "slate",
     "charge.fill": "mist",
     "charge.text": "slate",
-    "footer.text": "white",
     "roll.text": "steel",
+    "roll.selectText": "slate",
     "roll.fill": "mist-deep",
-    "roll.selectText": "white",
-    "roll.selectFill": "rail-green",
-    "roll.border": "line-grey",
+    "roll.selectFill": "violet-wash",
+    "roll.border": "line-violet",
     "terminal.text": "slate",
     "terminal.background": "mist",
-    "hint.lr.glyph": "rail-green",
+    "footer.text": "white",
+    "pic.backdrop": "mist",
+    "pic.backdropEnd": "mist-deep",
+    "pic.caption": "line-violet",
+    "pic.title": "slate",
+    "pic.desc": "steel",
+    "pic.line": "line-violet",
+    "pic.panel.fill": "white",
+    "pic.panel.border": "edge",
+    "pic.tile.fill": "mist-deep",
+    "pic.tile.border": "edge",
+    "pic.tile.icon": "slate-grey",
+    "pic.tile.label": "slate",
+    "pic.tileFocus.fill": "line-violet",
+    "pic.tileFocus.border": "line-violet",
+    "pic.tileFocus.icon": "white",
+    "pic.tileFocus.label": "white",
+    "pic.dot": "edge",
+    "pic.dotFocus": "line-violet",
+    "wall.main.background": "mist",
+    "wall.main.gradient": "mist-deep",
+    "wall.content.background": "mist",
+    "wall.content.gradient": "mist-deep",
+    "wall.apps.background": "mist",
+    "wall.apps.gradient": "mist-deep",
+    "wall.settings.background": "mist",
+    "wall.settings.gradient": "mist-deep",
+    "wall.info.background": "mist",
+    "wall.info.gradient": "mist-deep",
+    "wall.charge.background": "mist",
+    "wall.charge.gradient": "mist-deep",
+    "deco.headerLine": "edge",
+    "deco.footerLine": "edge",
+    "deco.pill": "mist-deep",
+    "deco.pillBorder": "edge",
+    "deco.panel": "white",
+    "deco.panelBorder": "edge",
+    "deco.frame": "edge",
+    "deco.text": "steel",
+    "boot.background": "mist",
+    "boot.gradient": "mist",
+    "boot.title": "line-violet",
+    "boot.line": "slate-grey",
+    "boot.caption": "slate-grey",
+    "hint.lr.glyph": "slate",
     "hint.lr.text": "slate",
-    "hint.ud.glyph": "rail-green",
+    "hint.ud.glyph": "slate",
     "hint.ud.text": "slate",
-    "hint.a.glyph": "rail-green",
+    "hint.a.glyph": "slate",
     "hint.a.text": "slate",
-    "hint.b.glyph": "rail-green",
+    "hint.b.glyph": "slate",
     "hint.b.text": "slate",
-    "hint.c.glyph": "rail-green",
+    "hint.c.glyph": "slate",
     "hint.c.text": "slate",
-    "hint.x.glyph": "rail-green",
+    "hint.x.glyph": "slate",
     "hint.x.text": "slate",
-    "hint.y.glyph": "rail-green",
+    "hint.y.glyph": "slate",
     "hint.y.text": "slate",
-    "hint.z.glyph": "rail-green",
+    "hint.z.glyph": "slate",
     "hint.z.text": "slate",
-    "hint.menu.glyph": "rail-green",
+    "hint.menu.glyph": "slate",
     "hint.menu.text": "slate"
   },
   "overrides": {
-    "screen.gradient": "#000000",
-    "motion.colour": "#a8c0bc",
-    "motion.light": "#c9cdd1",
-    "battery.low": "#a84339",
-    "msg.success": "#4d9e4d",
-    "msg.warning": "#d9a33a",
-    "msg.error": "#c24b4b",
     "dlg.dim": 120
   },
   "geo": {
-    "msgRadius": 18,
-    "msgPadTop": 10,
-    "msgPadBottom": 10,
-    "helpRadius": 18,
-    "dlgRadius": 18,
+    "msgRadius": 20,
+    "msgPadTop": 12,
+    "msgPadBottom": 12,
+    "helpRadius": 20,
+    "dlgRadius": 20,
     "dlgSelRadius": 12,
-    "barRadius": 21,
-    "barWidth": 360,
-    "barY": 30,
-    "barProgressWidth": 260,
+    "barRadius": 16,
+    "barWidth": 200,
+    "barY": 8,
+    "barProgressWidth": 124,
     "barProgressHeight": 8,
     "barProgressRadius": 4,
-    "oskRadius": 18,
-    "oskKeyRadius": 10
+    "oskRadius": 20,
+    "oskKeyRadius": 12,
+    "listTextPadTop": 2,
+    "headerTextPadTop": 2,
+    "footerTextPadTop": 2,
+    "glyphGap": 12,
+    "clockPadLeft": 24,
+    "clockPadRight": 24,
+    "statusPadLeft": 24,
+    "statusPadRight": 24,
+    "titlePadLeft": 24,
+    "titlePadRight": 24,
+    "hintSpacing": 12,
+    "counterSide": 15,
+    "cellSize": 88,
+    "cellGap": 4,
+    "gridOffsetX": 2,
+    "barHeight": 32,
+    "rollRadius": 12,
+    "rollSelectRadius": 12,
+    "rollBorderRadius": 20,
+    "labelPadTop": 8
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 209
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 258
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": -3,
+          "size": 34,
+          "y": 193
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 0,
+          "w": 72,
+          "thick": 4,
+          "y": 242
+        },
+        "caption": {
+          "align": "left",
+          "x": -2,
+          "size": 22,
+          "y": 257,
+          "text": "Switching off"
+        }
+      }
+    }
   }
 }

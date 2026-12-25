@@ -1336,7 +1336,12 @@ export function defaultIni(t, motion = motionOn(t)) {
     ['COUNTER_BACKGROUND', ini(col(t, 'counter.fill'))], ['COUNTER_BACKGROUND_ALPHA', col(t, 'counter.fillAlpha')],
     ['COUNTER_TEXT', ini(col(t, 'counter.text'))], ['COUNTER_TEXT_ALPHA', 255],
     // Hide delay in units of 60 ms (muxshare.c: text_fade_time * 60); 0 keeps it.
-    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)], ['COUNTER_TEXT_SEPARATOR', ' / '],
+    ['COUNTER_TEXT_FADE_TIME', Math.round((t.list.counterHide * 1000) / 60)],
+    // The frontend's ini reader (vendor/mini parse_value) keeps everything
+    // after '=' as the value, the space section() writes after it included,
+    // so '/ ' reads as ' / ', as the stock theme's line does; ' / ' read as
+    // '  / ' and put two spaces before the slash on the console.
+    ['COUNTER_TEXT_SEPARATOR', '/ '],
   ]));
   s.push(section('misc', [
     ['CONTENT_ITEM_COUNT', L.content.count],
@@ -1551,7 +1556,17 @@ function trimLater(saved) {
   // Colours of later parts that are still what their defaults work out to.
   const later = (id) => /^(wall|deco|boot)\./.test(id);
   const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
-  for (const id of Object.keys(saved.links)) if (later(id) && probe.links[id] === saved.links[id]) delete saved.links[id];
+  // A later slot may follow another later slot (the boot pictures' bottom
+  // colour follows their top colour): a link is left out only if the file
+  // still opens to the same links without it, checked until none changes.
+  const dropped = new Set(Object.keys(saved.links).filter((id) => later(id) && probe.links[id] === saved.links[id]));
+  for (let round = 0; round < 8 && dropped.size; round++) {
+    const reopened = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !dropped.has(id))) });
+    const changed = [...dropped].filter((id) => reopened.links[id] !== saved.links[id]);
+    if (!changed.length) break;
+    for (const id of changed) dropped.delete(id);
+  }
+  for (const id of dropped) delete saved.links[id];
   for (const id of Object.keys(saved.overrides)) if (later(id) && probe.overrides[id] === saved.overrides[id]) delete saved.overrides[id];
   const w = saved.wallpaper;
   if (w) {
@@ -1719,7 +1734,7 @@ export function themeEntries(input, assets = {}) {
   for (const [role, r] of Object.entries(SPLASH_ROLES)) {
     if (t.boot[role].kind === 'console') continue;
     const bytes = assets.boot && assets.boot[role];
-    if (!bytes) throw new Error(`The ${r.label.toLowerCase()} picture is made by the page`);
+    if (!bytes) throw new Error(`The ${r.label.toLowerCase()} picture is made by the page (export from the builder page).`);
     add(`${RES}/image/${role}.png`, bytes);
     add(`${role}.json`, splashJson(t));
   }

@@ -1,5 +1,7 @@
 // Export a theme JSON to a .muxthm from the command line, without the page:
-//   node tools/export.mjs web/variants/1-paper.json out/paper.muxthm
+//   node tools/export.mjs theme.json out/theme.muxthm
+// (The bundled variants draw their boot pictures, which only the page can;
+// tests/vectors/frozen-variants/1-paper.json is a theme this exports.)
 // A wallpaper image and the Theme Picker preview are only made by the page
 // (they need a canvas), so this export leaves them out.
 

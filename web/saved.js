@@ -43,7 +43,7 @@ export function readSaved(raw, { overlays = [] } = {}) {
   }
   out.preview = {};
   if (saved.preview && typeof saved.preview === 'object') {
-    for (const k of ['showTitle', 'playMotion']) if (typeof saved.preview[k] === 'boolean') out.preview[k] = saved.preview[k];
+    for (const k of ['showTitle', 'playMotion', 'bluetooth', 'network']) if (typeof saved.preview[k] === 'boolean') out.preview[k] = saved.preview[k];
   }
   out.ui = { open: {} };
   const ui = saved.ui && typeof saved.ui === 'object' ? saved.ui : {};

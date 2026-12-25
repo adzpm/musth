@@ -1,0 +1,222 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Paper",
+  "colors": [
+    {
+      "id": "paper",
+      "name": "Paper",
+      "value": "#f3eee4"
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#24211c"
+    },
+    {
+      "id": "pencil-grey",
+      "name": "Pencil grey",
+      "value": "#8c8374"
+    },
+    {
+      "id": "brick-red",
+      "name": "Brick red",
+      "value": "#b4492c"
+    },
+    {
+      "id": "paper-pressed",
+      "name": "Paper, pressed",
+      "value": "#e4dccc"
+    },
+    {
+      "id": "paper-shaded",
+      "name": "Paper, shaded",
+      "value": "#e9e2d4"
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "value": "#4a453d"
+    },
+    {
+      "id": "paper-tinted",
+      "name": "Paper, tinted",
+      "value": "#dedad0"
+    },
+    {
+      "id": "ruled-line",
+      "name": "Ruled line",
+      "value": "#b9b5ac"
+    },
+    {
+      "id": "card",
+      "name": "Card",
+      "value": "#fbf8f1"
+    },
+    {
+      "id": "card-edge",
+      "name": "Card edge",
+      "value": "#c9bfae"
+    }
+  ],
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "crimson",
+    "list": 25,
+    "header": 21,
+    "footer": 20,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 20,
+    "radius": 3,
+    "focusFill": 255,
+    "mark": "left",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 12
+  },
+  "launcher": {
+    "layout": "list"
+  },
+  "header": {
+    "height": 44,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 42,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.5
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "links": {
+    "screen.background": "paper",
+    "header.bar": "paper",
+    "header.title": "ink",
+    "clock.text": "ink",
+    "battery.normal": "ink",
+    "battery.charging": "brick-red",
+    "status.active": "ink",
+    "status.normal": "pencil-grey",
+    "footer.bar": "paper",
+    "hint.glyph": "brick-red",
+    "hint.text": "ink",
+    "item.text": "ink",
+    "item.fill": "paper-shaded",
+    "item.disabled": "pencil-grey",
+    "item.mark": "brick-red",
+    "focusItem.fill": "paper-pressed",
+    "focusItem.text": "ink",
+    "focusItem.mark": "brick-red",
+    "listIcon.normal": "graphite",
+    "listIcon.focus": "brick-red",
+    "counter.text": "ink",
+    "counter.fill": "paper-tinted",
+    "counter.border": "brick-red",
+    "boxart.tint": "ink",
+    "cell.fill": "paper-shaded",
+    "cell.fillEnd": "paper-shaded",
+    "cell.text": "ink",
+    "cell.mark": "brick-red",
+    "cellFocus.fill": "paper-pressed",
+    "cellFocus.fillEnd": "paper-pressed",
+    "cellFocus.mark": "brick-red",
+    "cellFocus.text": "ink",
+    "menuIcon.normal": "graphite",
+    "menuIcon.focus": "brick-red",
+    "label.text": "ink",
+    "label.fill": "paper-shaded",
+    "label.fillEnd": "paper-shaded",
+    "label.border": "brick-red",
+    "msg.fill": "card",
+    "msg.border": "ink",
+    "msg.text": "ink",
+    "help.fill": "card",
+    "help.border": "card-edge",
+    "help.title": "ink",
+    "help.text": "ink",
+    "dlg.fill": "card",
+    "dlg.border": "card-edge",
+    "dlg.title": "brick-red",
+    "dlg.text": "ink",
+    "dlg.option": "ink",
+    "dlg.selection": "paper-pressed",
+    "bar.fill": "card",
+    "bar.border": "card-edge",
+    "bar.icon": "ink",
+    "bar.track": "ruled-line",
+    "bar.value": "brick-red",
+    "osk.fill": "paper",
+    "osk.border": "ruled-line",
+    "osk.text": "ink",
+    "osk.textFocus": "ink",
+    "osk.key": "card",
+    "osk.keyFocus": "paper-pressed",
+    "osk.keyBorder": "card-edge",
+    "osk.keyBorderFocus": "brick-red",
+    "load.fill": "paper",
+    "load.text": "ink",
+    "charge.fill": "paper",
+    "charge.text": "ink",
+    "footer.text": "card",
+    "roll.text": "pencil-grey",
+    "roll.fill": "paper-tinted",
+    "roll.selectText": "ink",
+    "roll.selectFill": "paper-pressed",
+    "roll.border": "ruled-line",
+    "terminal.text": "ink",
+    "terminal.background": "paper",
+    "hint.lr.glyph": "brick-red",
+    "hint.lr.text": "ink",
+    "hint.ud.glyph": "brick-red",
+    "hint.ud.text": "ink",
+    "hint.a.glyph": "brick-red",
+    "hint.a.text": "ink",
+    "hint.b.glyph": "brick-red",
+    "hint.b.text": "ink",
+    "hint.c.glyph": "brick-red",
+    "hint.c.text": "ink",
+    "hint.x.glyph": "brick-red",
+    "hint.x.text": "ink",
+    "hint.y.glyph": "brick-red",
+    "hint.y.text": "ink",
+    "hint.z.glyph": "brick-red",
+    "hint.z.text": "ink",
+    "hint.menu.glyph": "brick-red",
+    "hint.menu.text": "ink"
+  },
+  "overrides": {
+    "screen.gradient": "#000000",
+    "motion.colour": "#ddb4a4",
+    "motion.light": "#d2cdc4",
+    "battery.low": "#c9392c",
+    "msg.success": "#4d9e4d",
+    "msg.warning": "#d9a33a",
+    "msg.error": "#c24b4b",
+    "dlg.dim": 110,
+    "bar.borderAlpha": 255,
+    "osk.keyBorderAlpha": 255
+  },
+  "geo": {
+    "msgRadius": 2,
+    "helpRadius": 4,
+    "dlgRadius": 4,
+    "dlgSelRadius": 2,
+    "barRadius": 4,
+    "barProgressHeight": 6,
+    "barProgressRadius": 0,
+    "oskRadius": 4,
+    "oskKeyRadius": 2
+  }
+}

@@ -108,6 +108,10 @@ export const GROUPS = [
   ['Preview only', [
     ['preview.showTitle', 'check', 'Screen title', null, null,
       'muOS shows the screen title only when Interface Options asks for it; a theme cannot switch it on.'],
+    ['preview.bluetooth', 'check', 'Bluetooth icon', null, null,
+      'The console shows it before the battery when Interface Options shows it and Bluetooth is on; a theme cannot switch it on.'],
+    ['preview.network', 'check', 'Wi-Fi icon', null, null,
+      'The console shows it before the battery when Interface Options shows it and Wi-Fi is on; a theme cannot switch it on.'],
   ]],
 ];
 

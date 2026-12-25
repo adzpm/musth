@@ -49,14 +49,19 @@ const APPS_ITEMS = [
   ['app', 'Retro Shell'],
   ['app', 'Task Runner'],
 ];
-const INFO_ITEMS = [
-  ['info', 'Activity'],
-  ['info', 'Input Tester'],
-  ['info', 'Network Details'],
+// Information is a fixed menu: the 2606.0 frontend's items in its order
+// (module/ui/ui_muxshare.h INFO_ELEMENTS) with their English labels
+// (common/display/language.c, muxinfo).
+export const INFO_ITEMS = [
+  ['info', 'Community News'],
+  ['info', 'Activity Tracker'],
   ['info', 'Screenshots'],
   ['info', 'Storage Space'],
-  ['info', 'System Details'],
-  ['info', 'Credits'],
+  ['info', 'Input Tester'],
+  ['info', 'Device Details'],
+  ['info', 'Supporters and Credits'],
+  ['info', 'Reload Frontend'],
+  ['info', 'Third Party'],
 ];
 
 // Invented titles; no real games.
@@ -91,7 +96,9 @@ const HINTS = {
   passcode: [['a', 'Check'], ['b', 'Back']],
 };
 
-const TITLES = { main: 'Main Menu', content: 'Explore Content', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
+// Header titles: the frontend's module titles (common/display/language.c);
+// Explore's is "Explore" (muxplore.title), not the main menu item's text.
+export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
 
 export function itemCount(screen) {
   if (screen === 'passcode') return 6;
@@ -130,6 +137,27 @@ export function fontMetrics(bytes) {
 // (gap - desc), both truncated; the baseline sits base_line above the bottom.
 // The line box is kept between 1 px and four times the text size whatever
 // the metrics say, so a text canvas never grows past a few hundred pixels.
+// Where LVGL puts a child centred in its parent (lv_obj_pos.c, LV_ALIGN_CENTER,
+// LEFT_MID, TOP_MID ...): half the parent minus half the child, each halved
+// with C's integer division. An odd child in an even parent sits 1 px further
+// right or down than floor((parent - child) / 2) would put it.
+export function lvCentre(parent, child) {
+  return Math.trunc(parent / 2) - Math.trunc(child / 2);
+}
+
+// How far the console puts a line of lineH, centred by LVGL in a box of h
+// (a list row's label, LEFT_MID; the launcher's name label), below where
+// label() alone, which centres with floor, would put it: 0 or 1.
+export function lvShift(h, lineH) {
+  return lvCentre(h, lineH) - Math.floor((h - lineH) / 2);
+}
+
+// Where a launcher cell's image goes in a cell at (x, y): centred by LVGL, or
+// TOP_MID below the border and CELL_IMAGE_PADDING_TOP when labels sit below.
+export function cellIconAt(g, x, y) {
+  return { x: x + lvCentre(g.cell, g.iconPx), y: g.labelsBelow ? y + g.border + g.imagePadTop : y + lvCentre(g.cell, g.iconPx) };
+}
+
 export function lineBox(m, size) {
   const s = size / m.upm;
   const height = Math.max(1, Math.min(4 * size, Math.floor(s * (m.asc - m.desc + m.gap)) || 1));
@@ -217,7 +245,8 @@ let iconEnv = null;
 let tintCanvas = null;
 // `plain` is the colour of a built-in icon when tinting is off.
 function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plain = colour) {
-  const key = group === 'header' ? 'header/battery' : `${group}/${name}`;
+  // Every battery level is one replaceable icon; Bluetooth and Wi-Fi are their own.
+  const key = group === 'header' && name.startsWith('capacity_') ? 'header/battery' : `${group}/${name}`;
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
@@ -435,7 +464,12 @@ function drawHeader(ctx, t, L, env, screen) {
     const px = L.header.h;
     const pct = '86%';
     const tw = textWidth(ctx, env, pct, size);
-    const p = statusPositions(t, L, tw);
+    const p = statusPositions(t, L, tw, env.status);
+    for (const ic of p.icons) {
+      // The theme's own icon for it when it has one, as the console shows it.
+      drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
+      hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
+    }
     drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), Math.floor((hh * 3) / 4));
     hit('battery', Math.min(p.textX, p.iconX), 4, px + 8 + tw, hh - 8, { group: 'header', name: 'capacity_80' });
     label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
@@ -447,17 +481,26 @@ function drawHeader(ctx, t, L, env, screen) {
 // (4 px padding on its left), the battery icon (common/ui/common.c,
 // ui_con_glyphs). [status] ALIGN puts the row at the right, or at the left
 // when the clock is on the right; the order stays the same either way.
-// Bluetooth and Wi-Fi show only when the console's settings show them, so
-// the preview leaves them out. Measured on the console: with the row on the
-// left the percentage comes first, then the icon.
-export function statusPositions(t, L, tw) {
+// Bluetooth and Wi-Fi show only when the console's settings show them and
+// the radio is on, so they are preview switches (`status`: { bluetooth,
+// network }). Measured on the console: each is drawn in a box 3/4 of the
+// header tall, 6 px after what comes before it, and the percentage follows
+// 4 px after the last; with the row on the right the battery icon stays put
+// and the rest grows to the left, with the row on the left it all moves right.
+export function statusPositions(t, L, tw, status = {}) {
   const px = L.header.h;
+  const s = Math.floor((px * 3) / 4);
+  const icons = [status.bluetooth && 'bluetooth', status.network && 'network'].filter(Boolean);
+  const run = icons.length * (6 + s);
   if (t.header.clock !== 'right') {
     const iconX = SCREEN.w - L.headerText.statusRight - px;
-    return { iconX, textX: iconX - 8 - tw };
+    const textX = iconX - 8 - tw;
+    const start = textX - 4 - run;
+    return { iconX, textX, size: s, icons: icons.map((name, i) => ({ name, x: start + 6 + i * (6 + s) })) };
   }
-  const textX = L.headerText.statusLeft + 4;
-  return { textX, iconX: textX + tw + 8 };
+  const left = L.headerText.statusLeft;
+  const textX = left + run + 4;
+  return { textX, iconX: textX + tw + 8, size: s, icons: icons.map((name, i) => ({ name, x: left + 6 + i * (6 + s) })) };
 }
 
 function drawFooter(ctx, t, L, env, screen, focus) {
@@ -595,9 +638,12 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
     // wrapping label grows instead and, centred in the row, moves by half.
     const pad = L.list.textPadTop;
     const wrapMode = t.list.longNames === 'wrap';
-    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
     const lineH = lineBox(env.metrics, t.font.list).height;
-    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
+    // The row's label is centred by LVGL (LEFT_MID), which puts a line of
+    // odd height 1 px lower in a row of even height than label() alone.
+    const lv = tw > avail && wrapMode ? 0 : lvShift(itemH, lineH);
+    const ty = y + dy + lv + (wrapMode ? Math.floor(pad / 2) : pad);
+    const lineTop = y + dy + lv + Math.floor((itemH - lineH) / 2);
     ctx.save();
     if (pad > 0 && !wrapMode) {
       ctx.beginPath();
@@ -650,7 +696,9 @@ function drawCounter(ctx, t, L, env, focus, n) {
   label(ctx, env, text, size, x + inset, y, h, col(t, 'counter.text'), 'left');
 }
 
-function drawBoxArt(ctx, t, L) {
+// Where the box art panel sits on the content list: 15 px from the list,
+// the screen edge, the header and the footer, 3:4, centred in that room.
+export function boxArtBox(t, L = layout(t)) {
   const { w: W, h: H } = SCREEN;
   const left = t.boxart.listWidth;
   const pad = 15;
@@ -663,8 +711,11 @@ function drawBoxArt(ctx, t, L) {
     h = availH;
     w = Math.round((h * 3) / 4);
   }
-  const x = W - pad - w;
-  const y = top + Math.floor((availH - h) / 2);
+  return { x: W - pad - w, y: top + Math.floor((availH - h) / 2), w, h };
+}
+
+function drawBoxArt(ctx, t, L) {
+  const { x, y, w, h } = boxArtBox(t, L);
   const r = L.boxart.radius;
   // A neutral stand-in for box art: soft bands, no real artwork.
   ctx.save();
@@ -727,7 +778,7 @@ function drawGrid(ctx, t, L, env, focus) {
       if (g.border > 0) borderBox(ctx, x, y, g.cell, g.cell, g.radius, 'frame', g.border, col(t, 'cellFocus.mark'));
     }
     // TOP_MID images sit below the cell's border plus CELL_IMAGE_PADDING_TOP.
-    const iy = g.labelsBelow ? y + g.border + g.imagePadTop : y + Math.floor((g.cell - g.iconPx) / 2);
+    const { x: ix, y: iy } = cellIconAt(g, x, y);
     if (!s.focused && g.border > 0 && col(t, 'cell.markAlpha') > 0) {
       ctx.save();
       ctx.globalAlpha = col(t, 'cell.markAlpha') / 255;
@@ -735,8 +786,8 @@ function drawGrid(ctx, t, L, env, focus) {
       ctx.restore();
     }
     if (!s.focused) hit('cell', x, y, g.cell, g.cell);
-    drawGlyph(ctx, t, 'muxlaunch', glyph, x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
-    hit('cellIcon', x + Math.floor((g.cell - g.iconPx) / 2), iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
+    drawGlyph(ctx, t, 'muxlaunch', glyph, ix, iy, g.iconPx, s.focused ? col(t, 'menuIcon.focus') : col(t, 'menuIcon.normal'), g.iconPx, col(t, 'menuIcon.normal'));
+    hit('cellIcon', ix, iy, g.iconPx, g.iconPx, { group: 'muxlaunch', name: glyph, focused: s.focused });
     if (g.labelsBelow) {
       const box = lineBox(env.metrics, t.font.panel);
       const top = y + g.cell - g.border - g.textPadBottom - box.height;
@@ -748,7 +799,7 @@ function drawGrid(ctx, t, L, env, focus) {
     const lab = g.label;
     // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
     const lx = lab.align === 7 ? lab.offsetX : Math.floor((W - lab.w) / 2) + lab.offsetX;
-    const ly = lab.align === 7 ? Math.floor((H - lab.h) / 2) + lab.offsetY : H + lab.offsetY - lab.h;
+    const ly = lab.align === 7 ? lvCentre(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
     fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
     if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) {
       ctx.save();
@@ -760,8 +811,8 @@ function drawGrid(ctx, t, L, env, focus) {
     // The text fills the content area (inside border and padding), centred in it, 2 px up.
     const cx = lx + lab.border + lab.padLeft;
     const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
-    const cy = ly + lab.border + lab.padTop - 2;
     const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+    const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
     if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
     else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
     else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
@@ -1027,7 +1078,8 @@ function drawHelp(ctx, t, L, env) {
   const inner = w - 4 - 2 * padX;
   const ix = x + 2 + padX;
   const titleH = box.height + 16;
-  label(ctx, env, 'Explore Content', size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  // The help window's header is the screen's title (module/muxplore.c uses muxplore.title).
+  label(ctx, env, TITLES.content, size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
   hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
   const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
   const lines = wrapLines(ctx, env, text, size, inner);
@@ -1387,8 +1439,11 @@ export function drawMenuPicture(ctx, t, env, focus, { backdrop = true } = {}) {
       ctx.fillStyle = o.colour;
       ctx.fillRect(o.x, o.y, o.w, o.h);
     } else if (o.op === 'text') {
-      const x = o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
-      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w);
+      // `indent`: start after the width of that text in the theme font (a
+      // list's rows without the mark keep its room).
+      const dx = o.indent ? textWidth(ctx, env, o.indent, o.size) : 0;
+      const x = o.align === 'left' ? o.x + dx : o.align === 'right' ? o.x + o.w : o.x + o.w / 2;
+      label(ctx, env, o.text, o.size, x, o.y, o.h, o.colour, o.align, o.w - dx);
     } else if (o.op === 'icon') {
       drawGlyph(ctx, t, o.group, o.name, o.x, o.y, o.size, o.colour);
     } else if (o.op === 'image' && imgs.backdrop) {
@@ -1410,7 +1465,7 @@ function drawPicturesMain(ctx, t, env, focus) {
   return moving;
 }
 
-// env: { family, metrics, wallpaper (image or null), showTitle, focus, overlay }
+// env: { family, metrics, wallpaper (image or null), showTitle, status, focus, overlay }
 export function drawScreen(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);

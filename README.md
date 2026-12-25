@@ -164,6 +164,10 @@ that on the console). Undo history starts afresh on reload.
   arrow keys move the focus, Esc lets go of the part; long names scroll as
   the console's default does. The preview uses the same layout numbers the
   exporter writes.
+- **Preview switches**: the screen title, and the Bluetooth and Wi-Fi icons
+  the console shows in the header's status row (before the battery, when its
+  Interface Options show them and the radio is on), can be switched on in
+  the preview to check a theme with them; a theme cannot switch them on.
 - **Export**: `Export .muxthm` downloads the archive, with the Theme Picker
   picture and the moving background. On the console, put it in an `ARCHIVE`
   folder on the SD card and install it with Archive Manager; it then shows up
@@ -180,7 +184,9 @@ that on the console). Undo history starts afresh on reload.
   main menu layout: Paper (list), Mustard (grid), Noir (row), Rail (icon rail
   with the name beside it), and five picture menus: Marquee (title and icon
   strip), Frost (4×2), Orbit (carousel), Ledger (3 + 5) and Amber (prompt
-  list).
+  list). Each has a palette of named colours built in OKLCH with a role for
+  every colour, and every part of every screen and window links to one of
+  them; see "Variant rules" below.
 
 ## The console
 
@@ -755,6 +761,27 @@ running image from outside: status, headers, MIME types, the ETag, `/healthz`,
 404s and a 405, and that the health port serves only `/healthz`.
 `scripts/rehearse-release.sh` runs the tests, builds, runs, checks and scans
 the image from the committed files, without pushing.
+
+### Variant rules
+
+The bundled variants are held to rules the tests check on the theme data
+(`tools/variant-rules.mjs`, `tests/vectors/variant-design.json`): every
+colour comes from the variant's palette, and each named colour is the OKLCH
+colour its design names; every text, icon and indicator clears its contrast
+floor (4.5:1 for text, 3:1 for quiet or large text and for icons and
+indicators) against what is really behind it; the focused row differs by
+lightness; rows fill the list; text sizes come from the variant's type scale
+and sizes, paddings and radii are on its unit; text sits on the optical
+middle of its row and bars; the counter clears the box art; the eight
+picture-menu states differ only where the focus is.
+
+`node tools/polish.mjs --out DIR` draws every screen and window of every
+variant with the page's renderer at 640×480 and writes the PNGs, 1× and 3×
+contact sheets and the layout numbers, using a Chromium-based browser it
+finds (Playwright's cached headless shell, Chromium or Chrome; or
+`$MUSTH_CHROME`) over the DevTools protocol, with nothing to install.
+`tools/polish.mjs zoom` and `ink` enlarge a crop of a render and measure
+where its ink is.
 
 `tools/export.mjs` exports a theme JSON from the command line (without the
 preview image). It cannot draw or re-encode pictures, so it refuses a theme

@@ -9,7 +9,7 @@ import { normalize, schemeFiles, parseIni, layout, THEME_VERSION, slug } from '.
 import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
-import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS } from '../web/scene.js';
+import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS, templateLayers } from '../web/scene.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -89,8 +89,11 @@ async function exportAny(theme, extra = {}) {
   const walls = {};
   if (t.wallpaper.decor) walls.all = SCREEN_PNG;
   for (const [k, sl] of Object.entries(t.wallpaper.screens)) if (sl.kind !== 'same') walls[k] = SCREEN_PNG;
+  // Boot, charge, reboot and shutdown pictures the page draws.
+  const boot = {};
+  for (const [r, b] of Object.entries(t.boot)) if (b.kind !== 'console') boot[r] = SCREEN_PNG;
   // Stands in for the page, which draws own PNG icons again itself.
-  return exportTheme(theme, { ...pics, walls, ...extra }, { acceptOwnIcons: true });
+  return exportTheme(theme, { ...pics, walls, boot, ...extra }, { acceptOwnIcons: true });
 }
 
 test('bundled variants each have their own main menu layout', async () => {
@@ -690,13 +693,16 @@ test('overlay geometry reaches its keys', () => {
 
 test('each variant has its own overlay look', async () => {
   const looks = new Set();
-  for (const f of ['1-paper', '2-mustard', '3-noir', '4-rail']) {
-    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${f}.json`), 'utf8')));
+  const vs = await variants();
+  for (const { file, theme } of vs) {
+    const t = normalize(theme);
     const d = parseIni(schemeFiles(t)['640x480/scheme/default.ini']);
     looks.add(JSON.stringify([d.notification, d.help, d.dialogue, d.bar, d.keyboard]));
-    assert.ok(Object.keys(t.overrides).some((k) => /^(msg|help|dlg|bar|osk)\./.test(k)), f);
+    // The windows take the variant's own colours, never the stock ones.
+    const windows = Object.keys(SLOTS).filter((k) => /^(msg|help|dlg|bar|osk)\./.test(k) && !SLOTS[k].alpha);
+    for (const k of windows) assert.ok(theme.links[k] !== undefined || theme.overrides[k] !== undefined, `${file}: ${k}`);
   }
-  assert.equal(looks.size, 4);
+  assert.equal(looks.size, vs.length);
 });
 
 test('footer hints: spacing sits around each hint, icon to text is a fixed 6 px', () => {
@@ -1401,6 +1407,35 @@ test('header status: percentage before the battery icon on either side, as the c
   assert.equal(q.iconX, 640 - right.geo.statusPadRight - right.header.height);
 });
 
+test('header status with Bluetooth and Wi-Fi shown: placed as the console places them', async () => {
+  // Measured on the console with both icons on (2606.0): each in a box 3/4 of
+  // the header tall, 6 px after what precedes it, the percentage 4 px after.
+  // Status on the left (Marquee, header 48, pad 24): Bluetooth ink from 39,
+  // Wi-Fi from 75, the percentage from 113; Ledger (header 44): 38, 72, 106.
+  // Status on the right (Paper, header 48, pad 20, "86%"): Bluetooth ink from
+  // 458, Wi-Fi from 494, the battery where it was.
+  const { statusPositions } = await import('../web/render.js');
+  const both = { bluetooth: true, network: true };
+  const ink = (box, size, unit) => Math.round(box + (unit * size) / 24); // the glyph's first stroked unit
+  const mq = normalize({ header: { clock: 'right', height: 48 }, geo: { statusPadLeft: 24 } });
+  const m = statusPositions(mq, layout(mq), 46, both);
+  assert.deepEqual(m.icons.map((i) => i.name), ['bluetooth', 'network']);
+  [ink(m.icons[0].x, m.size, 6.2), ink(m.icons[1].x, m.size, 2.2), m.textX].forEach((v, i) => assert.ok(Math.abs(v - [39, 75, 113][i]) <= 1, `${v}`));
+  const lg = normalize({ header: { clock: 'right', height: 44 }, geo: { statusPadLeft: 24 } });
+  const l = statusPositions(lg, layout(lg), 41, both);
+  // Within a pixel of the measurement (the ink's first column is antialiased).
+  [ink(l.icons[0].x, l.size, 6.2), ink(l.icons[1].x, l.size, 2.2), l.textX].forEach((v, i) => assert.ok(Math.abs(v - [38, 72, 106][i]) <= 1, `${v}`));
+  const pp = normalize({ header: { clock: 'left', height: 48 }, geo: { statusPadRight: 20 } });
+  const off = statusPositions(pp, layout(pp), 33);
+  const on = statusPositions(pp, layout(pp), 33, both);
+  assert.equal(on.iconX, off.iconX, 'the battery stays put');
+  assert.deepEqual([ink(on.icons[0].x, on.size, 6.2), ink(on.icons[1].x, on.size, 2.2)], [458, 494]);
+  // Only one of them: the other's room goes.
+  const one = statusPositions(mq, layout(mq), 46, { network: true });
+  assert.deepEqual(one.icons.map((i) => [i.name, i.x]), [['network', 30]]);
+  assert.equal(one.textX, 30 + one.size + 4);
+});
+
 test('the command line never writes an own menu picture as it was stored', async () => {
   // A valid 33-byte PNG header followed by a shell script passes the header
   // check; it must not reach the archive.
@@ -1456,10 +1491,12 @@ test('the command line writes own PNG icons only when the user accepts them; SVG
 });
 
 test('the four original variants export exactly the files they did before per-screen wallpapers', async () => {
+  // Frozen copies of the variants as they were then (the bundled ones have
+  // been redesigned since), so the export itself stays pinned.
   const { createHash } = await import('node:crypto');
   const fixture = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-exports.json'), 'utf8')).variants;
   for (const [file, want] of Object.entries(fixture)) {
-    const theme = JSON.parse(await readFile(join(root, 'web', 'variants', file), 'utf8'));
+    const theme = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'frozen-variants', file), 'utf8'));
     const files = unzip(await exportTheme(theme));
     const got = Object.fromEntries([...files].map(([n, d]) => [n, createHash('sha256').update(d).digest('hex')]));
     assert.deepEqual(got, want, file);
@@ -1585,6 +1622,30 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       const f = pos.find((p) => p.index === 2);
       assert.equal(f.x + f.w / 2, 320, 'the focused card is centred');
       assert.ok(pos.some((p) => p.x < 0) && pos.some((p) => p.x + p.w > 640), 'neighbours cut by the screen edges');
+      // Cards cut by the screen edge carry no piece of an icon or a name.
+      const cutOps = sceneOps(t, 2, (sl) => col(t, sl));
+      for (const card of cutOps.filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && (o.x < 0 || o.x + o.w > 640))) {
+        assert.ok(!cutOps.some((o) => o.name === card.name && (o.op === 'icon' || o.op === 'text')), `${card.name} is cut and plain`);
+      }
+      // The focused card is never plain, wherever the strip is moved.
+      for (const x of [-320, -300, 300, 320]) {
+        const moved = { ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tiles: { ...tiles, x } } } } };
+        const o = sceneOps(moved, 2, (sl) => col(t, sl));
+        assert.ok(o.some((op) => op.part === 'picTileFocus' && op.op === 'icon') && o.some((op) => op.part === 'picTileFocus' && op.op === 'text'), `moved ${x}: the focused card keeps its icon and name`);
+      }
+      // The names share one line, the focused card's too, however much it grows.
+      for (const grow of [0, 20, 36, 60]) {
+        const g = { ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tileFocus: { grow } } } } };
+        const names = sceneOps(g, 2, (sl) => col(t, sl)).filter((op) => op.op === 'text' && TILE_PARTS.has(op.part));
+        assert.equal(new Set(names.map((n) => n.y + n.h)).size, 1, `grow ${grow}: names on one line`);
+      }
+      // A growing focused card pushes its neighbours out: every gap stays the gap.
+      for (const grow of [0, 15, 20, 36, 60]) {
+        const rects = sceneOps({ ...t, menu: { ...t.menu, layers: { ...t.menu.layers, carousel: { ...t.menu.layers.carousel, tileFocus: { grow } } } } }, 2, (sl) => col(t, sl))
+          .filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part)).sort((a, b) => a.x - b.x);
+        const gaps = rects.slice(1).map((r, i) => r.x - (rects[i].x + rects[i].w));
+        assert.deepEqual([...new Set(gaps)], [tiles.gap], `grow ${grow}: gaps ${gaps}`);
+      }
     } else if (template === 'split') {
       const rows = [...new Set(pos.map((p) => p.y))];
       assert.equal(rows.length, 2);
@@ -1596,6 +1657,20 @@ test('Carousel, 3 + 5 and Prompt list: their own structures, the pattern that fi
       assert.ok(pos.every((p, i) => i === 0 || p.y > pos[i - 1].y), 'a list, top to bottom');
       const ops = sceneOps(t, 4, (sl) => col(t, sl));
       assert.ok(ops.some((o) => o.op === 'text' && o.text.startsWith('> ') && o.part === 'picTileFocus'), 'the focused row is marked');
+      // The other rows keep the mark's room, so the names stay in one column.
+      // The other rows keep the mark's room by its measured width in the theme
+      // font, not by spaces, so the names stay in one column in any font.
+      const focusRow = ops.find((x) => x.op === 'text' && x.part === 'picTileFocus');
+      for (const o of ops.filter((x) => x.op === 'text' && x.part === 'picTiles')) {
+        assert.equal(o.indent, '> ', o.text);
+        assert.equal(o.x, focusRow.x);
+        assert.ok(!o.text.startsWith(' '), o.text);
+      }
+      // Lato is proportional: two spaces are narrower than "> ", the width
+      // the renderer indents by is the mark's own.
+      const lato = new Uint8Array(await readFile(join(root, 'web', 'fonts', 'lato', 'Lato-Regular.ttf')));
+      const { textAdvance } = await import('../tools/variant-rules.mjs');
+      assert.ok(Math.abs(textAdvance(lato, '  ', 20) - textAdvance(lato, '> ', 20)) > 2);
     }
   }
   // A pattern that does not fit these drawings is named.
@@ -1764,7 +1839,7 @@ test('boot pictures: each slot writes image/<role>.png and <role>.json only when
     for (const kind of ['drawn', 'image']) {
       const theme = { boot: { [r]: { kind, image: SCREEN_PNG_URL } } };
       // The command line cannot make or re-encode them: it refuses.
-      await assert.rejects(exportAny(theme), /picture is made by the page/);
+      await assert.rejects(exportTheme(theme), /picture is made by the page/);
       const red = screenPng([200, 0, 0]);
       const files = unzip(await exportAny(theme, { boot: { [r]: red } }));
       assert.deepEqual([...files.get(`640x480/image/${r}.png`)], [...red], `${r} ${kind}`);
@@ -2257,4 +2332,471 @@ test('a kept draft\'s own font is asked about once per tab, by a hash of its byt
   const bad = edit(lato, { hhea: () => new Uint8Array(0) });
   rememberFontAnswer(first, await fontHash(bad), true);
   assert.equal(normalize({ font: { id: 'own', own: fontUrl(bad) } }).font.own, '');
+});
+
+// ---------------------------------------------------------------- bundled variants: design rules
+
+// The rules the nine variants are held to (tools/variant-rules.mjs), with
+// their intent in tests/vectors/variant-design.json: unit, type scale, and
+// every named colour with its role and OKLCH. They assert rules, not
+// pixels: a variant may change as long as it keeps them.
+const R = await import('../tools/variant-rules.mjs');
+const { oklch: fromOklch, contrast: ratio, over: overlay } = await import('../tools/colour.mjs');
+const { lineBox, fontMetrics, boxArtBox } = await import('../web/render.js');
+const { fontById } = await import('../web/fonts.js');
+const DESIGN_FILE = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'variant-design.json'), 'utf8'));
+const DESIGN = DESIGN_FILE.variants;
+
+async function designed() {
+  const out = [];
+  for (const [file, t] of await bundledVariants()) {
+    const raw = JSON.parse(await readFile(join(root, 'web', 'variants', file), 'utf8'));
+    out.push({ file, t, raw, d: DESIGN[file] });
+  }
+  return out;
+}
+
+test('variant palettes: every named colour has a role and is the OKLCH colour its design names', async () => {
+  const vs = await designed();
+  assert.deepEqual(vs.map((v) => v.file).sort(), Object.keys(DESIGN).sort());
+  for (const { file, t, d } of vs) {
+    assert.deepEqual(t.colors.map((c) => c.id).sort(), Object.keys(d.colours).sort(), file);
+    for (const c of t.colors) {
+      const want = d.colours[c.id];
+      assert.ok(want.roles.length > 0, `${file}: ${c.name} has a role`);
+      assert.equal(c.value, fromOklch(...want.oklch), `${file}: ${c.name} is OKLCH ${want.oklch}`);
+      assert.equal(c.name, want.name, `${file}: ${c.id}`);
+    }
+  }
+});
+
+test('variant colours: every part links to a named colour, none is unused, none is a near-duplicate', async () => {
+  for (const { file, t, raw } of await designed()) {
+    assert.deepEqual(R.stray(t), [], `${file}: colours not from the palette`);
+    assert.deepEqual(R.unusedColours(t), [], `${file}: unused named colours`);
+    assert.deepEqual(R.nearDuplicates(t), [], `${file}: near-duplicates`);
+    for (const k of Object.keys(raw.overrides || {})) assert.ok(SLOTS[k] && SLOTS[k].alpha, `${file}: ${k} is an own colour, not an opacity`);
+  }
+});
+
+test('variant contrast: every text, icon and indicator clears its floor against what is really behind it', async () => {
+  for (const { file, t, d } of await designed()) {
+    const pairs = R.textPairs(t);
+    const faults = pairs.filter((p) => p.ratio < R.FLOOR[p.kind] && !d.exceptions[p.what]);
+    assert.deepEqual(faults.map((p) => `${p.what}: ${p.fg} on ${p.bg} ${p.ratio.toFixed(2)}:1`), [], file);
+    // A documented exception must still be in use, or it goes.
+    for (const what of Object.keys(d.exceptions)) assert.ok(pairs.some((p) => p.what === what && p.ratio < R.FLOOR[p.kind]), `${file}: stale exception ${what}`);
+  }
+});
+
+test('variant focus: the focused row differs by lightness, not by hue alone', async () => {
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    for (const y of [L.content.y + 4, L.content.y + L.content.height - 4]) {
+      for (const bg of R.wallAt(t, 'settings', [y])) {
+        const row = overlay(col(t, 'item.fill'), t.list.panelAlpha, bg);
+        const focus = overlay(col(t, 'focusItem.fill'), t.list.focusFill, row);
+        const fill = ratio(focus, row);
+        const mark = t.list.mark !== 'none' && t.list.markWidth >= 2 ? ratio(col(t, 'focusItem.mark'), focus) : 1;
+        const text = ratio(col(t, 'focusItem.text'), col(t, 'item.text'));
+        assert.ok(fill >= 1.1 || mark >= 3, `${file}: focus fill ${fill.toFixed(2)}:1, mark ${mark.toFixed(2)}:1`);
+        assert.ok(fill >= 1.1 || text >= 1.5, `${file}: text changes by ${text.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test('variant rows fill the list area exactly, every variant', async () => {
+  for (const { file, t } of await designed()) assert.equal(R.listLeftover(t), 0, file);
+});
+
+test('variant type: every text size comes from the variant\'s scale', async () => {
+  for (const { file, t, d } of await designed()) {
+    const sizes = { 'font.list': t.font.list, 'font.header': t.font.header, 'font.footer': t.font.footer, 'font.panel': t.font.panel };
+    if (t.launcher.layout === 'pictures') {
+      const layers = t.menu.layers[t.menu.template];
+      for (const [role, l] of Object.entries(layers)) {
+        if (l.size !== undefined && role !== 'tiles' && role !== 'dots') sizes[`${t.menu.template}.${role}`] = l.size;
+        if (l.labelSize !== undefined && l.labels) sizes[`${t.menu.template}.${role}.labels`] = l.labelSize;
+      }
+    }
+    for (const [slot, w] of [['all', t.wallpaper], ...Object.entries(t.wallpaper.screens)]) {
+      if ((slot === 'all' || w.kind !== 'same') && w.decor && w.layers.text.on) sizes[`wallpaper.${slot}.text`] = w.layers.text.size;
+    }
+    for (const [role, b] of Object.entries(t.boot)) {
+      if (b.kind !== 'drawn') continue;
+      sizes[`boot.${role}.title`] = b.layers.title.size;
+      if (b.layers.caption.text) sizes[`boot.${role}.caption`] = b.layers.caption.size;
+    }
+    for (const [k, v] of Object.entries(sizes)) assert.ok(d.type.includes(v), `${file}: ${k} ${v} is not in ${d.type}`);
+  }
+});
+
+test('variant geometry: every size, padding, margin and radius the variant chooses is on its unit', async () => {
+  // Whole units; radii may be half a unit; 15 is the frontend's fixed box
+  // art gutter, allowed where a variant lines up with it. Strokes (borders,
+  // marks, line thickness) and the places of text (set optically, by ink)
+  // are not lengths of the grid.
+  for (const { file, t, d } of await designed()) {
+    const u = d.unit;
+    const faults = [];
+    const on = (k, v, step = u) => { if (v !== null && v !== undefined && v % step !== 0) faults.push(`${k} ${v}`); };
+    const gutter = (k, v) => { if (v !== 15) on(k, v); };
+    const G = t.geo;
+    const L = layout(t);
+    on('header.height', t.header.height);
+    on('footer.height', t.footer.height);
+    on('row pitch', L.content.panel);
+    gutter('list.margin', t.list.margin);
+    on('list content edge', t.list.margin + (t.list.mark === 'none' ? 0 : t.list.markWidth) + t.list.padLeft);
+    on('glyphGap', G.glyphGap);
+    for (const k of ['clockPadLeft', 'clockPadRight', 'statusPadLeft', 'statusPadRight', 'titlePadLeft', 'titlePadRight', 'msgPadTop', 'msgPadBottom', 'barHeight', 'barY']) on(k, G[k]);
+    // The volume level: on the unit, or a hairline (Noir's 2 px).
+    if (G.barProgressHeight > 2) on('barProgressHeight', G.barProgressHeight);
+    // The volume bar: its side margin, and the three equal gaps around the
+    // icon and the track inside it (render.js drawBar).
+    gutter('bar side margin', (640 - G.barWidth) / 2);
+    const barGaps = (G.barWidth - 4 - Math.min(G.barHeight - 8, 28) - Math.min(G.barProgressWidth, G.barWidth - 4)) / 3;
+    on('bar inner gap', barGaps);
+    on('hint edge (12 + spacing)', 12 + G.hintSpacing);
+    gutter('counterSide', G.counterSide);
+    on('counterPad', G.counterPad);
+    for (const k of ['list.radius', 'launcher.cellRadius']) on(k, k === 'list.radius' ? t.list.radius : t.launcher.cellRadius, u / 2);
+    for (const k of Object.keys(G).filter((x) => /Radius$/.test(x))) on(k, G[k], u / 2);
+    if (L.grid) {
+      const g = L.grid;
+      on('grid cell', g.cell);
+      on('grid gap', g.colW - g.cell);
+      on('grid cell x', g.x + Math.floor((g.colW - g.cell) / 2));
+      on('grid cell y', g.y + Math.floor((g.rowH - g.cell) / 2));
+    }
+    if (t.launcher.layout === 'pictures') {
+      const tpl = t.menu.template;
+      const layers = t.menu.layers[tpl];
+      for (const [role, l] of Object.entries(layers)) {
+        if (role === 'panel') for (const k of ['x', 'y', 'w', 'h']) on(`${tpl}.panel.${k}`, l[k]);
+        if (role === 'panel') on(`${tpl}.panel.radius`, l.radius, u / 2);
+        if (role === 'line') for (const k of ['x', 'y', 'w']) on(`${tpl}.line.${k}`, l[k]);
+        if (role === 'dots') for (const k of ['y', 'size', 'gap']) on(`${tpl}.dots.${k}`, l[k]);
+        if (role === 'tiles') {
+          on(`${tpl}.tiles.gap`, l.gap);
+          on(`${tpl}.tiles.y`, l.y);
+          on(`${tpl}.tiles.radius`, l.radius, u / 2);
+          if (l.rule === 'carousel') for (const k of ['w', 'size']) on(`${tpl}.tiles.${k}`, l[k]);
+          const rects = sceneOps(t, 0, (s) => col(t, s)).filter((o) => o.op === 'rect' && TILE_PARTS.has(o.part) && o.x >= 0 && o.x + o.w <= 640);
+          on(`${tpl} tiles start`, Math.min(...rects.map((r) => r.x)));
+          on(`${tpl} tiles end`, Math.max(...rects.map((r) => r.x + r.w)));
+        }
+        if (role === 'tileFocus') on(`${tpl}.tileFocus.grow`, l.grow);
+      }
+    }
+    for (const [slot, w] of [['all', t.wallpaper], ...Object.entries(t.wallpaper.screens)]) {
+      if (!(slot === 'all' || w.kind !== 'same') || !w.decor) continue;
+      for (const [role, l] of Object.entries(w.layers)) {
+        if (!l.on) continue;
+        for (const k of ['inset', 'gap', 'pad', 'margin']) if (l[k] !== undefined) on(`wallpaper.${slot}.${role}.${k}`, l[k]);
+        if (l.radius !== undefined) on(`wallpaper.${slot}.${role}.radius`, l.radius, u / 2);
+      }
+    }
+    assert.deepEqual(faults, [], file);
+  }
+});
+
+test('variant text sits on the optical middle of its row, header, footer and the launcher\'s name label (cap height, by the renderer\'s rule)', async () => {
+  for (const { file, t } of await designed()) {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const o = R.opticalOffsets(t, lineBox, fontMetrics(bytes), R.capHeight(bytes));
+    for (const [k, v] of Object.entries(o)) {
+      // Text moves in whole pixels, so half a pixel is always reachable.
+      assert.ok(Math.abs(v) <= DESIGN_FILE.optical.bound + 1e-9, `${file}: ${k} text ${v.toFixed(2)} px from the middle, more than ${DESIGN_FILE.optical.bound}`);
+    }
+  }
+});
+
+
+test('variant counter: clear of the box art wherever the console aligns it, or above it in the art\'s column', async () => {
+  // The console's box art alignment moves the art inside its panel (15 px from
+  // the list, the screen edge, the header and the footer). A counter outside
+  // that panel is right for every alignment; one in the top strip of the art's
+  // column clears the art centred and at the bottom, and a top-aligned art
+  // covers it, as it covers the frontend's own counter in any theme.
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    const f = fontById(t.font.id);
+    const box = lineBox(fontMetrics(new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)))), t.font.list);
+    const art = boxArtBox(t, L);
+    const panel = { x: t.boxart.listWidth + 15, y: t.header.height + 2 + 15, x1: 640 - 15, y1: 480 - t.footer.height - 2 - 15 };
+    const k = L.counter;
+    const h = box.height + 2 * (k.pad + k.border);
+    const plain = col(t, 'counter.fillAlpha') === 0 && k.border === 0;
+    // A plain folio is judged by its digits (cap top to baseline), a badge by its box.
+    const top = plain ? k.top - 1 + box.ascent - box.height * 0.7 : k.top;
+    const bottom = plain ? k.top - 1 + box.ascent : k.top + h;
+    const right = k.align === 'right' ? 640 - k.side : k.align === 'left' ? k.side + 200 : 420;
+    const left = k.align === 'left' ? k.side : right - 200;
+    const outside = bottom <= panel.y || top >= panel.y1 || right <= panel.x || left >= panel.x1;
+    const bottomArt = panel.y1 - art.h;
+    assert.ok(outside || (bottom + 4 <= art.y && bottom + 4 <= bottomArt), `${file}: counter ${Math.round(top)}..${Math.round(bottom)} against the box art panel ${panel.y}..${panel.y1}`);
+  }
+});
+
+test('variant pictures: the eight states differ only where the focus is, and stay out of the header and footer', async () => {
+  for (const { file, t } of await designed()) {
+    if (t.launcher.layout !== 'pictures') continue;
+    const moving = new Set(['strip', 'carousel']);
+    const tiles = templateLayers(t).find((l) => l.kind === 'tiles');
+    const fixed = !moving.has(tiles.props.rule);
+    const key = (o) => JSON.stringify(o);
+    const still = (ops) => ops.filter((o) => !['picTitle', 'picDesc', 'picDots', 'picTiles', 'picTileFocus'].includes(o.part)).map(key);
+    const base = sceneOps(t, 0, (s) => col(t, s));
+    for (let f = 1; f < MENU_ITEMS.length; f++) {
+      const ops = sceneOps(t, f, (s) => col(t, s));
+      assert.deepEqual(still(ops), still(base), `${file}: focus ${f} moves a layer that is not the focus`);
+      if (fixed) {
+        // Every tile keeps its box from picture to picture, except the focused
+        // one's growth.
+        // Every tile that is focused in neither picture is the same in both:
+        // its box, icon and name, every value of every drawing operation.
+        const others = (list) => list.filter((o) => TILE_PARTS.has(o.part) && o.name !== MENU_ITEMS[0] && o.name !== MENU_ITEMS[f]).map(key);
+        assert.deepEqual(others(ops), others(base), `${file}: focus ${f} changes a tile that is not the focus`);
+      }
+      const hh = t.header.height;
+      const fh = t.footer.height;
+      for (const o of ops) {
+        if (o.op === 'hit' || o.op === 'image' || o.part === 'picBackdrop') continue;
+        const h = o.op === 'icon' ? o.size : o.h;
+        assert.ok(o.y >= hh && o.y + h <= 480 - fh, `${file}: focus ${f} ${o.part} ${o.op} at ${o.y}..${o.y + h} enters the header (${hh}) or footer (${480 - fh})`);
+      }
+    }
+  }
+});
+
+test('variant windows: keys, the chosen option and passcode rows stand apart from what they sit on', async () => {
+  for (const { file, t } of await designed()) {
+    const apart = (what, a, b, min = 1.1) => assert.ok(ratio(a, b) >= min, `${file}: ${what} ${a} on ${b} is ${ratio(a, b).toFixed(2)}:1`);
+    const keyFill = col(t, 'osk.fill');
+    const key = overlay(col(t, 'osk.key'), col(t, 'osk.keyAlpha'), keyFill);
+    const border = col(t, 'osk.keyBorderAlpha') > 0 ? ratio(overlay(col(t, 'osk.keyBorder'), col(t, 'osk.keyBorderAlpha'), keyFill), keyFill) : 1;
+    assert.ok(ratio(key, keyFill) >= 1.1 || border >= 1.5, `${file}: keyboard keys vanish into the keyboard`);
+    apart('focused key', overlay(col(t, 'osk.keyFocus'), col(t, 'osk.keyFocusAlpha'), keyFill), key);
+    apart('chosen option', overlay(col(t, 'dlg.selection'), col(t, 'dlg.selectionAlpha'), col(t, 'dlg.fill')), col(t, 'dlg.fill'));
+    for (const bg of R.wallAt(t, null, [240])) apart('passcode chosen row', overlay(col(t, 'roll.fill'), col(t, 'roll.fillAlpha'), bg), bg, 1.08);
+  }
+});
+
+import { lvCentre, lvShift, cellIconAt, INFO_ITEMS, TITLES } from '../web/render.js';
+
+// LVGL centres with C integer division (lv_obj_pos.c: parent / 2 - child / 2),
+// which puts an odd child in an even parent 1 px further right or down than
+// floor((parent - child) / 2). Measured on the console.
+test('centring follows LVGL: half the parent minus half the child', () => {
+  assert.equal(lvCentre(84, 63), 11); // Rail's 63 px menu icons in 84 px cells: 1 px right and down of 10
+  assert.equal(lvCentre(136, 102), 17); // Mustard: even in even, as floor
+  assert.equal(lvCentre(192, 144), 24);
+  assert.equal(lvCentre(45, 20), 12); // odd parent: as floor
+  assert.equal(lvCentre(45, 21), 12);
+  // List labels: a 29 px line (Space Mono 20) or a 21 px line (Archivo Black
+  // 20) in a 46 or 42 px row sits 1 px lower than floor centring; even lines
+  // (Lato 22: 26, Crimson 25: 32, Atkinson Bold 20: 24) do not move.
+  assert.equal(lvShift(46, 29), 1);
+  assert.equal(lvShift(42, 29), 1);
+  assert.equal(lvShift(46, 21), 1);
+  for (const [row, line] of [[42, 26], [46, 26], [46, 32], [46, 24]]) assert.equal(lvShift(row, line), 0);
+  // The launcher's name label: Noir's 35 px line (Space Mono 24) in its 46 px
+  // label sits 1 px lower; Rail's 75 px label beside the rail (LEFT_MID on the
+  // 480 px screen) starts at 203, not 202.
+  assert.equal(lvShift(46, 35), 1);
+  assert.equal(lvCentre(480, 75), 203);
+  // Launcher cells: centred image, or TOP_MID below the border with labels below.
+  assert.deepEqual(cellIconAt({ cell: 84, iconPx: 63, labelsBelow: false }, 18, 50), { x: 29, y: 61 });
+  assert.deepEqual(cellIconAt({ cell: 120, iconPx: 63, labelsBelow: true, border: 2, imagePadTop: 6 }, 0, 0), { x: 29, y: 8 });
+});
+
+test('Information lists the frontend\'s own items in its order', () => {
+  // module/ui/ui_muxshare.h INFO_ELEMENTS with the labels of common/display/language.c.
+  assert.deepEqual(INFO_ITEMS.map(([, label]) => label), ['Community News', 'Activity Tracker', 'Screenshots', 'Storage Space', 'Input Tester', 'Device Details', 'Supporters and Credits', 'Reload Frontend', 'Third Party']);
+});
+
+// The frontend's ini reader keeps every character after '=' (vendor/mini
+// parse_value, strtok_r with no delimiters), so the counter's separator must
+// come out as " / " that way, like the stock theme's "COUNTER_TEXT_SEPARATOR = / ".
+// The old line put two spaces before the slash on the console.
+test('the counter separator reads as " / " on the console', () => {
+  const lines = schemeFiles(normalize({}))['640x480/scheme/default.ini'].split('\n');
+  const line = lines.find((l) => l.startsWith('COUNTER_TEXT_SEPARATOR'));
+  assert.equal(line.slice(line.indexOf('=') + 1), ' / ');
+});
+
+test('header titles are the frontend\'s module titles', () => {
+  // common/display/language.c: muxplore.title is "Explore"; "Explore Content" is the main menu item.
+  assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
+});
+
+test('variant boot, charge, reboot and shutdown pictures: drawn, composed as designed, placed to the pixel, aligned by ink', async () => {
+  const { splashOps, SPLASH_ROLES } = await import('../web/scene.js');
+  const shapes = new Set();
+  for (const { file, t, d } of await designed()) {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const env = { splashOps, lineBox, metrics: fontMetrics(bytes), cap: R.capHeight(bytes) };
+    const u = d.unit;
+    const B = d.boot;
+    assert.ok(B.at % u === 0, `${file}: anchor ${B.at} on the unit`);
+    for (const [k, gap] of Object.entries(B.gaps)) assert.ok(gap % u === 0, `${file}: gap ${k} ${gap} on the unit`);
+    for (const role of Object.keys(SPLASH_ROLES)) {
+      const b = t.boot[role];
+      assert.equal(b.kind, 'drawn', `${file}: ${role} is drawn from the theme`);
+      const { title, line, caption } = b.layers;
+      assert.ok(line.w % u === 0, `${file}: ${role} line length ${line.w} on the unit`);
+      if (line.on) assert.equal(line.align, title.align, `${file}: ${role} line and name aligned alike`);
+      if (caption.text) assert.equal(caption.align, title.align, `${file}: ${role} caption and name aligned alike`);
+      const g = R.splashGroup(t, role, env);
+      const item = (r) => g.items.find((i) => i.part === { title: 'bootTitle', line: 'bootLine', caption: 'bootCaption' }[r]);
+      // Vertically: the designed arrangement, within the half pixel a
+      // whole-pixel place costs (1 px allowed).
+      if (B.arrange === 'beside') {
+        const bar = item('line');
+        assert.ok(Math.abs(item('title').top - bar.top) <= 1, `${file}: ${role} name's cap top on the bar's top`);
+        if (caption.text) assert.ok(Math.abs(item('caption').bottom - bar.bottom) <= 1, `${file}: ${role} caption's baseline on the bar's bottom`);
+      } else {
+        const seq = B.arrange === 'label' ? B.order.filter((r) => r !== 'caption') : B.order;
+        const kept = seq.filter((r) => (r === 'caption' ? Boolean(caption.text) : r === 'line' ? line.on : true));
+        const items = kept.map(item);
+        items.slice(1).forEach((it, i) => {
+          const want = B.gaps[`${kept[i]}-${kept[i + 1]}`];
+          const got = it.top - items[i].bottom;
+          assert.ok(Math.abs(got - want) <= 1, `${file}: ${role} ${kept[i]} to ${kept[i + 1]} is ${got.toFixed(1)}, designed ${want}`);
+        });
+        if (B.arrange === 'label' && caption.text) {
+          const bar = item('line');
+          const c = item('caption');
+          assert.ok(Math.abs((c.top + c.bottom) / 2 - (bar.top + bar.bottom) / 2) <= 1, `${file}: ${role} caption centred in its bar`);
+        }
+      }
+      const groupItems = B.arrange === 'label' ? g.items.filter((i) => i.part !== 'bootCaption') : g.items;
+      const top = Math.min(...groupItems.map((i) => i.top));
+      const bottom = Math.max(...groupItems.map((i) => i.bottom));
+      const at = B.anchor === 'middle' ? (top + bottom) / 2 : B.anchor === 'top' ? top : bottom;
+      assert.ok(Math.abs(at - B.at) <= 1, `${file}: ${role} ${B.anchor} at ${at.toFixed(1)}, designed ${B.at}`);
+      // Horizontally, by ink (glyph boxes from the font): a left or right
+      // aligned picture keeps its layers on one column (the line's edge, or
+      // the name's ink beside a bar), within a pixel; a centred one is
+      // centred with nothing moved across.
+      const ops = splashOps(b.layers, (sl) => col(t, sl), t.name, { backdrop: false });
+      const ink = (o) => R.inkSpan(bytes, o.text, o.size, o.align === 'left' ? o.x : o.align === 'right' ? o.x + o.w : o.x + o.w / 2, o.align);
+      const texts = ops.filter((o) => o.op === 'text');
+      const bar = ops.find((o) => o.op === 'line');
+      if (title.align === 'center') {
+        for (const l of [title, line, caption]) assert.equal(l.x, 0, `${file}: ${role} a centred picture moves nothing across`);
+      } else {
+        const edge = title.align === 'left' ? (o) => ink(o).left : (o) => ink(o).right;
+        const column = B.arrange === 'beside' || !bar ? edge(texts[0]) : title.align === 'left' ? bar.x : bar.x + bar.w;
+        for (const o of texts) assert.ok(Math.abs(edge(o) - column) <= 1, `${file}: ${role} ${o.part} ink at ${edge(o).toFixed(1)}, column ${column}`);
+      }
+      for (const o of ops) assert.ok(o.y >= 0 && o.y + o.h <= 480 && o.x >= 0 && o.x + o.w <= 640, `${file}: ${role} ${o.part} on the screen`);
+    }
+    // Each variant composes its pictures its own way: the arrangement,
+    // alignment, anchor and the line's shape (short, long or a bar; across or
+    // upright) make a shape no other variant shares.
+    const r = t.boot.reboot.layers;
+    const lineShape = !r.line.on ? 'none' : r.line.thick > r.line.w ? 'upright' : r.line.thick >= 20 ? 'block' : r.line.w >= 400 ? 'long' : 'short';
+    shapes.add(JSON.stringify([B.arrange, r.title.align, B.anchor, B.at, lineShape, B.order.indexOf('line')]));
+  }
+  assert.equal(shapes.size, Object.keys(DESIGN).length, 'two variants share a composition');
+});
+
+test('drawn pictures: the line follows an alignment and every layer can move across; the defaults draw as before', async () => {
+  const { splashOps, defaultSplash } = await import('../web/scene.js');
+  const c = () => '#000000';
+  const base = splashOps(defaultSplash('reboot'), c, 'Name');
+  const line = base.find((o) => o.part === 'bootLine');
+  assert.deepEqual([line.x, line.w], [284, 72], 'a centred line as before');
+  assert.equal(base.find((o) => o.part === 'bootTitle').x, 40);
+  const left = splashOps({ ...defaultSplash('reboot'), line: { ...defaultSplash('reboot').line, align: 'left', x: 4 }, title: { ...defaultSplash('reboot').title, x: -3 } }, c, 'Name');
+  assert.equal(left.find((o) => o.part === 'bootLine').x, 44);
+  assert.equal(left.find((o) => o.part === 'bootTitle').x, 37);
+  const right = splashOps({ ...defaultSplash('reboot'), line: { ...defaultSplash('reboot').line, align: 'right' } }, c, 'Name');
+  assert.equal(right.find((o) => o.part === 'bootLine').x, 640 - 40 - 72);
+  // Opened values are kept in range.
+  const t = normalize({ boot: { reboot: { kind: 'drawn', layers: { line: { align: 'sideways', x: 999 }, title: { x: -999 } } } } });
+  assert.equal(t.boot.reboot.layers.line.align, 'center');
+  assert.equal(t.boot.reboot.layers.line.x, 40);
+  assert.equal(t.boot.reboot.layers.title.x, -40);
+});
+
+test('musth.json keeps a later colour link that another later link would otherwise take over', async () => {
+  // The boot pictures' bottom colour follows their top colour by default;
+  // with the top linked elsewhere, a bottom left on the screen background
+  // must survive the save.
+  const theme = { colors: [{ id: 'bg', name: 'Bg', value: '#101010' }, { id: 'top', name: 'Top', value: '#f0f0f0' }], links: { 'screen.background': 'bg', 'boot.background': 'top', 'boot.gradient': 'bg' }, boot: { reboot: { kind: 'drawn' } } };
+  const files = unzip(await exportAny(theme, { boot: { reboot: SCREEN_PNG } }));
+  const reopened = normalize(JSON.parse(new TextDecoder().decode(files.get('musth.json'))));
+  assert.equal(col(reopened, 'boot.gradient'), '#101010');
+  assert.equal(col(reopened, 'boot.background'), '#f0f0f0');
+  // An untouched later link is still left out of the file.
+  const plain = JSON.parse(new TextDecoder().decode(unzip(await exportAny({ colors: theme.colors, links: { 'screen.background': 'bg' } })).get('musth.json')));
+  assert.ok(!('boot.gradient' in plain.links) && !('boot.background' in plain.links));
+});
+
+test('variant volume bar: in the header band it clears the clock and the whole status row, Bluetooth and Wi-Fi shown or not', async () => {
+  const { statusPositions } = await import('../web/render.js');
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    const G = t.geo;
+    const hh = t.header.height;
+    if (G.barY >= hh) continue; // below the header: nothing of it to meet
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const x0 = (640 - G.barWidth) / 2;
+    const x1 = x0 + G.barWidth;
+    // The widest the clock and the percentage get.
+    const clock = R.textAdvance(bytes, '12:00 PM', t.font.header);
+    const pct = R.textAdvance(bytes, '100%', t.font.header);
+    for (const status of [{}, { network: true }, { bluetooth: true }, { bluetooth: true, network: true }]) {
+      const p = statusPositions(t, L, pct, status);
+      const row = [p.textX, p.iconX + L.header.h, ...p.icons.flatMap((i) => [i.x, i.x + p.size])];
+      const rowL = Math.min(...row);
+      const rowR = Math.max(...row);
+      const clockL = t.header.clock === 'left' ? G.clockPadLeft : 640 - G.clockPadRight - clock;
+      const clockR = clockL + clock;
+      for (const [what, a, b] of [['clock', clockL, clockR], [`status ${JSON.stringify(status)}`, rowL, rowR]]) {
+        assert.ok(b + 8 <= x0 || a >= x1 + 8, `${file}: the bar (${x0}..${x1}) meets the ${what} (${Math.round(a)}..${Math.round(b)})`);
+      }
+    }
+  }
+});
+
+test('variant files hold only values the page keeps: opening one changes nothing', async () => {
+  // The variants are plain data the page validates like an opened file; a
+  // value it would clamp or drop (out of range, unknown) is a value the
+  // file only pretends to have.
+  const faults = [];
+  const walk = (raw, kept, path) => {
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) walk(v, kept && typeof kept === 'object' ? kept[k] : undefined, `${path}.${k}`);
+    } else if (Array.isArray(raw)) {
+      raw.forEach((v, i) => walk(v, Array.isArray(kept) ? kept[i] : undefined, `${path}[${i}]`));
+    } else if (raw !== kept) faults.push(`${path}: ${JSON.stringify(raw)} opens as ${JSON.stringify(kept)}`);
+  };
+  for (const { file, raw } of await designed()) walk(raw, normalize(JSON.parse(JSON.stringify(raw))), file);
+  assert.deepEqual(faults, []);
+});
+
+test('variant charging and loading screens: no decoration meets a band the frontend draws over it', async () => {
+  // muxcharge draws the charging wallpaper, then its text band (a quarter of
+  // the screen, moved by CHARGER_Y_POS) in the charger colour at its
+  // opacity; muxmessage fills the screen. A decoration the band covers is
+  // cut off (a frame without its bottom edge).
+  const { decorOps } = await import('../web/scene.js');
+  for (const { file, t } of await designed()) {
+    const slot = t.wallpaper.screens.charge.kind !== 'same' ? t.wallpaper.screens.charge : t.wallpaper;
+    if (!slot.decor || col(t, 'charge.fillAlpha') === 0) continue;
+    const bh = Math.floor(480 / 4);
+    const by = Math.floor((480 - bh) / 2) + t.geo.chargeY;
+    for (const o of decorOps(slot.layers, () => '#000000', { hh: t.header.height, fh: t.footer.height })) {
+      const meets = o.y < by + bh && by < o.y + o.h;
+      assert.ok(!meets, `${file}: charging ${o.part} (${o.y}..${o.y + o.h}) meets the text band (${by}..${by + bh})`);
+    }
+  }
 });

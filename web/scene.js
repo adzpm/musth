@@ -326,9 +326,15 @@ export function templateLayers(t) {
 // ---------------------------------------------------------------- scene -> drawing operations
 
 // Where the eight tiles sit for a rule: [{ item, index, x, y }] of their
-// top-left corners (the focused tile may also grow around its centre).
-export function tilePositions(p, focus, W = 640) {
+// top-left corners (the focused tile may also grow around its centre by
+// `grow`). In the rules that centre the focused tile (strip, carousel) the
+// others move out by half the growth, so every gap stays the same; in the
+// fixed layouts nothing moves, so the eight pictures differ only where the
+// focus is.
+export function tilePositions(p, focus, W = 640, grow = 0) {
   const n = MENU_ITEMS.length;
+  // The focused tile grows by round(grow / 2) to the left and the rest to the right.
+  const push = (k) => (k < 0 ? -Math.round(grow / 2) : k > 0 ? grow - Math.round(grow / 2) : 0);
   const out = [];
   const at = (i, x, y, w = p.size, h = p.size) => out.push({ item: MENU_ITEMS[i], index: i, x, y, w, h });
   const wrap = (i) => (((i % n) + n) % n);
@@ -340,7 +346,7 @@ export function tilePositions(p, focus, W = 640) {
     // Five tiles, the focused one in the middle: the strip turns as the
     // focus moves.
     const cx = Math.round(W / 2 - p.size / 2) + p.x;
-    for (let k = -2; k <= 2; k++) at(wrap(focus + k), cx + k * (p.size + p.gap), p.y);
+    for (let k = -2; k <= 2; k++) at(wrap(focus + k), cx + k * (p.size + p.gap) + push(k), p.y);
   } else if (p.rule === 'carousel') {
     // Cards a little taller than wide, the focused one centred; the ones
     // beside it run off the screen edges.
@@ -348,7 +354,7 @@ export function tilePositions(p, focus, W = 640) {
     const h = p.size;
     const cx = Math.round(W / 2 - w / 2) + p.x;
     for (let k = -3; k <= 3; k++) {
-      const x = cx + k * (w + p.gap);
+      const x = cx + k * (w + p.gap) + push(k);
       if (x + w < 0 || x > W) continue;
       at(wrap(focus + k), x, p.y, w, h);
     }
@@ -451,7 +457,7 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
       if (text) ops.push({ op: 'text', part, text, size: p.size, x: p.x, y: p.y, w: p.w, h: Math.round(p.size * 1.35), align: p.align, colour: col(slot) });
     } else if (l.kind === 'tiles') {
       const fp = (templateLayers(t).find((x) => x.kind === 'tileFocus') || { props: { grow: 0, border: 0, fillAlpha: 255 } }).props;
-      for (const pos of tilePositions(p, focus, W)) {
+      for (const pos of tilePositions(p, focus, W, fp.grow)) {
         const on = pos.index === focus;
         const grow = on ? fp.grow : 0;
         const x = pos.x - Math.round(grow / 2);
@@ -466,10 +472,34 @@ export function sceneOps(t, focus, col, { backdrop = true, W = 640, H = 480 } = 
           alpha: on ? fp.fillAlpha : p.fillAlpha, border: on ? fp.border : p.border, borderColour: col(on ? 'pic.tileFocus.border' : 'pic.tile.border'),
         });
         const texts = t.menu.items[pos.item] || ITEM_TEXT[pos.item];
+        // In a list the other rows keep the mark's room, so the names stay in
+        // one column, as a terminal menu's gutter does: the renderer indents
+        // them by the mark's width measured in the theme font (`indent`).
+        const indent = fp.marker && !on && p.rule === 'column' ? fp.marker : '';
         const name = (on && fp.marker ? fp.marker : '') + ((p.names ?? 'short') === 'title' ? texts.title : texts.short);
-        const box = tileContent(p, x, y, w, h, grow, Boolean(name));
+        // A carousel card cut by the screen edge is a plain card: a piece
+        // of an icon or of a word reads as a mistake. The focused card is
+        // never plain, wherever the strip is moved.
+        const cut = p.rule === 'carousel' && !on && (x < 0 || x + w > W);
+        let box = cut ? { icon: null, label: null } : tileContent(p, x, y, w, h, grow, Boolean(name));
+        // The carousel's names share one line: the focused card grows, but
+        // its name stays where its neighbours' names are.
+        if (p.rule === 'carousel' && on && grow && box.label) {
+          const line = tileContent(p, pos.x, pos.y, pos.w, pos.h, 0, true).label;
+          // The icon moves up, or shrinks, to stay clear of the name; where it
+          // cannot, the name keeps its own place.
+          const room = line ? line.y - 2 - (y + 3) : 0;
+          if (line && (!box.icon || room >= 8)) {
+            let icon = box.icon;
+            if (icon && icon.y + icon.size > line.y - 2) {
+              const size = Math.min(icon.size, room);
+              icon = { x: x + Math.round((w - size) / 2), y: Math.max(y + 3, line.y - 2 - size), size };
+            }
+            box = { icon, label: { ...box.label, y: line.y } };
+          }
+        }
         if (box.icon) ops.push({ op: 'icon', part: tilePart, name: pos.item, group: 'muxlaunch', ...box.icon, colour: col(on ? 'pic.tileFocus.icon' : 'pic.tile.icon'), hit: false });
-        if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
+        if (box.label) ops.push({ op: 'text', part: tilePart, name: pos.item, text: name, ...box.label, ...(indent ? { indent } : {}), colour: col(on ? 'pic.tileFocus.label' : 'pic.tile.label'), hit: false });
       }
     } else if (l.kind === 'dots') {
       const n = MENU_ITEMS.length;
@@ -609,20 +639,21 @@ export const SPLASH_PROPS = {
   size: N('Text size', 10, 120), y: N('Top', 0, 470),
   align: { label: 'Alignment', choices: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']] },
   on: { label: 'Shown', bool: true }, w: N('Length', 2, 600), thick: N('Thickness', 1, 40),
+  x: N('Move across', -40, 40),
 };
 
 export const SPLASH = [
   { role: 'backdrop', kind: 'backdrop', part: 'bootBackdrop', props: {} },
-  { role: 'title', kind: 'text', part: 'bootTitle', props: { text: '', size: 52, y: 186, align: 'center' } },
-  { role: 'line', kind: 'line', part: 'bootLine', props: { on: true, w: 72, thick: 4, y: 262 } },
-  { role: 'caption', kind: 'text', part: 'bootCaption', props: { text: '', size: 20, y: 280, align: 'center' } },
+  { role: 'title', kind: 'text', part: 'bootTitle', props: { text: '', size: 52, y: 186, align: 'center', x: 0 } },
+  { role: 'line', kind: 'line', part: 'bootLine', props: { on: true, w: 72, thick: 4, y: 262, align: 'center', x: 0 } },
+  { role: 'caption', kind: 'text', part: 'bootCaption', props: { text: '', size: 20, y: 280, align: 'center', x: 0 } },
 ];
 
 export const SPLASH_PARTS = {
   bootBackdrop: ['Background', 'The picture\'s background, top to bottom. With a picture of your own it shows through its transparent parts (the console paints it from <role>.json).'],
   bootTitle: ['Name', 'The theme\'s name unless you type another text.'],
-  bootLine: ['Line', ''],
-  bootCaption: ['Caption', 'A short line under the name.'],
+  bootLine: ['Line', 'Lines up with the text: centred, or on its left or right edge.'],
+  bootCaption: ['Caption', 'A short line with the name.'],
   bootPicture: ['Your picture', 'Your own picture, 640×480.'],
   bootConsole: ['The console\'s own', 'musth writes nothing for this picture, so the console shows its own.'],
 };
@@ -670,9 +701,13 @@ export function splashOps(values, col, name, { W = 640, H = 480, backdrop = true
       if (backdrop) ops.push({ op: 'rect', part, x: 0, y: 0, w: W, h: H, r: 0, fill: col('boot.background'), fillEnd: col('boot.gradient'), alpha: 255, border: 0 });
     } else if (l.kind === 'text') {
       const text = l.role === 'title' ? p.text || name : p.text;
-      if (text) ops.push({ op: 'text', part, text, size: p.size, x: pad, y: p.y, w: W - 2 * pad, h: Math.round(p.size * 1.35), align: p.align, colour: col(l.role === 'title' ? 'boot.title' : 'boot.caption') });
+      if (text) ops.push({ op: 'text', part, text, size: p.size, x: pad + p.x, y: p.y, w: W - 2 * pad, h: Math.round(p.size * 1.35), align: p.align, colour: col(l.role === 'title' ? 'boot.title' : 'boot.caption') });
     } else if (l.kind === 'line' && p.on) {
-      ops.push({ op: 'line', part, x: Math.round((W - p.w) / 2), y: p.y, w: p.w, h: p.thick, colour: col('boot.line') });
+      // The line lines up with the text the same way: centred, or on the
+      // left or right text edge; `x` moves any layer across, to line its
+      // ink up with the others.
+      const x = p.align === 'left' ? pad : p.align === 'right' ? W - pad - p.w : Math.round((W - p.w) / 2);
+      ops.push({ op: 'line', part, x: x + p.x, y: p.y, w: p.w, h: p.thick, colour: col('boot.line') });
     }
   }
   return ops;
