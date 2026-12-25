@@ -467,7 +467,7 @@ class Console:
             allowed = ASSET_KINDS["font" if name.startswith("font-") else "icon"]
             if kind not in allowed:
                 raise ConsoleError("the console answered with an unexpected file")
-            text = self.shell_capped(script("readTmp", path=path), hex_cap(asset_limit(name)), timeout=60, pin=pin)
+            text = self.shell_capped(script("readTmp", path=path, limit=str(asset_limit(name))), hex_cap(asset_limit(name)), timeout=60, pin=pin)
             return kind, decode_hex(text, asset_limit(name))
         finally:
             try:
