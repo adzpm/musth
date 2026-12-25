@@ -2,7 +2,7 @@
 // the exporter writes (scheme.js layout()). Approximates what the muOS
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
-import { builtInIcon } from './icons.js';
+import { builtInIcon, iconSvg, filledSvg } from './icons.js';
 import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
@@ -13,6 +13,7 @@ import { cps, widthOf, dotted, lines as wrapCps, layoutLabel } from './exact/txt
 import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
 import { redraw } from './exact/deadline.js';
+import { renderSvg, svgTargetSize, svgSize } from './exact/plutovg.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -223,16 +224,33 @@ function path2d(d) {
   return p;
 }
 
-// `icon`: { box, parts, filled } (icons.js builtInIcon), or a musth line
-// icon's parts (24-unit box). Filled icons fill each part by its rule; line
-// icons stroke at `stroke` units.
-export function drawIcon(ctx, icon, x, y, size, color, stroke) {
+// An SVG drawn the console's way (plutosvg, web/exact/plutovg.js) at w x h,
+// kept for the next frame; null when it uses what the port does not draw.
+const svgPixelCache = new Map();
+function svgPixels(text, w, h) {
+  const key = `${w}x${h}|${text}`;
+  let px = svgPixelCache.get(key);
+  if (px === undefined) {
+    px = renderSvg(text, w, h);
+    keep(svgPixelCache, key, px, 600);
+  }
+  return px;
+}
+
+// A built-in icon at (x, y), `size` square: `icon` is { box, parts, filled }
+// (icons.js builtInIcon) or a musth line icon's parts. In the frame it is
+// the SVG the export writes (filledSvg or iconSvg), rendered the console's
+// way: white and recoloured with `color` as LVGL recolours a glyph, or
+// (baked: true) in `color` itself, as exported with tinting off. On a plain
+// canvas (the icon library) the browser draws the paths.
+export function drawIcon(ctx, icon, x, y, size, color, stroke, baked = false) {
   if (!icon) return;
-  // Not yet drawn the console's way (plutosvg): the browser's paths.
   if (ctx instanceof Painter) {
-    note(ctx, 'Icons are drawn by the browser for now, not yet the console’s way.');
-    const m = Math.ceil(stroke) + 1;
-    ctx.approx({ x: x - m, y: y - m, w: size + 2 * m, h: size + 2 * m }, (c) => drawIcon(c, icon, x, y, size, color, stroke), `icon:${idOf(Array.isArray(icon) ? icon : icon.parts)}:${size}:${color}:${stroke}`);
+    const s = Math.max(1, Math.round(size));
+    const c = baked ? color : '#ffffff';
+    const text = !Array.isArray(icon) && icon.filled ? filledSvg(icon, c) : iconSvg(Array.isArray(icon) ? icon : icon.parts, stroke, c);
+    const px = svgPixels(text, s, s);
+    if (px) ctx.pixels(px, Math.round(x), Math.round(y), baked ? null : color);
     return;
   }
   const box = Array.isArray(icon) ? 24 : icon.box;
@@ -260,6 +278,15 @@ export function drawIcon(ctx, icon, x, y, size, color, stroke) {
   ctx.restore();
 }
 
+function svgText(url) {
+  try {
+    const b64 = url.slice(url.indexOf(',') + 1);
+    return typeof atob === 'function' ? new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) : Buffer.from(b64, 'base64').toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 // The icon the console will show for group/name: a user image if one was
 // set, else the built-in line icon. `slot` is the box the console uses for
 // SVG; a PNG in the footer or header is scaled to `pngSlot` instead
@@ -273,9 +300,24 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
   const user = iconEnv && iconEnv.customIcons && iconEnv.customIcons.get(key);
   const tint = t.icons.tint || group === 'header';
   if (!user) {
-    drawIcon(ctx, builtInIcon(t.icons, group, name, focused), x, y, slot, tint ? colour : plain, t.icons.stroke);
+    drawIcon(ctx, builtInIcon(t.icons, group, name, focused), x, y, slot, tint ? colour : plain, t.icons.stroke, !tint);
     return;
   }
+  if (user.kind === 'svg' && user.url) {
+    // An SVG of the user's own: rendered at the size the frontend gives it,
+    // the longest side fitted to the box, centred in it.
+    const text = svgText(user.url);
+    const native = text && svgSize(text);
+    if (native) {
+      const [w, h] = svgTargetSize(Math.trunc(native[0]), Math.trunc(native[1]), Math.round(slot));
+      const px = svgPixels(text, w, h);
+      if (px) {
+        ctx.pixels(px, Math.round(x + slot / 2 - w / 2), Math.round(y + slot / 2 - h / 2), tint ? colour : null);
+        return;
+      }
+    }
+    note(ctx, 'One of your SVG icons uses features the preview does not draw the console’s way; the browser draws it.');
+  } else note(ctx, 'Your PNG icons are drawn by the browser for now, not yet the console’s way.');
   const size = user.kind === 'png' ? pngSlot : slot;
   const cx = x + slot / 2;
   const cy = y + slot / 2;
@@ -285,7 +327,6 @@ function drawGlyph(ctx, t, group, name, x, y, slot, colour, pngSlot = slot, plai
   const w = Math.max(1, Math.round(iw * s));
   const h = Math.max(1, Math.round(ih * s));
   const box = { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h };
-  note(ctx, 'Icons are drawn by the browser for now, not yet the console’s way.');
   if (!tint) {
     ctx.approx(box, (c) => c.drawImage(user.img, box.x, box.y, w, h), `img:${idOf(user.img)}`);
     return;
@@ -1221,6 +1262,7 @@ function drawBar(ctx, t, L, env, kind) {
   const gap = Math.max(0, Math.floor(free / 3));
   const icx = x + 2 + gap;
   const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
+  note(ctx, 'The volume and brightness icons are the console’s own; a stand-in is shown.');
   const cy = y + h / 2;
   ctx.approx({ x: icx - 2, y: y, w: ip + 4, h }, (ctx) => {
     ctx.save();

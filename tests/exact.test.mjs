@@ -13,6 +13,8 @@ import { radiusMask, dumpMask } from '../web/exact/lvmask.js';
 import { rectBg, rectBorder, text, gradientColour, gradientAt, screenGradient } from '../web/exact/raster.js';
 import { cps, lines, dotted, layoutLabel, widthOf } from '../web/exact/txt.js';
 import { Painter } from '../web/exact/painter.js';
+import { renderSvg, svgTargetSize, parsePath } from '../web/exact/plutovg.js';
+import { iconSet, SIZES } from '../tools/exact/icon-svgs.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -170,7 +172,7 @@ test('the checked-in vectors are what the C references make (skipped without a c
       return;
     }
     assert.equal(r.status, 0, r.stderr);
-    for (const f of ['exact-stbtt.json', 'exact-lvgl.json']) {
+    for (const f of ['exact-stbtt.json', 'exact-lvgl.json', 'exact-svg.json']) {
       assert.equal(await readFile(join(dir, f), 'utf8'), await readFile(join(root, 'tests', 'vectors', f), 'utf8'), f);
     }
   } finally {
@@ -347,4 +349,40 @@ test('a font too slow to draw is refused at load, and the rasteriser stops on wo
   // The letters left out were not kept as blank: the next redraw draws them.
   lighter.outOfTime = false;
   redraw(() => assert.ok(lighter.bitmap(0x41 + 59) instanceof Uint8Array), 5000);
+});
+
+test('icons: every built-in icon renders as plutosvg renders it, at every listed size', async () => {
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-svg.json'), 'utf8'));
+  assert.equal(vectors.sizes, SIZES.join(','));
+  const set = iconSet();
+  assert.equal(set.length, Object.keys(vectors.outputs).length);
+  for (const { name, svg } of set) {
+    const lines = SIZES.map((n) => {
+      const r = renderSvg(svg, n, n);
+      return r ? `svg ${n} ${n} ${Buffer.from(r.data).toString('hex')}` : `none ${n}`;
+    });
+    assert.equal(sha(lines.join('\n') + '\n'), vectors.outputs[name], name);
+  }
+});
+
+test('icons: the glyph size rule and what the port refuses', () => {
+  assert.deepEqual(svgTargetSize(24, 24, 34), [34, 34]);
+  assert.deepEqual(svgTargetSize(48, 24, 30), [30, 15]);
+  assert.deepEqual(svgTargetSize(20, 30, 33), [22, 33]);
+  // gradients, styles and images are not drawn: the caller falls back and says so
+  assert.equal(renderSvg('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><defs><linearGradient id="g"/></defs><path d="M0 0h24v24z" fill="url(#g)"/></svg>', 24, 24), null);
+  assert.equal(renderSvg('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path style="fill:red" d="M0 0h24v24z"/></svg>', 24, 24), null);
+  // a plain filled square covers its pixels fully
+  const sq = renderSvg('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><path d="M1 1h2v2h-2z" fill="#ffffff"/></svg>', 4, 4);
+  assert.deepEqual([...sq.data.slice((1 * 4 + 1) * 4, (1 * 4 + 1) * 4 + 4)], [255, 255, 255, 255]);
+  assert.equal(sq.data[3], 0);
+  assert.ok(parsePath('M0 0 L 10 10 a 2 2 0 0 1 4 0 z'));
+  assert.equal(parsePath('L0 0'), null);
+});
+
+test('a recoloured picture blends like text: its alpha in the given colour', () => {
+  const p = new Painter(2, 1);
+  p.clear('#000000');
+  p.pixels({ w: 2, h: 1, data: new Uint8Array([10, 20, 30, 255, 10, 20, 30, 0]) }, 0, 0, '#ff8000');
+  assert.deepEqual([...p.data.slice(0, 8)], [255, 128, 0, 255, 0, 0, 0, 255]);
 });

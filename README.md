@@ -62,8 +62,9 @@ one of these:
 
 - **Exact**: ported from the C code the console runs and checked bit for
   bit against that code (`tests/vectors/`): text rasterisation
-  (stb_truetype), text layout (LVGL's line breaking and dots), and LVGL's
-  corner and border shapes and gradient strips.
+  (stb_truetype), text layout (LVGL's line breaking and dots), LVGL's
+  corner and border shapes and gradient strips, and SVG icons (plutosvg and
+  plutovg), for the SVG features the port reads.
 - **Derived**: read from the frontend's source and checked against captures
   of a real console where one shows it: where labels and icons are centred,
   the focused row's fill, and the screen's own gradient.
@@ -71,9 +72,10 @@ one of these:
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
-- **Not yet drawn that way** (icons, pictures from files, moving
-  backgrounds, the console's own fonts) is drawn by the browser, and a small
-  note above the preview says so.
+- **Not yet drawn that way** (PNG icons, SVG icons that use features the
+  port does not read, pictures from files, moving backgrounds, the
+  console's own fonts) is drawn by the browser, and a small note above the
+  preview says so.
 
 The pictures musth makes itself (the picture-menu pictures, the wallpapers
 it writes as PNGs, the boot, charge, reboot and shutdown pictures and the
@@ -984,7 +986,11 @@ The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
 License 1.1, each with its licence file beside it in `web/fonts/<id>/`, and
 so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`.
 `web/exact/` re-implements rules of LVGL (MIT) and stb_truetype (public
-domain); their notices are in `web/exact/LICENSE-LVGL.txt`.
+domain), whose notices are in `web/exact/LICENSE-LVGL.txt`, and of plutosvg
+and plutovg (MIT), whose notice is in `web/exact/LICENSE-plutovg.txt`.
+Portions of this software are copyright © The FreeType Project
+(www.freetype.org). All rights reserved. They are used under the FreeType
+License (`web/exact/FTL.txt`).
 
 ## Tests
 
@@ -995,7 +1001,8 @@ python3 -m unittest tests.test_server
 ```
 
 `tests/exact.test.mjs` checks the console-exact drawing against reference
-output of the C originals (stb_truetype 1.26 and LVGL 8.4) kept in
+output of the C originals (stb_truetype 1.26, LVGL 8.4, plutosvg 0.0.8 and
+plutovg 1.3.3) kept in
 `tests/vectors/exact-*.json`. `tools/exact/make-vectors.sh` rebuilds them (it
 needs a C compiler and fetches the pinned sources); the test runs it too and
 is skipped where no compiler is available.
