@@ -93,8 +93,8 @@
       "pill": {
         "on": true,
         "inset": 24,
-        "pad": 6,
-        "radius": 18,
+        "pad": 4,
+        "radius": 20,
         "border": 1,
         "fillAlpha": 255
       },

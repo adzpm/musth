@@ -241,8 +241,8 @@
     "dlgRadius": 0,
     "dlgSelRadius": 0,
     "barRadius": 0,
-    "barHeight": 28,
-    "barY": 442,
+    "barHeight": 32,
+    "barY": 440,
     "barProgressHeight": 2,
     "barProgressRadius": 0,
     "oskRadius": 0,
@@ -258,7 +258,7 @@
     "counterSide": 15,
     "counterRadius": 0,
     "barWidth": 584,
-    "barProgressWidth": 500,
+    "barProgressWidth": 496,
     "rollRadius": 0,
     "rollSelectRadius": 0,
     "rollBorderRadius": 0,
@@ -268,6 +268,8 @@
     "gridOffsetY": -22,
     "labelOffsetY": -24,
     "cellSize": 192,
-    "cellGap": 12
+    "cellGap": 12,
+    "glyphGap": 12,
+    "hintSpacing": 16
   }
 }

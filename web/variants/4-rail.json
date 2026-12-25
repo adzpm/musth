@@ -255,8 +255,8 @@
   },
   "geo": {
     "msgRadius": 20,
-    "msgPadTop": 10,
-    "msgPadBottom": 10,
+    "msgPadTop": 12,
+    "msgPadBottom": 12,
     "helpRadius": 20,
     "dlgRadius": 20,
     "dlgSelRadius": 12,
