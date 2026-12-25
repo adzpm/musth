@@ -261,9 +261,9 @@
     "dlgRadius": 20,
     "dlgSelRadius": 12,
     "barRadius": 16,
-    "barWidth": 360,
+    "barWidth": 200,
     "barY": 8,
-    "barProgressWidth": 260,
+    "barProgressWidth": 124,
     "barProgressHeight": 8,
     "barProgressRadius": 4,
     "oskRadius": 20,
@@ -280,13 +280,14 @@
     "titlePadRight": 24,
     "hintSpacing": 12,
     "counterSide": 15,
-    "cellSize": 84,
-    "cellGap": 12,
-    "gridOffsetX": -2,
+    "cellSize": 88,
+    "cellGap": 4,
+    "gridOffsetX": 2,
     "barHeight": 32,
     "rollRadius": 12,
     "rollSelectRadius": 12,
-    "rollBorderRadius": 20
+    "rollBorderRadius": 20,
+    "labelPadTop": 8
   },
   "boot": {
     "bootlogo": {

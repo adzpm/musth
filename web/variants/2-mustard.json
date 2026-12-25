@@ -277,7 +277,8 @@
     "barHeight": 40,
     "rollRadius": 8,
     "rollSelectRadius": 8,
-    "rollBorderRadius": 12
+    "rollBorderRadius": 12,
+    "labelPadTop": 4
   },
   "boot": {
     "bootlogo": {

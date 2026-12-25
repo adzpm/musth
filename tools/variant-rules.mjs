@@ -285,11 +285,22 @@ export function opticalOffsets(t, lineBox, metrics, cap) {
   const itemH = L.content.itemH;
   const lineH = lineBox(metrics, t.font.list).height;
   const lv = Math.trunc(itemH / 2) - Math.trunc(lineH / 2) - Math.floor((itemH - lineH) / 2);
-  return {
+  const out = {
     list: capOffset(lineBox, metrics, cap, t.font.list, itemH, L.list.textPadTop + lv),
     header: capOffset(lineBox, metrics, cap, t.font.header, L.header.h, L.headerText.shift),
     footer: capOffset(lineBox, metrics, cap, t.font.footer, L.footer.h, L.hint.textShift),
   };
+  // The launcher's name label: its text fills the content area, 2 px up,
+  // centred there by LVGL (render.js drawGrid); measured from the label's
+  // own middle.
+  const lab = L.grid && L.grid.label;
+  if (lab) {
+    const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+    const lh = lineBox(metrics, t.font.panel).height;
+    const lvl = Math.trunc(ch / 2) - Math.trunc(lh / 2) - Math.floor((ch - lh) / 2);
+    out.label = capOffset(lineBox, metrics, cap, t.font.panel, ch, -2 + lvl) + lab.border + lab.padTop - (lab.h - ch) / 2;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- boot, charge, reboot and shutdown pictures
@@ -307,4 +318,46 @@ export function splashGroup(t, role, { splashOps, lineBox, metrics, cap }) {
     return { part: o.part, top: baseline - (cap.cap * o.size) / cap.upm, bottom: baseline, size: o.size };
   });
   return { top: Math.min(...items.map((i) => i.top)), bottom: Math.max(...items.map((i) => i.bottom)), items };
+}
+
+// ---------------------------------------------------------------- text widths
+
+// The advance width of `text` at `size` px in a TTF (cmap format 4 and hmtx;
+// no kerning), for checking room in the header without a browser.
+export function textAdvance(bytes, text, size) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tab = {};
+  for (let i = 0; i < v.getUint16(4); i++) {
+    const o = 12 + i * 16;
+    tab[String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3))] = v.getUint32(o + 8);
+  }
+  const upm = v.getUint16(tab.head + 18);
+  const numH = v.getUint16(tab.hhea + 34);
+  let sub = -1;
+  for (let i = 0; i < v.getUint16(tab.cmap + 2); i++) {
+    const r = tab.cmap + 4 + i * 8;
+    const off = tab.cmap + v.getUint32(r + 4);
+    if (v.getUint16(r) === 3 && v.getUint16(r + 2) === 1 && v.getUint16(off) === 4) sub = off;
+    else if (sub < 0 && v.getUint16(r) === 0 && v.getUint16(off) === 4) sub = off;
+  }
+  const glyph = (code) => {
+    const segs = v.getUint16(sub + 6) / 2;
+    const ends = sub + 14;
+    const starts = ends + segs * 2 + 2;
+    const deltas = starts + segs * 2;
+    const ranges = deltas + segs * 2;
+    for (let i = 0; i < segs; i++) {
+      if (code > v.getUint16(ends + i * 2)) continue;
+      const start = v.getUint16(starts + i * 2);
+      if (code < start) return 0;
+      const ro = v.getUint16(ranges + i * 2);
+      if (!ro) return (code + v.getInt16(deltas + i * 2)) & 0xffff;
+      const g = v.getUint16(ranges + i * 2 + ro + (code - start) * 2);
+      return g ? (g + v.getInt16(deltas + i * 2)) & 0xffff : 0;
+    }
+    return 0;
+  };
+  let units = 0;
+  for (const ch of text) units += v.getUint16(tab.hmtx + Math.min(glyph(ch.codePointAt(0)), numH - 1) * 4);
+  return (units * size) / upm;
 }

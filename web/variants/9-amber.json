@@ -914,7 +914,7 @@
     "footerTextPadTop": 0,
     "footerTextPadBottom": 0,
     "listTop": 0,
-    "listTextPadTop": 1,
+    "listTextPadTop": 0,
     "listTextPadRight": 8,
     "listAlign": "left",
     "glyphGap": 12,

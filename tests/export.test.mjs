@@ -2475,44 +2475,41 @@ test('variant geometry: every size, padding, margin and radius the variant choos
   }
 });
 
-test('variant text sits on the optical middle of its row, header and footer (cap height, by the renderer\'s rule)', async () => {
+test('variant text sits on the optical middle of its row, header, footer and the launcher\'s name label (cap height, by the renderer\'s rule)', async () => {
   for (const { file, t } of await designed()) {
     const f = fontById(t.font.id);
     const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
     const o = R.opticalOffsets(t, lineBox, fontMetrics(bytes), R.capHeight(bytes));
     for (const [k, v] of Object.entries(o)) {
-      const pending = OPTICAL_PENDING[`${file} ${k}`];
-      if (pending !== undefined) {
-        // Not yet retuned: must still be exactly what the console pass found,
-        // so this entry goes once the variant is fixed.
-        assert.equal(v.toFixed(2), pending, `${file}: ${k} text moved; retuned? then drop it from OPTICAL_PENDING`);
-        continue;
-      }
       assert.ok(v >= -1 && v <= 0.75, `${file}: ${k} text ${v.toFixed(2)} px from the middle`);
     }
   }
 });
 
-// List text the console draws 1 px lower than the preview did before the
-// LVGL centring rule (render.js lvShift; measured on the console): a 29 px line
-// (Space Mono 20) or a 21 px line (Archivo Black 20) in an even row. These
-// variants were tuned against the old rule and now sit below the optical
-// middle; left for the designer to retune.
-const OPTICAL_PENDING = { '3-noir.json list': '1.00', '5-marquee.json list': '1.12', '9-amber.json list': '1.00' };
 
-test('variant counter: clear of the box art, or a tab inside its corner', async () => {
+test('variant counter: clear of the box art wherever the console aligns it, or above it in the art\'s column', async () => {
+  // The console's box art alignment moves the art inside its panel (15 px from
+  // the list, the screen edge, the header and the footer). A counter outside
+  // that panel is right for every alignment; one in the top strip of the art's
+  // column clears the art centred and at the bottom, and a top-aligned art
+  // covers it, as it covers the frontend's own counter in any theme.
   for (const { file, t } of await designed()) {
     const L = layout(t);
     const f = fontById(t.font.id);
     const box = lineBox(fontMetrics(new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)))), t.font.list);
     const art = boxArtBox(t, L);
+    const panel = { x: t.boxart.listWidth + 15, y: t.header.height + 2 + 15, x1: 640 - 15, y1: 480 - t.footer.height - 2 - 15 };
     const k = L.counter;
     const h = box.height + 2 * (k.pad + k.border);
     const plain = col(t, 'counter.fillAlpha') === 0 && k.border === 0;
-    // A plain folio is judged by its digits (baseline), a badge by its box.
+    // A plain folio is judged by its digits (cap top to baseline), a badge by its box.
+    const top = plain ? k.top - 1 + box.ascent - box.height * 0.7 : k.top;
     const bottom = plain ? k.top - 1 + box.ascent : k.top + h;
-    const inside = k.top >= art.y && k.top + h <= art.y + art.h && 640 - k.side <= art.x + art.w && k.align === 'right';
-    assert.ok(bottom + 4 <= art.y || inside, `${file}: counter ${k.top}..${bottom} against box art from ${art.y}`);
+    const right = k.align === 'right' ? 640 - k.side : k.align === 'left' ? k.side + 200 : 420;
+    const left = k.align === 'left' ? k.side : right - 200;
+    const outside = bottom <= panel.y || top >= panel.y1 || right <= panel.x || left >= panel.x1;
+    const bottomArt = panel.y1 - art.h;
+    assert.ok(outside || (bottom + 4 <= art.y && bottom + 4 <= bottomArt), `${file}: counter ${Math.round(top)}..${Math.round(bottom)} against the box art panel ${panel.y}..${panel.y1}`);
   }
 });
 
@@ -2672,4 +2669,32 @@ test('musth.json keeps a later colour link that another later link would otherwi
   // An untouched later link is still left out of the file.
   const plain = JSON.parse(new TextDecoder().decode(unzip(await exportAny({ colors: theme.colors, links: { 'screen.background': 'bg' } })).get('musth.json')));
   assert.ok(!('boot.gradient' in plain.links) && !('boot.background' in plain.links));
+});
+
+test('variant volume bar: in the header band it clears the clock and the whole status row, Bluetooth and Wi-Fi shown or not', async () => {
+  const { statusPositions } = await import('../web/render.js');
+  for (const { file, t } of await designed()) {
+    const L = layout(t);
+    const G = t.geo;
+    const hh = t.header.height;
+    if (G.barY >= hh) continue; // below the header: nothing of it to meet
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const x0 = (640 - G.barWidth) / 2;
+    const x1 = x0 + G.barWidth;
+    // The widest the clock and the percentage get.
+    const clock = R.textAdvance(bytes, '12:00 PM', t.font.header);
+    const pct = R.textAdvance(bytes, '100%', t.font.header);
+    for (const status of [{}, { network: true }, { bluetooth: true }, { bluetooth: true, network: true }]) {
+      const p = statusPositions(t, L, pct, status);
+      const row = [p.textX, p.iconX + L.header.h, ...p.icons.flatMap((i) => [i.x, i.x + p.size])];
+      const rowL = Math.min(...row);
+      const rowR = Math.max(...row);
+      const clockL = t.header.clock === 'left' ? G.clockPadLeft : 640 - G.clockPadRight - clock;
+      const clockR = clockL + clock;
+      for (const [what, a, b] of [['clock', clockL, clockR], [`status ${JSON.stringify(status)}`, rowL, rowR]]) {
+        assert.ok(b + 8 <= x0 || a >= x1 + 8, `${file}: the bar (${x0}..${x1}) meets the ${what} (${Math.round(a)}..${Math.round(b)})`);
+      }
+    }
+  }
 });

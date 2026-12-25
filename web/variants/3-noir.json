@@ -110,7 +110,7 @@
     "focusItem.mark": "white",
     "listIcon.normal": "dim",
     "listIcon.focus": "white",
-    "counter.text": "grey",
+    "counter.text": "dim",
     "counter.fill": "black",
     "counter.border": "white",
     "boxart.tint": "grey",
@@ -233,7 +233,8 @@
   },
   "overrides": {
     "dlg.dim": 200,
-    "bar.borderAlpha": 255
+    "bar.borderAlpha": 255,
+    "counter.fillAlpha": 0
   },
   "geo": {
     "msgRadius": 0,
@@ -255,22 +256,25 @@
     "statusPadRight": 28,
     "titlePadLeft": 28,
     "titlePadRight": 28,
-    "counterSide": 15,
+    "counterSide": 28,
     "counterRadius": 0,
     "barWidth": 584,
     "barProgressWidth": 496,
     "rollRadius": 0,
     "rollSelectRadius": 0,
     "rollBorderRadius": 0,
-    "listTextPadTop": 1,
+    "listTextPadTop": 0,
     "chargeY": 0,
-    "counterTop": 71,
+    "counterTop": 442,
     "gridOffsetY": -22,
     "labelOffsetY": -24,
     "cellSize": 192,
     "cellGap": 12,
     "glyphGap": 12,
-    "hintSpacing": 16
+    "hintSpacing": 16,
+    "labelPadTop": 2,
+    "counterAlign": "left",
+    "counterPad": 0
   },
   "boot": {
     "bootlogo": {
