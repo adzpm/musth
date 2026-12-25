@@ -7,7 +7,7 @@ import { state, el, track, commit, toast, fail, pickFiles, emit, col, ROW_KINDS,
 import { copy, soundCheck, soundState } from './scheme.js';
 import { SOUNDS, wavSummary } from './wav.js';
 import { renderSound, soundSettings, SFX_RATE } from './sfx.js';
-import { SOUND_GROUPS, SOUND_WHEN, consoleRule, overlaySound } from './sound-rules.js';
+import { SOUND_GROUPS, SOUND_WHEN, consoleRule, overlaySound, arrowSteps } from './sound-rules.js';
 
 const TITLE = Object.fromEntries(SOUNDS.map(([n, title]) => [n, title]));
 export const hooks = { openLibrary: () => {} };
@@ -58,12 +58,36 @@ const live = [];
 // Play a sound of the current theme. The audio context is made on the first
 // call, which always comes from a key press or a click (browsers start
 // audio only after one).
+let blockedSaid = false;
 export function play(name, t = state.theme) {
   const s = soundSamples(t, name);
   if (!s) return false;
   try {
     if (!ac) ac = new AudioContext();
-    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    // A context the browser holds back is asked to start; what was asked
+    // meanwhile is dropped rather than queued, so nothing bursts out later.
+    if (ac.state !== 'running') {
+      const asked = performance.now();
+      ac.resume().then(() => {
+        if (ac.state === 'running' && performance.now() - asked < 150) start(s);
+      }, () => {});
+      setTimeout(() => {
+        if (ac.state !== 'running' && !blockedSaid) {
+          blockedSaid = true;
+          toast('The browser has not allowed this page to play sound yet; press a key or click in the page, or check the site\'s sound setting.', true);
+        }
+      }, 400);
+      return false;
+    }
+    start(s);
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+  return true;
+}
+function start(s) {
+  {
     const buf = ac.createBuffer(s.channels.length, s.channels[0].length, s.rate);
     s.channels.forEach((c, i) => buf.copyToChannel(c, i));
     const src = ac.createBufferSource();
@@ -73,11 +97,7 @@ export function play(name, t = state.theme) {
     live.push(src);
     src.addEventListener('ended', () => live.splice(live.indexOf(src) >>> 0, 1));
     while (live.length > 8) live.shift().stop();
-  } catch (e) {
-    fail(e);
-    return false;
   }
-  return true;
 }
 export function stopAll() {
   for (const s of live.splice(0)) s.stop();
@@ -91,13 +111,39 @@ function cue(name) {
 // A console button pressed in the preview (sound-rules.js): plays its sound
 // and goes where the console goes. Arrows only sound; the page moves the
 // focus itself.
+// What the preview keeps of the console's state for the sounds: which
+// button a confirm dialogue has focused (No when it opens), and the
+// passcode digits changed since the passcode screen opened.
+const held = { overlay: 'none', dialogYes: false, screen: '', cursor: 0, digits: [0, 0, 0, 0, 0, 0] };
+function context() {
+  if (state.overlay !== held.overlay) {
+    held.overlay = state.overlay;
+    held.dialogYes = false;
+  }
+  if (state.screen !== held.screen) {
+    held.screen = state.screen;
+    held.cursor = 0;
+    held.digits = [0, 0, 0, 0, 0, 0];
+  }
+  const t = state.theme;
+  return { screen: state.screen, overlay: state.overlay, focus: state.focus[state.screen] || 0, layout: t.launcher.layout, nav: t.menu.nav, dialogYes: held.dialogYes, codeChanged: held.digits.some((d) => d % 10 !== 0) };
+}
 export function press(button) {
-  const r = consoleRule(button, { screen: state.screen, overlay: state.overlay, focus: state.focus[state.screen] || 0 });
+  const r = consoleRule(button, context());
   cue(r.sound);
+  if (r.dialogYes !== undefined) held.dialogYes = r.dialogYes;
+  if (r.cursor) held.cursor = (held.cursor + r.cursor + 6) % 6;
+  if (r.digit) held.digits[held.cursor] += r.digit;
   if (r.screen) setScreen(r.screen);
   if (r.overlay) setOverlay(r.overlay);
   if (r.focus === 0 && state.focus[state.screen]) moveFocus(-state.focus[state.screen]);
   return r;
+}
+// Whether an arrow moves the focus of the screen under the preview, as the
+// console's would (the page moves it only then).
+export function arrowMoves(key) {
+  const button = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[key];
+  return Boolean(button) && ['none', 'message', 'volume', 'brightness'].includes(state.overlay) && arrowSteps(button, context());
 }
 // A window shown or hidden from the page.
 export function overlayChanged(from, to) {

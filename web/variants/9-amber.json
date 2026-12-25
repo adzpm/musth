@@ -1083,10 +1083,11 @@
   "sound": {
     "on": true,
     "set": "chip",
+    "tune": "beeper",
     "level": -5,
-    "pitch": -4,
-    "length": 80,
-    "bright": 15,
+    "pitch": 7,
+    "length": 70,
+    "bright": 20,
     "space": 0,
     "silent": []
   }

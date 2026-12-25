@@ -1091,11 +1091,12 @@
   "sound": {
     "on": true,
     "set": "soft",
+    "tune": "echo",
     "level": -4,
-    "pitch": -6,
-    "length": 150,
-    "bright": 25,
-    "space": 60,
+    "pitch": -4,
+    "length": 110,
+    "bright": 45,
+    "space": 35,
     "silent": []
   }
 }

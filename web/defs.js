@@ -4,7 +4,7 @@
 // each page draws its own controls from these specs.
 
 import { FONTS } from './fonts.js';
-import { SOUND_SETS, SOUND_RANGES } from './sfx.js';
+import { SOUND_SETS, SOUND_RANGES, TUNES, SET_TUNE } from './sfx.js';
 import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
@@ -57,6 +57,8 @@ export const GROUPS = [
       'Off: the theme has no sounds at all and the archive has no sound folder, whatever is chosen below.'],
     ['sound.set', 'select', 'Built-in set', [['none', 'None: only your own files'], ...SOUND_SETS.map(([id, name]) => [id, name])], (t) => t.sound.on,
       'Sounds musth synthesises itself, all twelve as a family. They are made again from these settings at export (sound/<name>.wav); the theme file keeps only the settings.'],
+    ['sound.tune', 'select', 'Tune', [['', 'The set\'s own'], ...Object.entries(TUNES).map(([id, tune]) => [id, `${tune.name}${Object.values(SET_TUNE).includes(id) ? ` (${SOUND_SETS.find(([sid]) => SET_TUNE[sid] === id)[1]}'s own)` : ''}`])], builtIn,
+      'The notes and the rhythm of the start-up, reboot and shutdown sounds and of the confirm and back pair, played in the set\'s voice.'],
     ['sound.level', 'range', 'Level, dB', SOUND_RANGES.level, builtIn, 'How loud the whole set is; the console\'s own sound volume comes on top.'],
     ['sound.pitch', 'range', 'Pitch, semitones', SOUND_RANGES.pitch, builtIn],
     ['sound.length', 'range', 'Length, %', SOUND_RANGES.length, builtIn, 'How long every sound rings and decays.'],

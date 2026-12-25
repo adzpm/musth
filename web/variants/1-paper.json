@@ -403,6 +403,7 @@
   "sound": {
     "on": true,
     "set": "air",
+    "tune": "breath",
     "level": -5,
     "pitch": 0,
     "length": 90,

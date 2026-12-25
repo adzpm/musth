@@ -2,6 +2,8 @@
 // (MustardOS frontend, tag 2606.0_Andromeda), and what the preview plays for
 // its keys and windows. Pure data and functions; no page needed.
 
+import { navMove } from './scene.js';
+
 // The library's groups, by when the console plays the sounds.
 export const SOUND_GROUPS = [
   ['In every menu', ['navigate', 'confirm', 'back', 'option', 'error']],
@@ -16,7 +18,7 @@ export const SOUND_WHEN = {
   // module/muxshare.c gen_step_movement, muxlaunch.c list_nav_move,
   // common/ui/nav.c list_win_step, dialogue.c dialogue_handle_dpad,
   // osk.c key_up/key_down/key_left/key_right, muxpass.c handle_up/down/left/right.
-  navigate: 'Moving the focus with the D-pad: in every list, the main menu, a dialogue\'s buttons, the keyboard\'s keys and the passcode digits.',
+  navigate: 'Moving the focus with the D-pad: up and down in every list, the main menu as its layout moves, a dialogue\'s buttons, the keyboard\'s keys and the passcode digits. Silent where an arrow does nothing, such as left and right in a list.',
   // muxlaunch.c handle_a, muxplore.c process_load, muxconfig.c, muxapp.c,
   // muxinfo.c handle_a; dialogue.c dialogue_play_dismiss (an answer that is not the cancel one).
   confirm: 'Pressing A to open an item, and answering yes in a dialogue.',
@@ -49,29 +51,75 @@ const MAIN_TO = ['content', 'content', 'content', 'apps', 'info', 'settings', 'r
 const PASS = new Set(['none', 'message', 'volume', 'brightness']);
 const ARROWS = new Set(['up', 'down', 'left', 'right']);
 
+// Whether a D-pad press moves the focus, and so plays navigate: the console
+// plays it whenever it steps the focus (muxlaunch.c list_nav_move,
+// muxshare.c gen_step_movement) and stays silent where an arrow does
+// nothing.
+// - Main menu as a list: up and down only. Left and right reach list_nav
+//   only with a horizontal or split NAVIGATION_TYPE (muxlaunch.c
+//   handle_left/right), and the list layout writes type 0.
+// - Main menu as a grid, row or rail: [grid] NAVIGATION_TYPE 2 swaps the
+//   axes (input.c apply_direction_axis_swap) and every arrow steps
+//   (handle_up/down step always, handle_left/right step on a horizontal
+//   grid or a one-row carousel).
+// - Main menu as pictures: the D-pad pattern decides, exactly as the preview
+//   moves (scene.js navMove): an arrow that moves the focus sounds.
+// - Content, applications, settings and information lists: up and down only
+//   (list_nav.c handle_list_nav_left/right act on grids and carousels, which
+//   musth's lists are not; muxconfig.c left/right act only on its warning;
+//   muxinfo.c has none).
+// - Passcode: every arrow (muxpass.c: up and down change a digit, left and
+//   right move between digits).
+export function arrowSteps(button, { screen, focus = 0, layout = 'list', nav = 'list' }) {
+  const vertical = button === 'up' || button === 'down';
+  if (screen === 'passcode') return true;
+  if (screen !== 'main') return vertical;
+  if (layout === 'pictures') return navMove(nav, focus, button) !== focus;
+  if (layout === 'grid' || layout === 'row' || layout === 'rail') return true;
+  return vertical;
+}
+
 // A console button pressed in the preview: 'up', 'down', 'left', 'right',
-// 'a', 'b' or 'menu', on `screen` with `overlay` shown and item `focus`
-// focused. Returns { sound, screen?, overlay?, focus? }: the sound the
-// console plays (or null) and where the preview goes.
-export function consoleRule(button, { screen, overlay = 'none', focus = 0 }) {
+// 'a', 'b' or 'menu'. `ctx`: the screen, the window over it, the focused
+// item, the main menu's layout and D-pad pattern, whether a confirm
+// dialogue has Yes focused, and whether a passcode digit was changed.
+// Returns { sound, screen?, overlay?, focus?, dialogYes?, digit?, cursor? }:
+// the sound the console plays (or null) and what the preview changes.
+export function consoleRule(button, ctx) {
+  const { screen, overlay = 'none', focus = 0, dialogYes = false, codeChanged = false } = ctx;
+  const c = { layout: 'list', nav: 'list', ...ctx, focus };
   const arrow = ARROWS.has(button);
-  // The help window takes the buttons: B closes it, the D-pad scrolls it.
+  const vertical = button === 'up' || button === 'down';
+  // The help window takes the buttons: B closes it, the D-pad scrolls it
+  // without a sound (list_nav.c scroll_help_content).
   if (overlay === 'help') return button === 'b' ? { sound: 'info_close', overlay: 'none' } : { sound: null };
-  // A confirm dialogue opens with No focused (dialogue.c, safe_default), as
-  // the preview draws it: A and B both back out.
+  // A confirm dialogue opens with No focused (dialogue.c safe_default). Its
+  // buttons step on one axis: up and down on the screen (handle_up/down
+  // pass !swap_axis, handle_left/right pass swap_axis, and the axis swap
+  // turns them round together), wrapping between Yes and No. A answers:
+  // confirm for Yes, info_close for No; B backs out (dialogue_play_dismiss).
   if (overlay === 'dialog') {
-    if (arrow) return { sound: 'navigate' };
-    if (button === 'a' || button === 'b') return { sound: 'info_close', overlay: 'none' };
+    if (vertical) return { sound: 'navigate', dialogYes: !dialogYes };
+    if (button === 'a') return { sound: dialogYes ? 'confirm' : 'info_close', overlay: 'none' };
+    if (button === 'b') return { sound: 'info_close', overlay: 'none' };
     return { sound: null };
   }
-  // The on-screen keyboard: A types the focused key, B is backspace.
+  // The on-screen keyboard (no axis swap while it shows): every arrow moves
+  // between keys, A types the focused key, B is backspace.
   if (overlay === 'keyboard') {
     if (arrow) return { sound: 'navigate' };
     if (button === 'a' || button === 'b') return { sound: 'keypress' };
     return { sound: null };
   }
   if (!PASS.has(overlay)) return { sound: null };
-  if (arrow) return { sound: 'navigate' };
+  if (arrow) {
+    const out = { sound: arrowSteps(button, c) ? 'navigate' : null };
+    if (screen === 'passcode') {
+      if (vertical) out.digit = button === 'up' ? 1 : -1;
+      else out.cursor = button === 'right' ? 1 : -1;
+    }
+    return out;
+  }
   if (screen === 'main') {
     if (button === 'a') {
       const to = MAIN_TO[focus] || 'content';
@@ -84,9 +132,11 @@ export function consoleRule(button, { screen, overlay = 'none', focus = 0 }) {
     return { sound: 'info_open', overlay: 'help' };
   }
   if (screen === 'passcode') {
-    // muxpass.c: the right code plays "done", a wrong one the error; the
-    // preview takes the code as right. Menu does nothing there.
-    if (button === 'a') return { sound: 'muos' };
+    // muxpass.c handle_a: the right code plays "done", a wrong one the
+    // error. The preview takes the code shown when the screen opens as the
+    // right one; change a digit with up or down and A plays the error.
+    // Menu does nothing there.
+    if (button === 'a') return { sound: codeChanged ? 'error' : 'muos' };
     if (button === 'b') return { sound: 'back', screen: 'main' };
     return { sound: null };
   }

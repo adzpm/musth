@@ -617,7 +617,8 @@ K.wireKeys({
     else K.select(null);
   },
   onIcons: showIcons,
-  onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body),
+  // The page moves the focus only where the console would (soundlib.js).
+  onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body) && S.arrowMoves(e.key),
 });
 
 // The console's buttons in the preview: the D-pad (the arrows, which the

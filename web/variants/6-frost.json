@@ -628,11 +628,12 @@
   "sound": {
     "on": true,
     "set": "glass",
+    "tune": "chime",
     "level": -5,
     "pitch": 4,
-    "length": 120,
+    "length": 105,
     "bright": 80,
-    "space": 45,
+    "space": 35,
     "silent": []
   }
 }

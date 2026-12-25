@@ -402,6 +402,7 @@
   "sound": {
     "on": true,
     "set": "wood",
+    "tune": "steps",
     "level": -4,
     "pitch": -3,
     "length": 110,

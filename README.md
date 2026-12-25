@@ -172,7 +172,7 @@ that on the console). Undo history starts afresh on reload.
   exporter writes, and plays the theme's sounds as the console would (see
   Sounds).
 - **Sounds**: six built-in sets that musth synthesises itself, shaped by
-  level, pitch, length, brightness and space; each of the twelve sounds can
+  tune, level, pitch, length, brightness and space; each of the twelve sounds can
   also be your own WAV or silent, in the sound library (key `6`).
 - **Preview switches**: the screen title, and the Bluetooth and Wi-Fi icons
   the console shows in the header's status row (before the battery, when its
@@ -682,42 +682,69 @@ short start-up, reboot and shutdown signatures. Nothing is recorded or
 sampled: every sound is synthesised from oscillators, envelopes, noise from a
 seeded generator and simple filters.
 
-| Set | How it is made |
-| --- | --- |
-| Tick | noise bursts through a resonant band-pass, with a small damped body; start-up is a ratchet that speeds up into two rung clacks |
-| Soft | sines with a touch of the second and third harmonic, each rising a semitone and a half into its pitch; start-up is a chord that opens note by note |
-| Chip | band-limited pulse waves stepping in frames of 1/60 s, arpeggios, a 15-bit noise register; shutdown slides two octaves down |
-| Wood | a marimba bar (modes 1 : 3.93 : 9.24) and hollow wood blocks |
-| Glass | inharmonic bell partials with a slightly detuned twin that beats slowly |
-| Air | noise through a moving band-pass, with a soft whistle on its centre |
+| Set | Its voice | Its own tune |
+| --- | --- | --- |
+| Tick | noise bursts through a resonant band-pass, with a small damped body | Ratchet: clicks that speed up into two rung clacks, or slow down into a knock |
+| Soft | sines with a touch of the second and third harmonic, each rising a semitone and a half into its pitch | Bloom: a chord that opens note by note |
+| Chip | band-limited pulse waves stepping in frames of 1/60 s, a 15-bit noise register; chords are fast arpeggios | Fanfare: a four-note fanfare with an echo; shutdown slides two octaves down |
+| Wood | a marimba bar (modes 1 : 3.93 : 9.24) and hollow wood blocks | Steps: a phrase that lands on a chord |
+| Glass | inharmonic bell partials with a slightly detuned twin that beats slowly | Chime: rising bells that settle on a sixth |
+| Air | noise through a moving band-pass, with a soft whistle on its centre | Breath: swishes that glide between the notes |
+
+**Tunes.** Start-up, reboot, shutdown and the confirm and back pair are
+tunes: notes and their timing, which any set plays in its own voice. There
+are nine (the six above and Echo, Abacus and Beeper), and no two share a
+melody (the same intervals, in any key) or a rhythm (as many notes, every gap
+within 20 %) in any of those five sounds; the nine variants each have their
+own. The other seven sounds belong to the set.
 
 The controls shape the whole set at once, as line width does the icons:
-**Level** (−18 to 0 dB), **Pitch** (±12 semitones), **Length** (50–200 %,
-every decay and ring), **Brightness** (the tone and a low-pass from 2.8 to 8.4
-kHz) and **Space** (a small room; the sounds heard most often get less of
-it). Each sound is then held to the same craft: loudness matched within the
-set (the loudest 50 ms at the set's level, a little lower for navigate, key
-press and option), every sample under −1 dBFS, a fourth-order high-pass at
-280 Hz (little energy where a handheld's speaker only rattles, and no DC),
-nothing piercing (pitches above 4 kHz rise ever more slowly, partials above 6
-kHz are softened), and raised-cosine fades so the first and last samples are
-zero. `Sounds on` off writes no sound at all.
+**Tune**, **Level** (−18 to 0 dB), **Pitch** (±12 semitones), **Length**
+(50–200 %, every decay and ring), **Brightness** (the tone and a low-pass from
+2.8 to 8.4 kHz) and **Space** (a small room; navigate, key press and option
+get little of it, so a roomy set still scrolls cleanly). Each sound has a
+longest length (navigate 0.2 s, key press 0.12 s … start-up 1.6 s); Length
+and Space stop there with a fade over the last quarter: at the defaults 2 of
+the 72 sounds of the six sets reach it, at Length 200 35, at Space 100 45. At
+the top of Level, Tick's sharp clicks meet the −1 dBFS ceiling, so the last
+dB or two of Level make little difference there.
 
-The synthesis is plain arithmetic: sine and exp are the file's own
-polynomials, not the engine's `Math.sin` and `Math.exp`, so the same settings
-give the same bytes in every browser and in Node (`tests/sounds.test.mjs`
-checks a checksum of every sound in Node and in a headless browser). Web
-Audio only plays them.
+Each sound is held to the same craft:
+- **Loudness as a handheld hears it.** Every sound is matched on the
+  loudest 50 ms of what a small speaker plays: a second-order high-pass at
+  800 Hz (Q 0.9), a second-order low-pass at 7 kHz and the ear's A-weighting
+  (over that band a first-order high-pass at 738 Hz). Each sits at the set's
+  level, navigate and option 3 dB lower and key press 5 dB lower, so a low
+  error is not the sound that vanishes.
+- every sample under −1 dBFS;
+- a fourth-order high-pass at 280 Hz (little energy where a handheld's
+  speaker only rattles, and no DC);
+- nothing piercing (pitches above 4 kHz rise ever more slowly, partials
+  above 6 kHz are softened);
+- raised-cosine fades, so the first and last samples are zero.
+
+`Sounds on` off writes no sound at all.
+
+The synthesis is plain arithmetic, so the same settings give the same bytes
+in every engine: sine, exp, log, square root and powers are the file's own,
+and `tests/sounds.test.mjs` refuses every engine `Math` function in
+`web/sfx.js` but floor, round, abs, min, max and imul (the standard leaves
+the others' last bit to the engine), and the `**` operator. The checksums of
+every sound for 27 settings are checked in Node, in Chrome and Firefox (on
+CI, both required there) and in JavaScriptCore (`jsc`, where it is found, as
+on macOS). Web Audio only plays them.
 
 **What is exported.** Built-in sounds are made again at export, by the page
 and by `tools/export.mjs` alike; the theme file and the kept draft hold only
 the choices (`sound`: on, set, the controls, the silent ones). A theme file
 from before built-in sets opens as it was: its own WAVs, no set. They are
-16-bit mono PCM at 22050 Hz, exactly half the console's 44100 Hz, so
-SDL_mixer's conversion to its output (44100 Hz stereo, 32-bit float) is a
-plain doubling of rate and channels; everything musth makes lies under 8.4
-kHz, well inside what 22050 Hz holds. A bundled variant's twelve sounds weigh
-160–360 KB (Amber the least, Orbit the most with its long room), stored
+16-bit mono PCM at 22050 Hz, exactly half the console's 44100 Hz:
+`Mix_LoadWAV` converts each chunk to the output (44100 Hz stereo, 32-bit
+float) when it loads, resampling by an exact 2:1 with SDL's own filter and
+copying the one channel to both. The energy of every sound lies under 8.4
+kHz (at most 0.2 % above 8 kHz in a bundled sound; the Chip pulses' aliases
+sit at 9–10 kHz, 20 dB and more under the note), well inside what 22050 Hz
+holds. A bundled variant's twelve sounds weigh 175–330 KB, stored
 uncompressed like every WAV.
 
 **Your own files.** Optional WAVs for any of the twelve, from the sound
@@ -748,14 +775,37 @@ with the page), the preview plays what the console would: arrows are the
 D-pad, Enter is A, Backspace is B, `M` is Menu, and windows shown from Over
 the screen sound as the console does when it shows or leaves them. A moves
 from the main menu into its screens and B back out, as on the console.
-Nothing plays until a key is pressed or something is clicked.
+Nothing plays until a key is pressed or something is clicked; if the browser
+still holds sound back, the page says so and plays nothing rather than a
+burst later. It sounds only where the console does:
+
+- **Arrows.** An arrow sounds, and moves the preview's focus, only where the
+  console's would step: up and down on every list; left and right on a main
+  menu laid out as a grid, row or rail, and on picture menus as their D-pad
+  pattern moves; never on the content, applications, settings and
+  information lists, which ignore them. On the passcode screen every arrow
+  sounds: up and down change a digit, left and right move between digits.
+- **Passcode.** A plays done for the code shown when the screen opens, and
+  the error once a digit has been changed.
+- **Dialogues.** A confirm dialogue opens with No focused, as the preview
+  draws it. Up and down move between No and Yes, with navigate, and A then
+  answers with confirm for Yes or help-closes for No. The preview's drawing
+  keeps No focused.
+- **Not reached in the preview:** option (no preview screen has values; it
+  plays from the library).
+
+Where the preview simplifies:
+- Menu on the content list opens the console's actions dialogue, which
+  sounds the same as the help window the preview shows.
+- B on the passcode screen returns the preview to the main menu. The console
+  returns to whatever asked for the code.
 
 When the 2606.0 frontend plays each (tag `2606.0_Andromeda`; every one of
 the twelve is played somewhere):
 
 | Sound | When | Where in the frontend |
 | --- | --- | --- |
-| navigate | the D-pad moves the focus: lists, the main menu, dialogue buttons, keyboard keys, passcode digits; B on the main menu, which moves to the first item | `module/muxshare.c` gen_step_movement, `muxlaunch.c` list_nav_move, `common/ui/dialogue.c` dialogue_handle_dpad, `osk.c` key_up…, `muxpass.c` |
+| navigate | the D-pad steps the focus: up and down in lists, every arrow on a grid main menu or as the D-pad pattern moves, a dialogue's buttons (one axis), keyboard keys, passcode digits; B on the main menu, which moves to the first item. Silent where an arrow does nothing (left and right on a list) | `module/muxshare.c` gen_step_movement, `muxlaunch.c` list_nav_move and handle_left/right, `common/ui/navigation/list_nav.c`, `common/ui/dialogue.c` dialogue_handle_dpad, `osk.c` key_up…, `muxpass.c` |
 | confirm | A opens an item; yes in a dialogue; A on a keyboard field | `muxlaunch.c`, `muxplore.c` process_load, `muxconfig.c`, `muxapp.c`, `muxinfo.c` handle_a, `dialogue.c` dialogue_play_dismiss |
 | back | B leaves a screen (not the main menu, not the boot passcode); the keyboard closes | `muxplore.c`, `muxconfig.c`, `muxapp.c`, `muxinfo.c`, `muxpass.c` handle_b, `osk.c` close_osk |
 | option | left and right change a setting's value; the keyboard's layout key | `common/ui/nav.c` move_option, `osk.c` key_swap |
@@ -913,7 +963,10 @@ shipped path data is checked against hashes pinned beside the source files.
 variant's sounds as WAVs, with a waveform and spectrogram of each and a page
 of their lengths, levels and spectra; `--sums tests/vectors/sound-sums.json`
 records the checksums the tests hold the sounds to, after a deliberate change
-to a sound.
+to a sound. The sound tests render them again in Chrome, in Firefox over WebDriver
+BiDi and in JavaScriptCore's `jsc` (`tools/engines.mjs`), each when it is
+found (`$MUSTH_FIREFOX`, `$MUSTH_JSC`); CI has Chrome and Firefox and
+requires both.
 
 `node tools/polish.mjs --out DIR` draws every screen and window of every
 variant with the page's renderer at 640×480 and writes the PNGs, 1× and 3×

@@ -1098,6 +1098,7 @@
   "sound": {
     "on": true,
     "set": "wood",
+    "tune": "abacus",
     "level": -4,
     "pitch": 5,
     "length": 60,

@@ -3,9 +3,11 @@
 // seeded noise generator and simple filters. Nothing is recorded or sampled.
 //
 // Plain arithmetic only, so the same settings give the same bytes in every
-// browser and in Node: sine and exp are this file's own polynomials (the
-// engines' Math.sin and Math.exp may differ in the last bit), the noise is a
-// 32-bit xorshift, and every filter is a difference equation. The page
+// browser and in Node: sine, exp, log, square root and powers are this
+// file's own (an engine's Math functions other than floor, round, abs, min,
+// max and imul may differ in the last bit, and tests/sounds.test.mjs refuses
+// them here), the noise is a 32-bit xorshift, and every filter is a
+// difference equation. The page
 // plays the result with Web Audio; the export writes it as sound/<name>.wav
 // in the same canonical form wav.js rebuilds own files into (16-bit PCM,
 // mono, 22050 Hz; SDL_mixer doubles it to the console's 44100 Hz stereo).
@@ -17,6 +19,7 @@ const R = SFX_RATE;
 const PI = 3.141592653589793;
 const TAU = 6.283185307179586;
 const LN2 = 0.6931471805599453;
+const LN10 = 2.302585092994046;
 
 // ---------------------------------------------------------------- the sets and the controls
 
@@ -41,7 +44,7 @@ export const SOUND_RANGES = {
   bright: [0, 100, 5],
   space: [0, 100, 5],
 };
-export const SOUND_DEFAULTS = { set: 'soft', level: -4, pitch: 0, length: 100, bright: 50, space: 0 };
+export const SOUND_DEFAULTS = { set: 'soft', tune: '', level: -4, pitch: 0, length: 100, bright: 50, space: 0 };
 
 // Loudness of each sound against the set's level, in dB: the ones heard
 // hundreds of times sit lower.
@@ -51,17 +54,20 @@ export const SLOT_LEVEL = { navigate: -4, keypress: -6, option: -4, confirm: -1,
 export const SLOT_MAX = { navigate: 0.2, keypress: 0.12, option: 0.25, confirm: 0.45, back: 0.45, error: 0.5, info_open: 0.45, info_close: 0.45, muos: 0.8, startup: 1.6, reboot: 1.3, shutdown: 1.5 };
 // How much of the room (the space control) each gets: the sounds heard most
 // often stay drier, so a roomy set still navigates crisply.
-export const SLOT_ROOM = { navigate: 0.45, keypress: 0.35, option: 0.55, confirm: 0.85, back: 0.85, error: 0.8, info_open: 1, info_close: 1, muos: 1, startup: 1, reboot: 1, shutdown: 1 };
-// The loudness the page aims at for level 0 (dBFS, loudest 50 ms), and the
-// highest sample it writes (dBFS).
+export const SLOT_ROOM = { navigate: 0.25, keypress: 0.2, option: 0.35, confirm: 0.85, back: 0.85, error: 0.8, info_open: 1, info_close: 1, muos: 1, startup: 1, reboot: 1, shutdown: 1 };
+// The loudness the page aims at for level 0 (dBFS, the loudest 50 ms as a
+// handheld's speaker plays it: see speakerLoudness), and the highest sample
+// it writes (dBFS).
 export const LOUD_AT_ZERO = -12;
 export const CEILING_DB = -1;
 export const LOUD_WINDOW = 0.05;
 
-// Settings forced into range: { set, level, pitch, length, bright, space }.
+// Settings forced into range: { set, tune, level, pitch, length, bright, space }.
 export function soundSettings(s = {}) {
   const out = { ...SOUND_DEFAULTS };
   if (s && SET_IDS.includes(s.set)) out.set = s.set;
+  // '' or an unknown tune: the set's own.
+  out.tune = s && TUNE_IDS.includes(s.tune) ? s.tune : SET_TUNE[out.set];
   for (const [k, [lo, hi, step]] of Object.entries(SOUND_RANGES)) {
     const n = Number(s && s[k]);
     if (s && s[k] !== undefined && s[k] !== null && s[k] !== '' && Number.isFinite(n)) out[k] = Math.min(hi, Math.max(lo, Math.round(n / step) * step));
@@ -91,6 +97,32 @@ export function dexp(x) {
   for (let i = 0, b = k < 0 ? 0.5 : 2; i < Math.abs(k); i++) p *= b;
   return s * p;
 }
+// ln x for x > 0: x = m 2^k with m in [0.75, 1.5) by exact halving and
+// doubling, then 2 atanh((m - 1) / (m + 1)) as a series (error below 1e-15).
+export function dlog(x) {
+  if (!(x > 0)) return x === 0 ? -Infinity : NaN;
+  let k = 0;
+  while (x >= 1.5) {
+    x /= 2;
+    k++;
+  }
+  while (x < 0.75) {
+    x *= 2;
+    k--;
+  }
+  const z = (x - 1) / (x + 1);
+  const q = z * z;
+  let term = z;
+  let sum = 0;
+  for (let n = 1; n < 40; n += 2) {
+    sum += term / n;
+    term *= q;
+  }
+  return 2 * sum + k * LN2;
+}
+const dpow = (x, y) => (x > 0 ? dexp(y * dlog(x)) : 0);
+const dsqrt = (x) => dpow(x, 0.5);
+const log2 = (x) => dlog(x) / LN2;
 const pow2 = (x) => dexp(x * LN2);
 const semis = (n) => pow2(n / 12);
 const dB = (x) => pow2(x / 6.020599913279624);
@@ -149,7 +181,7 @@ function filter(x, [b0, b1, b2, a1, a2]) {
 // Above 4 kHz a pitch rises ever more slowly and below 500 Hz it falls ever
 // more slowly, so the pitch control at either end never makes a sound
 // piercing or leaves it to a speaker too small to play it.
-const tame = (f) => (f > 4000 ? 4000 * (f / 4000) ** 0.35 : f < 500 ? 500 * (f / 500) ** 0.4 : f);
+const tame = (f) => (f > 4000 ? 4000 * dpow(f / 4000, 0.35) : f < 500 ? 500 * dpow(f / 500, 0.4) : f);
 
 
 const len = (s) => Math.max(1, Math.round(s * R));
@@ -186,7 +218,7 @@ function partials(c, f, { parts, tau, attack = 0.003, glide = 0, glideTau = 0.01
     if (fr >= R * 0.45) continue;
     const k = dexp(-1 / (t * df * R));
     // Partials above 6 kHz are softened (nothing piercing).
-    let env = fr > 6000 ? amp * (6000 / fr) ** 2 : amp;
+    let env = fr > 6000 ? amp * (6000 / fr) * (6000 / fr) : amp;
     let ph = 0;
     let g = glide ? semis(glide) - 1 : 0;
     for (let i = 0; i < n; i++) {
@@ -214,7 +246,7 @@ function burst(c, seconds) {
 // over `dur` seconds, with a swell of `attack` of the length and a soft
 // whistle (a sine on the centre frequency) mixed in at `whistle`.
 function swish(c, f0, f1, dur, { q = 2, attack = 0.3, whistle = 0 } = {}) {
-  const n = len(dur * Math.sqrt(c.d));
+  const n = len(dur * dsqrt(c.d));
   const out = new Float64Array(n);
   const A = Math.max(1, Math.round(n * attack));
   let s1 = 0, s2 = 0, lp = 0, ph = 0;
@@ -222,7 +254,7 @@ function swish(c, f0, f1, dur, { q = 2, attack = 0.3, whistle = 0 } = {}) {
   const ratio = f1 / f0;
   for (let i = 0; i < n; i++) {
     const u = i / n;
-    const fc = tame(f0 * c.p * pow2(Math.log2(ratio) * u));
+    const fc = tame(f0 * c.p * pow2(log2(ratio) * u));
     // Simper's state-variable filter, one coefficient set per sample.
     const g = dtan((PI * fc) / R);
     const a1 = 1 / (1 + g * (g + k));
@@ -278,7 +310,9 @@ function pulse(c, frames, { duty = c.duty, vib = 0, tail = 0.01 } = {}) {
     ph -= Math.floor(ph);
     let q = ph - dy;
     if (q < 0) q += 1;
-    const v = (ph < dy ? 1 : -1) + blep(ph, dt) - blep(q, dt) + (2 * dy - 1);
+    // A pulse of duty dy averages 2 dy - 1: taken off, so the frame steps of
+    // the volume never carry a low thump.
+    const v = (ph < dy ? 1 : -1) + blep(ph, dt) - blep(q, dt) - (2 * dy - 1);
     out[i] = v * vol * 0.5;
   }
   return out;
@@ -386,9 +420,7 @@ const SETS = {
     navigate: (c) => click(c, c.base),
     keypress: (c) => click(c, c.base * 1.33, { tau: 0.0025, body: 0.2, gain: 0.85 }),
     option: (c) => mix([[0, click(c, c.base * 0.84)], [0.038, click(c, c.base * 1.12)]]),
-    confirm: (c) => mix([[0, click(c, c.base * 0.9, { gain: 0.8 })], [0.055, click(c, c.base * 1.5, { q: 14, tau: 0.01 })], [0.055, ring(c, c.base * 1.5, 0.025, 0.25)]]),
-    back: (c) => mix([[0, click(c, c.base * 1.5, { q: 14, tau: 0.006 })], [0, ring(c, c.base * 1.5, 0.012, 0.25)], [0.055, click(c, c.base * 0.62, { q: 8, tau: 0.008 })], [0.055, ring(c, c.base * 0.62, 0.03, 0.3)]]),
-    error: (c) => mix([0, 0.075, 0.15].map((t) => [t, click(c, c.base * 0.36, { q: 3, tau: 0.012, body: 0.8 })])),
+    error: (c) => mix([0, 0.075, 0.15].map((t) => [t, click(c, c.base * 0.5, { q: 3, tau: 0.012, body: 0.8 })])),
     info_open: (c) => mix([0, 0.045, 0.08, 0.105, 0.125, 0.14].map((t, i) => [t, click(c, c.base * 0.6 * pow2(i * 0.24), { gain: 0.5 + i * 0.1, q: i === 5 ? 14 : 6, tau: i === 5 ? 0.01 : 0.004 })])),
     info_close: (c) => mix([0, 0.015, 0.035, 0.06, 0.095, 0.14].map((t, i) => [t, click(c, c.base * 1.4 * pow2(-i * 0.24), { gain: 1 - i * 0.1, q: i === 0 ? 14 : 6, tau: i === 0 ? 0.01 : 0.004 })])),
     muos: (c) => mix([
@@ -397,44 +429,6 @@ const SETS = {
       [0.19, ring(c, c.base * 1.6, 0.045, 0.35)],
       [0.19, ring(c, c.base * 1.2, 0.04, 0.25)],
     ]),
-    // A ratchet that speeds up and rises, then two rung clacks.
-    startup: (c) => {
-      const ev = [];
-      let t = 0;
-      for (let i = 0; i < 10; i++) {
-        ev.push([t, click(c, c.base * 0.55 * pow2(i * 0.11), { gain: 0.55 + i * 0.05 })]);
-        t += 0.1 - i * 0.006;
-      }
-      ev.push([t + 0.05, click(c, c.base, { q: 20, tau: 0.01 })], [t + 0.05, ring(c, c.base, 0.08, 0.3)]);
-      ev.push([t + 0.14, click(c, c.base * 1.5, { q: 20, tau: 0.01 })], [t + 0.14, ring(c, c.base * 1.5, 0.14, 0.3)]);
-      return mix(ev);
-    },
-    reboot: (c) => {
-      const ev = [];
-      let t = 0;
-      for (let i = 0; i < 7; i++) {
-        ev.push([t, click(c, c.base * 1.3 * pow2(-i * 0.16), { gain: 0.9 - i * 0.05 })]);
-        t += 0.04 + i * 0.005;
-      }
-      t += 0.12;
-      for (let i = 0; i < 7; i++) {
-        ev.push([t, click(c, c.base * 0.62 * pow2(i * 0.16), { gain: 0.6 + i * 0.05 })]);
-        t += 0.07 - i * 0.005;
-      }
-      ev.push([t, click(c, c.base * 1.4, { q: 20, tau: 0.01 })], [t, ring(c, c.base * 1.4, 0.09, 0.3)]);
-      return mix(ev);
-    },
-    // A ratchet that slows down and falls, then a low knock.
-    shutdown: (c) => {
-      const ev = [];
-      let t = 0;
-      for (let i = 0; i < 12; i++) {
-        ev.push([t, click(c, c.base * 1.3 * pow2(-i * 0.15), { gain: 0.8 - i * 0.04 })]);
-        t += 0.025 + i * 0.009;
-      }
-      ev.push([t + 0.04, click(c, c.base * 0.3, { q: 3, tau: 0.02, body: 0.9, gain: 0.7 })]);
-      return mix(ev);
-    },
   },
 
   soft: {
@@ -442,23 +436,11 @@ const SETS = {
     navigate: (c) => soft(c, 3, 0.022, { attack: 0.005 }),
     keypress: (c) => soft(c, 10, 0.011, { attack: 0.004, glide: -1 }),
     option: (c) => mix([[0, soft(c, 5, 0.022)], [0.045, soft(c, 8, 0.026)]]),
-    confirm: (c) => mix([[0, soft(c, 3, 0.045)], [0.07, soft(c, 10, 0.06)]]),
-    back: (c) => mix([[0, soft(c, 10, 0.045)], [0.07, soft(c, 3, 0.05)]]),
     // A falling minor third, each note bending down into its pitch.
     error: (c) => mix([[0, soft(c, -2, 0.05, { glide: 1.5 })], [0.12, soft(c, -5, 0.065, { glide: 1.5 })]]),
     info_open: (c) => mix(run([3, 7, 10, 15], 0.035, (s, i) => soft(c, s, i === 3 ? 0.055 : 0.04, { gain: 0.7 + i * 0.1 }))),
     info_close: (c) => mix(run([15, 10, 7, 3], 0.035, (s, i) => soft(c, s, i === 3 ? 0.05 : 0.04, { gain: 1 - i * 0.1 }))),
     muos: (c) => mix([...run([3, 7, 10], 0.07, (s) => soft(c, s, 0.07)), [0.21, soft(c, 15, 0.11)], [0.21, soft(c, 22, 0.08, { gain: 0.25 })]]),
-    // A chord that opens note by note.
-    startup: (c) => mix([
-      ...[-2, 5, 10, 14, 17].map((s, i) => [i * 0.11, soft(c, s, 0.17 + i * 0.015, { attack: 0.02, glide: -1, gain: 0.6 + i * 0.08 })]),
-      [0.58, soft(c, 22, 0.18, { attack: 0.02, gain: 0.35 })],
-    ]),
-    reboot: (c) => mix([
-      ...run([15, 10, 3], 0.09, (s) => soft(c, s, 0.06)),
-      ...run([3, 10, 15], 0.09, (s, i) => soft(c, s, i === 2 ? 0.13 : 0.06)).map(([t, x]) => [t + 0.42, x]),
-    ]),
-    shutdown: (c) => mix([15, 10, 7, 3, -2].map((s, i) => [i * 0.13, soft(c, s, 0.07 + i * 0.03, { attack: 0.01, gain: 1 - i * 0.12 })])),
   },
 
   chip: {
@@ -466,8 +448,6 @@ const SETS = {
     navigate: (c) => pulse(c, [[7, 1], ...note(c, 3, 2, 0.6, 0.3)]),
     keypress: (c) => mix([[0, lfsr(c, [1, 0.35], 9000)], [0, pulse(c, [[15, 0.3]])]]),
     option: (c) => pulse(c, [[5, 1], ...note(c, 10, 2, 0.8, 0.45)]),
-    confirm: (c) => pulse(c, [[3, 1], [7, 1], [10, 1], ...note(c, 15, 5, 1, 0.16)]),
-    back: (c) => pulse(c, [[15, 1], [10, 1], [7, 1], ...note(c, 3, 4, 0.9, 0.2)]),
     // Two low buzzes with a little rattle of noise.
     error: (c) => mix([
       [0, pulse(c, [...note(c, -9, 3, 1, 0.1), [null, 0], ...note(c, -9, 5, 1, 0.16)], { duty: 0.5 })],
@@ -476,23 +456,6 @@ const SETS = {
     info_open: (c) => pulse(c, [[3, 0.8], [5, 0.85], [7, 0.9], [10, 0.95], [12, 1], ...note(c, 15, 4, 1, 0.2)]),
     info_close: (c) => pulse(c, [[15, 1], [12, 0.95], [10, 0.9], [7, 0.85], [5, 0.8], ...note(c, 3, 4, 0.8, 0.18)]),
     muos: (c) => pulse(c, [...note(c, 3, 2), ...note(c, 7, 2), ...note(c, 10, 2), ...note(c, 15, 16, 1, 0.055)], { vib: 0.25 }),
-    // A four-note fanfare with its echo on a second, thinner voice.
-    startup: (c) => {
-      const melody = [...note(c, 3, 6, 1, 0.08), ...note(c, 3, 3, 0.9, 0.1), ...note(c, 7, 6, 1, 0.08), ...note(c, 10, 6, 1, 0.08), ...note(c, 15, 30, 1, 0.032)];
-      return mix([[0, pulse(c, melody, { vib: 0.2 })], [7 * FRAME, pulse(c, melody.map(([s, v]) => [s, v * 0.35]), { duty: Math.min(0.5, c.duty + 0.2) })]]);
-    },
-    reboot: (c) => pulse(c, [
-      ...[15, 10, 7, 3, -2].flatMap((s) => note(c, s, 3, 1, 0.15)),
-      ...Array(6).fill([null, 0]),
-      ...[-2, 3, 7, 10].flatMap((s) => note(c, s, 3, 1, 0.15)),
-      ...note(c, 15, 14, 1, 0.065),
-    ]),
-    // The pitch slides down two octaves while the voice fades, then a puff.
-    shutdown: (c) => {
-      const frames = [];
-      for (let i = 0; i < 42; i++) frames.push([15 - (24 * (1 - pow2(-i / 10))) / (1 - pow2(-4.2)), Math.max(0, 1 - (0.022 / c.d) * i)]);
-      return mix([[0, pulse(c, frames)], [42 * FRAME - 0.05, lfsr(c, [0.4, 0.3, 0.2, 0.1, 0.05], 3000)]]);
-    },
   },
 
   wood: {
@@ -500,23 +463,11 @@ const SETS = {
     navigate: (c) => block(c, 1700, 0.011),
     keypress: (c) => block(c, 2300, 0.006, 0.85),
     option: (c) => mix([[0, block(c, 1500, 0.01)], [0.04, block(c, 1950, 0.011)]]),
-    confirm: (c) => mix([[0, marimba(c, 0, 0.06)], [0.075, marimba(c, 7, 0.075)]]),
-    back: (c) => mix([[0, marimba(c, 7, 0.06)], [0.075, marimba(c, 0, 0.07)]]),
     // Two low hollow knocks over a quiet low bar.
-    error: (c) => mix([[0, block(c, 620, 0.03)], [0.11, block(c, 560, 0.04)], [0.11, marimba(c, -12, 0.08, 0.4)]]),
+    error: (c) => mix([[0, block(c, 700, 0.03)], [0.11, block(c, 640, 0.04)], [0.11, marimba(c, -7, 0.07, 0.35)]]),
     info_open: (c) => mix(run([0, 4, 7, 12], 0.04, (s, i) => marimba(c, s, i === 3 ? 0.08 : 0.05, 0.7 + i * 0.1))),
     info_close: (c) => mix(run([12, 7, 4, 0], 0.04, (s, i) => marimba(c, s, i === 3 ? 0.07 : 0.05, 1 - i * 0.1))),
     muos: (c) => mix([...run([0, 4, 7], 0.08, (s) => marimba(c, s, 0.08)), [0.24, marimba(c, 12, 0.12)], [0.24, marimba(c, 16, 0.11, 0.6)]]),
-    // A short phrase that lands on a chord.
-    startup: (c) => mix([
-      [0, marimba(c, 0, 0.12)], [0.15, marimba(c, 7, 0.12)], [0.3, marimba(c, 4, 0.12)], [0.45, marimba(c, 12, 0.14)],
-      [0.7, marimba(c, 7, 0.18, 0.7)], [0.7, marimba(c, 12, 0.19, 0.7)], [0.7, marimba(c, 16, 0.19, 0.55)],
-    ]),
-    reboot: (c) => mix([
-      ...run([12, 7, 4, 0], 0.08, (s) => marimba(c, s, 0.07)),
-      ...run([0, 4, 7, 12], 0.08, (s, i) => marimba(c, s, i === 3 ? 0.13 : 0.07)).map(([t, x]) => [t + 0.45, x]),
-    ]),
-    shutdown: (c) => mix([12, 7, 4, 0, -5].map((s, i) => [i * 0.15, marimba(c, s, 0.07 + i * 0.03, 1 - i * 0.1)])),
   },
 
   glass: {
@@ -524,20 +475,11 @@ const SETS = {
     navigate: (c) => glass(c, 0, 0.026),
     keypress: (c) => glass(c, 7, 0.013, { gain: 0.85 }),
     option: (c) => mix([[0, glass(c, 2, 0.026)], [0.04, glass(c, 5, 0.03)]]),
-    confirm: (c) => mix([[0, glass(c, 0, 0.06)], [0.07, glass(c, 7, 0.075)]]),
-    back: (c) => mix([[0, glass(c, 7, 0.06)], [0.07, glass(c, 0, 0.07)]]),
     // A dull tritone, twice.
     error: (c) => mix([[0, glass(c, -12, 0.07, { dull: 0.7 })], [0, glass(c, -6, 0.07, { dull: 0.7, gain: 0.7 })], [0.13, glass(c, -12, 0.07, { dull: 0.7 })], [0.13, glass(c, -6, 0.07, { dull: 0.7, gain: 0.7 })]]),
     info_open: (c) => mix(run([0, 3, 7, 10], 0.03, (s, i) => glass(c, s, i === 3 ? 0.075 : 0.05, { gain: 0.7 + i * 0.1 }))),
     info_close: (c) => mix(run([10, 7, 3, 0], 0.03, (s, i) => glass(c, s, i === 3 ? 0.07 : 0.05, { gain: 1 - i * 0.1 }))),
     muos: (c) => mix(run([0, 4, 7, 12], 0.06, (s, i) => glass(c, s, i === 3 ? 0.12 : 0.08))),
-    // Five bells, one after another, ringing together.
-    startup: (c) => mix([-5, 2, 7, 11, 14].map((s, i) => [i * 0.13, glass(c, s, 0.19 + i * 0.01, { gain: 0.65 + i * 0.07 })])),
-    reboot: (c) => mix([
-      ...run([12, 7, 0], 0.09, (s) => glass(c, s, 0.07)),
-      ...run([0, 7, 12], 0.09, (s, i) => glass(c, s, i === 2 ? 0.14 : 0.07)).map(([t, x]) => [t + 0.42, x]),
-    ]),
-    shutdown: (c) => mix([12, 7, 3, 0, -5].map((s, i) => [i * 0.14, glass(c, s, 0.08 + i * 0.03, { gain: 1 - i * 0.1 })])),
   },
 
   air: {
@@ -545,18 +487,11 @@ const SETS = {
     navigate: (c) => swish(c, 2200, 2600, 0.045, { q: 1.8 }),
     keypress: (c) => swish(c, 3200, 3400, 0.024, { q: 2, attack: 0.25 }),
     option: (c) => mix([[0, swish(c, 1800, 1900, 0.032, { q: 2 })], [0.045, swish(c, 2600, 2700, 0.032, { q: 2 })]]),
-    confirm: (c) => swish(c, 1100, 3000, 0.15, { q: 2.6, attack: 0.55, whistle: 0.05 + 0.1 * c.b }),
-    back: (c) => swish(c, 3000, 1100, 0.15, { q: 2.6, attack: 0.25, whistle: 0.04 + 0.08 * c.b }),
     // Two low huffs.
     error: (c) => mix([[0, swish(c, 750, 620, 0.09, { q: 1.3, attack: 0.2 })], [0.12, swish(c, 700, 560, 0.11, { q: 1.3, attack: 0.2 })]]),
     info_open: (c) => swish(c, 900, 3200, 0.24, { q: 3, attack: 0.6, whistle: 0.06 + 0.12 * c.b }),
     info_close: (c) => swish(c, 3200, 900, 0.24, { q: 3, attack: 0.3, whistle: 0.05 + 0.1 * c.b }),
     muos: (c) => mix([[0, swish(c, 1000, 2800, 0.18, { q: 2.6, attack: 0.6 })], [0.16, whistle(c, [1760, 2637], 0.15)]]),
-    // A long breath in that ends on a whistled chord.
-    startup: (c) => mix([[0, swish(c, 600, 2800, 1, { q: 3, attack: 0.65, whistle: 0.05 + 0.1 * c.b })], [0.75, whistle(c, [1318.5, 1975.5, 2637], 0.22)]]),
-    reboot: (c) => mix([[0, swish(c, 2800, 800, 0.42, { q: 2.6, attack: 0.3 })], [0.45, swish(c, 800, 2800, 0.42, { q: 2.6, attack: 0.6, whistle: 0.08 })]]),
-    // A long breath out.
-    shutdown: (c) => swish(c, 2600, 500, 1.1, { q: 2.2, attack: 0.15, whistle: 0.04 + 0.08 * c.b }),
   },
 };
 // Air's whistled notes: sines with a slow swell.
@@ -564,11 +499,245 @@ function whistle(c, freqs, tau) {
   return mix(freqs.map((f) => [0, partials(c, tame(f * c.p), { parts: [[1, 0.5, 1], [2, 0.04 + 0.08 * c.b, 0.5]], tau, attack: 0.025 })]));
 }
 
+// ---------------------------------------------------------------- tunes
+
+// The signatures (start-up, reboot, shutdown) and the confirm and back pair
+// are tunes: notes [time in s, semitones from the set's base, options], with
+// `v` a velocity, `ring` a note that rings out, `tie` a glide to the next
+// note and `knock` a low thud. A set plays any tune in its own voice, so two
+// themes on one set can have different tunes; each set has its own by
+// default. Times and intervals are what tests/sounds.test.mjs compares when
+// it holds that no two bundled variants share a melody or a rhythm.
+const N = (t, s, o = {}) => ({ t, s, ...o });
+const notes = (list) => list.map(([t, s, o]) => N(t, s, o));
+// Tick's own tune: ratchets of clicks that speed up or slow down.
+function ratchet() {
+  const r2 = (x) => Math.round(x * 1000) / 1000;
+  const st = (m) => Math.round(1200 * log2(m)) / 100;
+  const startup = [];
+  let t = 0;
+  for (let i = 0; i < 10; i++) {
+    startup.push(N(r2(t), Math.round((st(0.55) + i * 1.32) * 100) / 100, { v: 0.55 + i * 0.05 }));
+    t += 0.1 - i * 0.006;
+  }
+  startup.push(N(r2(t + 0.05), 0, { ring: true }), N(r2(t + 0.14), 7, { ring: true }));
+  const reboot = [];
+  t = 0;
+  for (let i = 0; i < 7; i++) {
+    reboot.push(N(r2(t), Math.round((st(1.3) - i * 1.92) * 100) / 100, { v: 0.9 - i * 0.05 }));
+    t += 0.04 + i * 0.005;
+  }
+  t += 0.12;
+  for (let i = 0; i < 7; i++) {
+    reboot.push(N(r2(t), Math.round((st(0.62) + i * 1.92) * 100) / 100, { v: 0.6 + i * 0.05 }));
+    t += 0.07 - i * 0.005;
+  }
+  reboot.push(N(r2(t), st(1.4), { ring: true }));
+  const shutdown = [];
+  t = 0;
+  for (let i = 0; i < 12; i++) {
+    shutdown.push(N(r2(t), Math.round((st(1.3) - i * 1.8) * 100) / 100, { v: 0.8 - i * 0.04 }));
+    t += 0.025 + i * 0.009;
+  }
+  shutdown.push(N(r2(t + 0.04), st(0.55), { knock: true }));
+  return {
+    confirm: notes([[0, -2, { v: 0.8 }], [0.055, 7, { ring: true }]]),
+    back: notes([[0, 7, { ring: true }], [0.055, -8, { ring: true }]]),
+    startup,
+    reboot,
+    shutdown,
+  };
+}
+export const TUNES = {
+  steps: {
+    name: 'Steps',
+    confirm: notes([[0, 0], [0.075, 7]]),
+    back: notes([[0, 7], [0.075, 0]]),
+    startup: notes([[0, 0], [0.15, 7], [0.3, 4], [0.45, 12], [0.7, 7], [0.7, 12], [0.7, 16]]),
+    reboot: notes([[0, 12], [0.08, 7], [0.16, 4], [0.24, 0], [0.45, 0], [0.53, 4], [0.61, 7], [0.69, 12]]),
+    shutdown: notes([[0, 12], [0.15, 7], [0.3, 4], [0.45, 0], [0.6, -5]]),
+  },
+  bloom: {
+    name: 'Bloom',
+    confirm: notes([[0, 3], [0.045, 7], [0.09, 10]]),
+    back: notes([[0, 10], [0.045, 7], [0.09, 3]]),
+    startup: notes([[0, -2], [0.11, 5], [0.22, 10], [0.33, 14], [0.44, 17], [0.58, 22, { v: 0.5 }]]),
+    reboot: notes([[0, 15], [0.09, 10], [0.18, 3], [0.42, 3], [0.51, 10], [0.6, 15]]),
+    shutdown: notes([[0, 15], [0.1, 12], [0.22, 7], [0.36, 3], [0.54, -2]]),
+  },
+  fanfare: {
+    name: 'Fanfare',
+    confirm: notes([[0, 3], [1 / 60, 7], [2 / 60, 10], [3 / 60, 15]]),
+    back: notes([[0, 15], [1 / 60, 10], [2 / 60, 7], [3 / 60, 3]]),
+    startup: notes([[0, 3], [0.1, 3], [0.15, 7], [0.25, 10], [0.35, 15]]),
+    reboot: notes([[0, 15], [0.05, 10], [0.1, 7], [0.15, 3], [0.2, -2], [0.35, -2], [0.4, 3], [0.45, 7], [0.5, 10], [0.55, 15]]),
+    shutdown: notes([[0, 15, { tie: true }], [0.7, -9]]),
+  },
+  chime: {
+    name: 'Chime',
+    confirm: notes([[0, 0], [0.035, 5]]),
+    back: notes([[0, 5], [0.035, 0]]),
+    startup: notes([[0, 0], [0.09, 7], [0.18, 12], [0.27, 19], [0.5, 12], [0.5, 16]]),
+    reboot: notes([[0, 19], [0.12, 12], [0.24, 7], [0.55, 7], [0.62, 12], [0.69, 19]]),
+    shutdown: notes([[0, 12], [0.2, 10], [0.4, 5], [0.6, 0]]),
+  },
+  ratchet: { name: 'Ratchet', ...ratchet() },
+  breath: {
+    name: 'Breath',
+    confirm: notes([[0, -10, { tie: true }], [0.15, 7]]),
+    back: notes([[0, 7, { tie: true }], [0.15, -10]]),
+    startup: notes([[0, -21, { tie: true }], [1, 6], [0.75, -7, { ring: true }], [0.75, 0, { ring: true }], [0.75, 5, { ring: true }]]),
+    reboot: notes([[0, 6, { tie: true }], [0.42, -16], [0.45, -16, { tie: true }], [0.87, 6]]),
+    shutdown: notes([[0, 5, { tie: true }], [1.1, -24]]),
+  },
+  echo: {
+    name: 'Echo',
+    confirm: notes([[0, -5], [0.11, 7]]),
+    back: notes([[0, 7], [0.11, -5]]),
+    startup: notes([[0, 0], [0.2, 0], [0.4, 7], [0.6, 5], [0.8, 12]]),
+    reboot: notes([[0, 7], [0.15, 0], [0.3, -5], [0.6, -5], [0.75, 7]]),
+    shutdown: notes([[0, 7], [0.25, 3], [0.5, 0], [0.75, -5]]),
+  },
+  abacus: {
+    name: 'Abacus',
+    confirm: notes([[0, 0], [0.035, 0], [0.105, 9]]),
+    back: notes([[0, 9], [0.035, 9], [0.105, 2]]),
+    startup: notes([[0, 0], [0.06, 4], [0.12, 7], [0.24, 12], [0.3, 7], [0.36, 12]]),
+    reboot: notes([[0, 12], [0.06, 9], [0.12, 5], [0.18, 0], [0.4, 0], [0.46, 5], [0.52, 9], [0.58, 12]]),
+    shutdown: notes([[0, 12], [0.07, 12], [0.14, 5], [0.28, 0], [0.42, -7]]),
+  },
+  beeper: {
+    name: 'Beeper',
+    confirm: notes([[0, 0], [0.06, 2], [0.09, 5]]),
+    back: notes([[0, 5], [0.06, 3], [0.09, 0]]),
+    startup: notes([[0, 0], [0.14, 0], [0.21, 0], [0.35, 7], [0.49, 12]]),
+    reboot: notes([[0, 12], [0.1, 12], [0.3, 0], [0.4, 0], [0.6, 12]]),
+    shutdown: notes([[0, 7], [0.15, 4], [0.3, 0], [0.6, -5]]),
+  },
+};
+export const TUNE_IDS = Object.keys(TUNES);
+// Each set's own tune, when the theme does not choose one.
+export const SET_TUNE = { tick: 'ratchet', soft: 'bloom', chip: 'fanfare', wood: 'steps', glass: 'chime', air: 'breath' };
+export const PHRASES = ['confirm', 'back', 'startup', 'reboot', 'shutdown'];
+
+// How long notes ring in each phrase, [others, the last], in seconds at
+// length 100 % (shutdown's grow from the first to the last).
+const PHRASE_TAU = { confirm: [0.045, 0.06], back: [0.045, 0.05], startup: [0.17, 0.23], reboot: [0.06, 0.13], shutdown: [0.07, 0.19] };
+const SET_TAU = {
+  soft: PHRASE_TAU,
+  wood: { confirm: [0.06, 0.075], back: [0.06, 0.07], startup: [0.12, 0.19], reboot: [0.07, 0.13], shutdown: [0.07, 0.19] },
+  glass: { confirm: [0.06, 0.075], back: [0.06, 0.07], startup: [0.19, 0.23], reboot: [0.07, 0.14], shutdown: [0.08, 0.2] },
+};
+// The phrase's notes in time order, with which are last and their gains.
+function laid(list, slot, taus = PHRASE_TAU) {
+  // A tie glides to the note after it in the tune's own order.
+  const targets = new Set(list.filter((n, i) => i > 0 && list[i - 1].tie));
+  const tied = (n) => (n.tie ? list[list.indexOf(n) + 1] : null);
+  const sorted = [...list].sort((a, b) => a.t - b.t || a.s - b.s);
+  const end = sorted[sorted.length - 1].t;
+  const k = sorted.length - 1 || 1;
+  return sorted.map((n, i) => {
+    const last = n.t === end || n.ring;
+    const shape = slot === 'startup' ? 0.6 + (0.4 * i) / k : slot === 'shutdown' ? 1 - (0.45 * i) / k : 1;
+    const [short, long] = taus[slot];
+    const tau = slot === 'shutdown' ? short + ((long - short) * i) / k : last ? long : short;
+    const vel = n.v === undefined ? 1 : n.v;
+    return { ...n, last, tau, vel, to: tied(n), target: targets.has(n), gain: shape * vel * (last && sorted.filter((m) => m.t === n.t).length > 1 ? 0.7 : 1) };
+  });
+}
+// The notes a tie glides into are not struck again.
+const struck = (ns) => ns.filter((n) => !n.target);
+
+// Melodic sets: each note in the set's voice.
+function voicePhrase(voice, taus) {
+  return (c, list, slot) => mix(struck(laid(list, slot, taus)).map((n) => [n.t, voice(c, n, n.tau, slot), n.gain]));
+}
+const PHRASE = {
+  soft: voicePhrase((c, n, tau, slot) => soft(c, n.s, tau, slot === 'startup' ? { attack: 0.02, glide: -1 } : {}), SET_TAU.soft),
+  wood: voicePhrase((c, n, tau) => marimba(c, n.s, tau), SET_TAU.wood),
+  glass: voicePhrase((c, n, tau) => glass(c, n.s, tau), SET_TAU.glass),
+  // Tick: a click per note; the last ones ring, a knock is a low thud.
+  tick: (c, list, slot) => {
+    const RING = { confirm: 0.025, back: 0.03, startup: 0.14, reboot: 0.09, shutdown: 0.06 };
+    const RUNG = { confirm: 0.012, back: 0.012, startup: 0.08, reboot: 0.05, shutdown: 0.03 };
+    const ev = [];
+    for (const n of struck(laid(list, slot))) {
+      const f = c.base * semis(n.s);
+      if (n.knock) ev.push([n.t, click(c, f, { q: 3, tau: 0.02, body: 0.9, gain: 0.7 })]);
+      else if (n.ring || n.last) ev.push([n.t, click(c, f, { q: slot === 'startup' || slot === 'reboot' ? 20 : 14, tau: n.last ? 0.01 : 0.006, gain: n.vel })], [n.t, ring(c, f, n.last ? RING[slot] : RUNG[slot], n.last ? 0.3 : 0.25)]);
+      else ev.push([n.t, click(c, f, { gain: n.vel })]);
+    }
+    return mix(ev);
+  },
+  // Chip: the notes become frames of 1/60 s, each held to the next; a
+  // chord is played as a fast arpeggio, a tie as a slide; long gaps rest.
+  chip: (c, list, slot) => {
+    const HOLD = { confirm: [5, 0.16], back: [4, 0.2], startup: [30, 0.032], reboot: [14, 0.065], shutdown: [20, 0.05] }[slot];
+    const sorted = laid(list, slot);
+    const groups = [];
+    for (const n of sorted.filter((m) => !m.target || !m.last)) {
+      const f = Math.round(n.t * 60);
+      if (groups.length && groups[groups.length - 1].f === f) groups[groups.length - 1].ns.push(n);
+      else groups.push({ f, ns: [n] });
+    }
+    const frames = [];
+    groups.forEach((g, gi) => {
+      const next = groups[gi + 1];
+      const to = g.ns[0].to;
+      // A slide runs to its note's time, quick at first and slowing
+      // (2^-k/10 of the way left after k frames).
+      const span = to ? Math.round(to.t * 60) - g.f : next ? next.f - g.f : HOLD[0];
+      for (let k = 0; k < span; k++) {
+        if (next && !to && span > 6 && k >= 3) {
+          frames.push([null, 0]);
+          continue;
+        }
+        const semi = to ? g.ns[0].s + ((to.s - g.ns[0].s) * (1 - pow2(-k / 10))) / (1 - pow2(-span / 10)) : g.ns[k % g.ns.length].s;
+        const fall = to ? 0.022 : next ? 0.08 : HOLD[1];
+        frames.push([semi, Math.max(0, g.ns[0].vel - (fall / c.d) * k)]);
+      }
+    });
+    const lead = pulse(c, frames, { vib: slot === 'startup' ? 0.2 : 0 });
+    const ev = [[0, lead]];
+    if (slot === 'startup') ev.push([7 * FRAME, pulse(c, frames.map(([s, v]) => [s, v * 0.35]), { duty: Math.min(0.5, c.duty + 0.2) })]);
+    if (slot === 'shutdown') ev.push([frames.length * FRAME - 0.05, lfsr(c, [0.4, 0.3, 0.2, 0.1, 0.05], 3000)]);
+    return mix(ev);
+  },
+  // Air: a tie is a swish from one note to the next; a note on its own is a
+  // whistle (ringing in start-up and for ringing notes, a short puff else).
+  air: (c, list, slot) => {
+    const ns = laid(list, slot);
+    const f = (s) => c.base * semis(s);
+    const ev = [];
+    ns.forEach((n, i) => {
+      if (n.target) return;
+      const next = n.to;
+      if (next) {
+        const up = next.s > n.s;
+        ev.push([n.t, swish(c, f(n.s), f(next.s), next.t - n.t, { q: slot === 'startup' ? 3 : 2.6, attack: up ? (slot === 'startup' ? 0.65 : 0.55) : slot === 'shutdown' ? 0.15 : 0.25, whistle: (up ? 0.05 : 0.04) + (up ? 0.1 : 0.08) * c.b }), n.vel]);
+      } else if (n.ring || slot === 'startup') ev.push([n.t, whistle(c, [f(n.s)], 0.22), n.vel]);
+      else ev.push([n.t, mix([[0, swish(c, f(n.s) * 0.94, f(n.s) * 1.06, 0.06, { q: 4, attack: 0.3, whistle: 0.2 })], [0, whistle(c, [f(n.s)], n.tau)]]), n.vel]);
+    });
+    return mix(ev);
+  },
+};
+
+// The notes of a phrase as played: [{ t, s }] in time order, with times on
+// the frames of 1/60 s for the chip set. Null for sounds that are not tunes.
+export function soundScore(name, settings) {
+  if (!PHRASES.includes(name)) return null;
+  const s = soundSettings(settings);
+  const tune = TUNES[s.tune];
+  return [...tune[name]]
+    .sort((a, b) => a.t - b.t || a.s - b.s)
+    .map((n) => ({ t: s.set === 'chip' ? Math.round(n.t * 60) / 60 : n.t, s: n.s }));
+}
+
 // ---------------------------------------------------------------- finishing
 
 // A small room (four damped combs into two all-passes), mono.
 function room(x, amount, d) {
-  const tail = len((0.12 + 0.4 * amount) * Math.sqrt(d));
+  const tail = len((0.12 + 0.4 * amount) * dsqrt(d));
   const n = x.length + tail;
   const out = new Float64Array(n);
   const fb = 0.6 + 0.26 * amount;
@@ -605,12 +774,36 @@ export function loudness(x, scale = 1) {
   const w = len(LOUD_WINDOW);
   let sum = 0;
   let best = 0;
-  const v = (i) => (i >= 0 && i < x.length ? (x[i] * scale) ** 2 : 0);
+  const v = (i) => (i >= 0 && i < x.length ? x[i] * scale * (x[i] * scale) : 0);
   for (let i = 0; i < x.length + w; i++) {
     sum += v(i) - v(i - w);
     if (sum > best) best = sum;
   }
-  return best > 0 ? 10 * Math.log10(best / w) : -Infinity;
+  return best > 0 ? (10 * dlog(best / w)) / LN10 : -Infinity;
+}
+
+// A handheld's small speaker, as the loudness measure hears it: a
+// second-order high-pass at 800 Hz (Q 0.9, a slight resonance) and a
+// second-order low-pass at 7 kHz, and the ear's A-weighting, which over
+// that band is a first-order high-pass at 738 Hz. Sounds are matched on what
+// comes out of it, so a low sound is not the one that vanishes on the
+// console.
+export const SPEAKER = { hp: 800, hpQ: 0.9, lp: 7000, lpQ: 0.707, ear: 737.9 };
+export function speakerLoudness(x, scale = 1) {
+  const y = Float64Array.from(x, (v) => v * scale);
+  filter(y, biquad('hp', SPEAKER.hp, SPEAKER.hpQ));
+  filter(y, biquad('lp', SPEAKER.lp, SPEAKER.lpQ));
+  // First-order high-pass (bilinear): y = a (y1 + x - x1).
+  const k = dtan((PI * SPEAKER.ear) / R);
+  const a = 1 / (1 + k);
+  let x1 = 0, y1 = 0;
+  for (let i = 0; i < y.length; i++) {
+    const v = y[i];
+    y1 = a * (y1 + v - x1);
+    x1 = v;
+    y[i] = y1;
+  }
+  return loudness(y);
 }
 
 function finish(x, s, name) {
@@ -636,7 +829,7 @@ function finish(x, s, name) {
   // Loudness to the slot's target, then a look-ahead limiter that keeps
   // every sample under the ceiling.
   const target = LOUD_AT_ZERO + s.level + SLOT_LEVEL[name];
-  const g = dB(target - loudness(x));
+  const g = dB(target - speakerLoudness(x));
   for (let i = 0; i < n; i++) x[i] *= g;
   limit(x, dB(CEILING_DB) * 0.995);
   // Raised-cosine fades: 1.5 ms in, 6 ms out (a quarter of the slot's longest
@@ -695,7 +888,7 @@ export function renderSound(name, settings) {
     duty: 0.5 - 0.375 * b,
     rnd: noise(seedOf(`${s.set}/${name}`)),
   };
-  const x = finish(set[name](c), s, name);
+  const x = finish(PHRASES.includes(name) ? PHRASE[s.set](c, TUNES[s.tune][name], name) : set[name](c), s, name);
   const out = new Int16Array(x.length);
   for (let i = 0; i < x.length; i++) out[i] = Math.max(-32767, Math.min(32767, Math.round(x[i] * 32767)));
   return out;
@@ -742,10 +935,15 @@ export function soundFacts(samples, rate = SFX_RATE) {
   }
   return {
     seconds: samples.length / rate,
-    peak: peak > 0 ? 20 * Math.log10(peak) : -Infinity,
-    loud: loudness(x),
+    peak: peak > 0 ? (20 * dlog(peak)) / LN10 : -Infinity,
+    loud: speakerLoudness(x),
+    flat: loudness(x),
     dc: samples.length ? sum / samples.length : 0,
     first: samples[0],
     last: samples[samples.length - 1],
   };
 }
+
+// The oscillators and noise sources, for tests/sounds.test.mjs to hold to
+// their own properties (a pulse averages zero, noise has no offset).
+export const PRIMITIVES = { pulse, lfsr, swish, burst, noise, partials, FRAME };

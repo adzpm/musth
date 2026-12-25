@@ -616,6 +616,7 @@
   "sound": {
     "on": true,
     "set": "chip",
+    "tune": "fanfare",
     "level": -4,
     "pitch": 0,
     "length": 110,

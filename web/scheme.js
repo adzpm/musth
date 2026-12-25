@@ -10,7 +10,7 @@ import { fontById } from './fonts.js';
 import { GLYPHS } from './glyphs.js';
 import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
 import { wavRebuild, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
-import { SET_IDS, SOUND_DEFAULTS, soundSettings, soundWav } from './sfx.js';
+import { SET_IDS, TUNE_IDS, SOUND_DEFAULTS, soundSettings, soundWav } from './sfx.js';
 import { FONTS } from './fonts.js';
 import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
@@ -103,17 +103,20 @@ function bytesBase64(bytes) {
 }
 // The theme's sounds (sfx.js): `on` false writes no sound at all; `set` is a
 // built-in set or 'none' (only your own files, as before built-in sets);
-// level, pitch, length, brightness and space shape the whole set; `silent`
+// `tune` the signatures' and the confirm and back pair's tune ('' for the
+// set's own); level, pitch, length, brightness and space shape the whole set; `silent`
 // lists the sounds left out on purpose. Your own WAVs are t.sounds and win
 // over the set.
 export function defaultSound() {
-  return { on: true, set: 'none', level: SOUND_DEFAULTS.level, pitch: SOUND_DEFAULTS.pitch, length: SOUND_DEFAULTS.length, bright: SOUND_DEFAULTS.bright, space: SOUND_DEFAULTS.space, silent: [] };
+  return { on: true, set: 'none', tune: '', level: SOUND_DEFAULTS.level, pitch: SOUND_DEFAULTS.pitch, length: SOUND_DEFAULTS.length, bright: SOUND_DEFAULTS.bright, space: SOUND_DEFAULTS.space, silent: [] };
 }
 function cleanSound(v) {
   const out = defaultSound();
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   if (typeof v.on === 'boolean') out.on = v.on;
   if (v.set === 'none' || SET_IDS.includes(v.set)) out.set = v.set;
+  // '' plays the set's own tune.
+  if (TUNE_IDS.includes(v.tune)) out.tune = v.tune;
   const s = soundSettings(v);
   for (const k of ['level', 'pitch', 'length', 'bright', 'space']) if (v[k] !== undefined) out[k] = s[k];
   if (Array.isArray(v.silent)) out.silent = SOUND_NAMES.filter((n) => v.silent.includes(n));

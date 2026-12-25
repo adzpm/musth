@@ -102,6 +102,60 @@ export function spectralFacts(samples, rate = SFX_RATE) {
   };
 }
 
+// The stated speaker model of the audibility test, independent of the
+// page's own loudness measure (web/sfx.js speakerLoudness, biquads in time):
+// here in frequency, with A-weighting on top. A handheld's micro-speaker:
+// a second-order high-pass at 800 Hz (Q 0.9) and a second-order low-pass at
+// 7 kHz (Q 0.707). Returns the A-weighted level of the loudest 100 ms
+// through the speaker (dBFS), and the share of the energy between 500 Hz
+// and 6 kHz, the band such a speaker reproduces.
+export const SPEAKER_MODEL = { hp: 800, hpQ: 0.9, lp: 7000, lpQ: 0.707, window: 0.1, band: [500, 6000] };
+function aWeight(f) {
+  if (f <= 0) return 0;
+  const f2 = f * f;
+  const ra = (12194 ** 2 * f2 * f2) / ((f2 + 20.6 ** 2) * Math.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2));
+  return (ra / 0.7943282347242815) ** 2;
+}
+function speakerGain(f) {
+  const { hp, hpQ, lp, lpQ } = SPEAKER_MODEL;
+  const h = f / hp;
+  const l = f / lp;
+  return (h ** 4 / ((1 - h * h) ** 2 + (h / hpQ) ** 2)) * (1 / ((1 - l * l) ** 2 + (l / lpQ) ** 2));
+}
+export function speakerFacts(samples, rate = SFX_RATE) {
+  const x = Float64Array.from(samples, (v) => v / 32767);
+  let size = 2;
+  while (size < x.length * 2 + 2) size *= 2;
+  const re = new Float64Array(size);
+  const im = new Float64Array(size);
+  re.set(x);
+  fft(re, im);
+  let total = 0;
+  let band = 0;
+  for (let k = 0; k <= size / 2; k++) {
+    const f = (k * rate) / size;
+    const e = re[k] * re[k] + im[k] * im[k];
+    total += e;
+    if (f >= SPEAKER_MODEL.band[0] && f < SPEAKER_MODEL.band[1]) band += e;
+  }
+  for (let k = 0; k < size; k++) {
+    const f = (Math.min(k, size - k) * rate) / size;
+    const g = Math.sqrt(aWeight(f) * speakerGain(f));
+    re[k] *= g;
+    im[k] *= -g;
+  }
+  fft(re, im);
+  const w = Math.max(1, Math.round(SPEAKER_MODEL.window * rate));
+  let sum = 0;
+  let best = 0;
+  for (let i = 0; i < x.length + w; i++) {
+    const v = (j) => (j >= 0 && j < x.length ? re[j] / size : 0);
+    sum += v(i) ** 2 - v(i - w) ** 2;
+    best = Math.max(best, sum);
+  }
+  return { level: best > 0 ? 10 * Math.log10(best / w) : -Infinity, inBand: total ? band / total : 0 };
+}
+
 // ---------------------------------------------------------------- pictures
 
 function crc32(buf) {
@@ -205,7 +259,7 @@ body{font:14px/1.4 system-ui,sans-serif;margin:24px;background:#f6f4ef;color:#22
 table{border-collapse:collapse;margin:8px 0 16px}td,th{padding:3px 8px;border-bottom:1px solid #ddd;text-align:right;vertical-align:middle}td:first-child,th:first-child{text-align:left}
 img{display:block;image-rendering:pixelated}.note{color:#666}nav a{margin-right:10px}
 </style><h1>musth built-in sounds</h1>
-<p>Each picture: the waveform on a two-second scale (red dots: the −1 dBFS ceiling) over a spectrogram from 0 to 11 kHz (green dots at 300 Hz and 7 kHz). Loudness is the loudest 50 ms, in dBFS. Rate ${SFX_RATE} Hz, mono, 16-bit; the WAVs are next to this page.</p><nav>`;
+<p>Each picture: the waveform on a two-second scale (red dots: the −1 dBFS ceiling) over a spectrogram from 0 to 11 kHz (green dots at 300 Hz and 7 kHz). Loudness is the loudest 50 ms as a handheld speaker plays it (web/sfx.js speakerLoudness), in dBFS. Rate ${SFX_RATE} Hz, mono, 16-bit; the WAVs are next to this page.</p><nav>`;
   html += groups.map((g) => `<a href="#${esc(g.dir)}">${esc(g.title.split(' (')[0])}</a>`).join('') + '</nav>';
   for (const g of groups) {
     await mkdir(join(outDir, g.dir), { recursive: true });

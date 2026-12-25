@@ -401,6 +401,7 @@
   "sound": {
     "on": true,
     "set": "tick",
+    "tune": "ratchet",
     "level": -4,
     "pitch": 2,
     "length": 70,

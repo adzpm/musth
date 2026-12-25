@@ -421,6 +421,7 @@
   "sound": {
     "on": true,
     "set": "soft",
+    "tune": "bloom",
     "level": -5,
     "pitch": 5,
     "length": 75,
