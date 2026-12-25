@@ -63,11 +63,16 @@ one of these:
 - **Exact**: ported from the C code the console runs and checked bit for
   bit against that code (`tests/vectors/`): text rasterisation
   (stb_truetype), text layout (LVGL's line breaking and dots), LVGL's
-  corner and border shapes and gradient strips, and SVG icons (plutosvg and
-  plutovg), for the SVG features the port reads.
-- **Derived**: read from the frontend's source and checked against captures
-  of a real console where one shows it: where labels and icons are centred,
-  the focused row's fill, and the screen's own gradient.
+  corner and border shapes and gradient strips, SVG icons (plutosvg and
+  plutovg) for the SVG features the port reads, and TrueType and OpenType
+  (CFF) outlines.
+- **Derived**: read from the frontend's and LVGL's source and checked
+  against captures of a real console where one shows it: where labels and
+  icons are centred, the focused row's fill, the screen's own gradient, how
+  a content list scrolls and dims the rows cut off at its edges, how the
+  counter reads its separator, the help window's layout, and how gradient
+  backgrounds are drawn (opaque, rounded ones in parts; no capture shows a
+  gradient cell yet).
 - **Fitted**: how the console's GPU rounds a blended pixel (fitted to screen
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
@@ -940,10 +945,10 @@ guarantee, do not use on untrusted font files". So:
   count, and a sane line height for the em size;
 - every own font must also be quick enough to draw: the work of drawing
   each character the page may draw, at the largest size it draws text, is
-  estimated from the outlines (`web/exact/stbtt.js` `fontDrawWork`), and a
-  font past the limit for one letter or for all of them is refused (the
-  console would take seconds per letter). The bundled fonts come in at
-  about a tenth of it;
+  estimated from the outlines, TrueType or CFF (`web/exact/stbtt.js`
+  `fontDrawWork`), and a font past the limit for one letter or for all of
+  them is refused (the console would take seconds per letter). The bundled
+  fonts come in at about a tenth of it;
 - a font picked in the page with the file chooser is taken after the check;
 - a font inside an opened theme file, or in the draft the browser kept, is
   not taken silently: the page asks, naming the font, and leaving it out is
@@ -985,7 +990,9 @@ shows nothing there.
 
 The code is MIT (`LICENSE`). The bundled fonts are under the SIL Open Font
 License 1.1, each with its licence file beside it in `web/fonts/<id>/`, and
-so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`.
+so are the fonts the tests use, unmodified, in `tests/fonts/<id>/`, except
+`tests/fonts/musth-cff/`: two small fonts made for the tests
+(`tools/exact/cff-test-font.py`), under the code's licence.
 `web/exact/` re-implements rules of LVGL (MIT) and stb_truetype (public
 domain), whose notices are in `web/exact/LICENSE-LVGL.txt`, and of plutosvg
 and plutovg (MIT), whose notice is in `web/exact/LICENSE-plutovg.txt`.

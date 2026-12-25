@@ -2,8 +2,7 @@
 // modified copy its own family name. The SIL Open Font License does not let
 // a modified font keep a Reserved Font Name, so the scaled "panel" copy is
 // renamed (name IDs 1, 3, 4, 6 and, where present, 16, 17, 18, 21, 22).
-
-import { fontDrawWork, GLYPH_WORK, FONT_WORK } from './exact/stbtt.js';
+import { cffWithinBudget, fontDrawWork, GLYPH_WORK, FONT_WORK } from './exact/stbtt.js';
 
 const RENAMED = new Set([1, 3, 4, 6, 16, 17, 18, 21, 22]);
 
@@ -633,11 +632,17 @@ export function fontInfo(bytes) {
   if (metrics < 1 || metrics > glyphs) throw new Error('its hhea table counts more metrics than glyphs');
   reader(b, v, t.hmtx, 'hmtx').need(4 * metrics + 2 * (glyphs - metrics));
   if (truetype) checkGlyf(b, v, t, glyphs, locaFormat === 1);
-  else checkCff(b, v, t['CFF '], glyphs);
+  else {
+    checkCff(b, v, t['CFF '], glyphs);
+    // Every charstring is run once, within the work the drawing allows
+    // (exact/stbtt.js): subroutines that call each other many times over can
+    // make a small table take minutes and gigabytes to draw.
+    if (!cffWithinBudget(b)) throw new Error('its CFF outlines take far more work to draw than a font needs');
+  }
   checkCmap(b, v, t.cmap, glyphs);
   if (t.kern) checkKern(b, v, t.kern);
   if (t.GPOS) checkGpos(b, v, t.GPOS);
-  if (truetype) checkDrawWork(b);
+  checkDrawWork(b);
   let family = '';
   try {
     const names = readNames(b);

@@ -79,7 +79,7 @@ cc -O1 -ffp-contract=off -w -include "$here/libm-shim.h" -DPLUTOVG_BUILD -DPLUTO
 
 sum() { shasum -a 256 | cut -d' ' -f1; }
 # The bundled fonts, and fonts kept for the tests only (tests/fonts/).
-fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf | sort)
+fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf tests/fonts/*/*.otf | sort)
 {
   printf '{\n  "stb_truetype": "%s",\n  "outputs": {\n' "$STB_COMMIT"
   first=1
@@ -97,6 +97,9 @@ fonts=$(cd "$repo" && ls web/fonts/*/*.ttf tests/fonts/*/*.ttf | sort)
   printf '{\n  "lvgl": "%s",\n  "outputs": {\n' "$LVGL_TAG"
   printf '    "shapes": "%s"' "$("$tmp/lvgl-ref" | sum)"
   for rel in $fonts; do
+    # The CFF operator font has ten letters: text layout with letters a font
+    # lacks depends on the console's fallback fonts, not on these rules.
+    case "$rel" in tests/fonts/musth-cff/*) continue ;; esac
     for size in 20 25; do
       printf ',\n    "text:%s@%s": "%s"' "$rel" "$size" "$("$tmp/lvgl-ref" "$repo/$rel" "$size" | sum)"
     done

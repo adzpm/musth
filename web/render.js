@@ -3,7 +3,7 @@
 // 2606.0 frontend draws for the main menu, a content list and a settings list.
 
 import { builtInIcon, iconSvg, filledSvg } from './icons.js';
-import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE } from './scheme.js';
+import { layout, SCREEN, motionOn, col, effectiveWall, slotOfScreen, PANEL_DEFAULT_SIZE, COUNTER_SEPARATOR, iniRead } from './scheme.js';
 import { paintMotion } from './motion.js';
 import { sceneOps, templateLayers, MENU_ITEMS, decorOps, splashOps } from './scene.js';
 import { Painter, rgbOf } from './exact/painter.js';
@@ -393,7 +393,7 @@ function consoleFont(env, size, panel = false) {
       const src = panel && size !== PANEL_DEFAULT_SIZE ? scaleEm(bytes, PANEL_DEFAULT_SIZE / size) : bytes;
       f = tinyTtf(src, panel ? PANEL_DEFAULT_SIZE : size);
     } catch {
-      f = null; // outlines the port does not read yet (CFF): see label()
+      f = null; // a font stb_truetype would refuse: see label()
     }
     per.set(key, f);
   }
@@ -438,6 +438,7 @@ function label(ctx, env, text, size, x, top, h, color, align = 'left', maxW = In
   if (!font) return browserLabel(ctx, env, text, size, x, top, h, color, align, maxW);
   if (font.skipped) note(ctx, 'Some letters of this font are too large for the console’s glyph cache: the console leaves them out, and so does the preview.');
   heavyNote(ctx, font);
+  if (cps(text).some((c) => c >= 0x20 && c !== 0xf8ff && c !== 0x200c && !font.glyph(c))) note(ctx, 'This font lacks some letters of the text; the console takes them from its own fonts, which the preview leaves out.');
   if (env.fontOwn && font.info.gsub) note(ctx, 'Your font may change letters and their spacing on the console (it shapes text with ligatures, alternates and kerning); the preview shows them unchanged.');
   const tw = widthOf(font, cps(text));
   // A list row's label is aligned to the middle of the row (mid()); the
@@ -739,16 +740,34 @@ export function hintPositions(t, px, widths) {
   });
 }
 
-// muOS keeps the focused row in the middle of the list and scrolls by pixels,
-// so rows at the edges can be cut in half.
-function listScroll(L, n, focus) {
-  const pitch = L.content.itemH + L.content.rowGap;
-  const total = n * pitch - L.content.rowGap;
-  const view = L.content.panel * L.content.count;
-  if (total <= view) return 0;
-  const want = focus * pitch + L.content.itemH / 2 - view / 2;
-  return Math.round(Math.max(0, Math.min(total - view, want)));
+// Where a list scrolls to (common/ui/nav.c update_scroll_position): the
+// focused row is kept in the middle, in whole rows of the panel pitch
+// (a half row with an even count), and the end stops at the last full page.
+export function listScroll(L, n, focus) {
+  const count = L.content.count;
+  if (n <= count) return 0;
+  const half = (count - 1) / 2;
+  let rows = focus > half ? focus - half : 0;
+  if (focus >= n - half - 1) rows = n - count;
+  return Math.round(rows * L.content.panel);
 }
+
+// Opacity of a row peeking in at the top or bottom of a scrolled list
+// (theme PEEK_OPACITY, which musth does not set).
+export const PEEK_OPACITY = 48;
+
+// A row's opacity in a list panel (nav.c blank_overflow_rows, with its 2 px
+// grace): hidden outside the panel, PEEK_OPACITY where it is cut off.
+export function rowOpacity(y, h, panelY, panelH) {
+  const y2 = y + h - 1, p1 = panelY, p2 = panelY + panelH - 1;
+  if (y2 <= p1 + 2 || y >= p2 - 2) return 0;
+  if (y < p1 - 2 || y2 > p2 + 2) return PEEK_OPACITY;
+  return 255;
+}
+
+// The opacity LVGL 8.4 multiplies into every part an object draws
+// (lv_obj_get_style_opa_recursive: (255 * opa) >> 8 below LV_OPA_MAX).
+export const styleOpaOf = (opa) => (opa >= 253 ? 255 : (255 * opa) >> 8);
 
 function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   const { itemH } = L.content;
@@ -767,71 +786,79 @@ function drawList(ctx, t, L, env, items, group, listWidth, focus) {
   ctx.clipRect(0, L.content.y, SCREEN.w, view);
   items.forEach(([glyph, text], index) => {
     const y = L.content.y + index * pitch - scroll;
-    if (y + itemH < L.content.y || y > L.content.y + view) return;
-    const focused = index === focus;
-    const w = focused ? L.list.markFocus : L.list.markItem;
-    const dx = w;
-    let x = L.list.x;
-    let width = listWidth;
-    if (fit) {
-      width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
-      x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+    const opa = rowOpacity(y, itemH, L.content.y, view);
+    if (!opa) return;
+    const was = ctx.opa;
+    ctx.opa = styleOpaOf(opa);
+    drawRow();
+    ctx.opa = was;
+    function drawRow() {
+      const focused = index === focus;
+      const w = focused ? L.list.markFocus : L.list.markItem;
+      const dx = w;
+      let x = L.list.x;
+      let width = listWidth;
+      if (fit) {
+        width = Math.min(Math.ceil(L.list.textX + textWidth(ctx, env, text, t.font.list, true) + L.list.textPadRight), listWidth - 2 * L.list.markItem);
+        x = L.list.align === 'center' ? Math.floor(L.list.x + (SCREEN.w - width) / 2) : SCREEN.w + L.list.x - width;
+      }
+      // One object whose focused state replaces its background: the focus
+      // fill is drawn instead of the item fill, not over it.
+      if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
+      else fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
+      hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
+      if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
+      else if (col(t, 'item.markAlpha') > 0) {
+        borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'), col(t, 'item.markAlpha'));
+      }
+      if (t.list.glyphs) {
+        const gs = L.list.glyphSize;
+        drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
+        hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
+      }
+      const tx = x + dx + L.list.textX;
+      const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
+      const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
+      const tw = textWidth(ctx, env, text, t.font.list, true);
+      // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
+      // text moves down by the padding and loses as much at the bottom; a
+      // wrapping label grows instead and, centred in the row, moves by half.
+      const pad = L.list.textPadTop;
+      const wrapMode = t.list.longNames === 'wrap';
+      // label() centres a row's line as LVGL does (LEFT_MID, mid()).
+      const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
+      const lineH = lineHeightOf(env, t.font.list, true);
+      const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
+      ctx.save();
+      if (pad > 0 && !wrapMode) {
+        ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
+      }
+      if (tw > avail && wrapMode) {
+        wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail, true);
+      } else if (tw > avail && focused && env.now !== undefined) {
+        // The console's default name scrolling: bounce at 60 px/s with a 2 s
+        // pause at each end (Interface Options can change or stop it).
+        env.animating = true;
+        const d = tw - avail + 4;
+        const move = (d / 60) * 1000;
+        const cycle = 2 * (2000 + move);
+        const ph = env.now % cycle;
+        const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
+        ctx.clipRect(tx, y, avail, itemH);
+        label(ctx, env, text, t.font.list, tx - Math.round(off), ty, itemH, colour, 'left', Infinity, true);
+      } else {
+        label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail, true);
+      }
+      ctx.restore();
     }
-    // One object whose focused state replaces its background: the focus
-    // fill is drawn instead of the item fill, not over it.
-    if (focused) fillBox(ctx, x, y, width, itemH, r, col(t, 'focusItem.fill'), t.list.focusFill);
-    else fillBox(ctx, x, y, width, itemH, r, col(t, 'item.fill'), t.list.panelAlpha);
-    hit(focused ? 'focusItem' : 'item', x, Math.max(y, L.content.y), width, Math.min(itemH, L.content.y + view - y));
-    if (focused) borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'focusItem.mark'));
-    else if (col(t, 'item.markAlpha') > 0) {
-      borderBox(ctx, x, y, width, itemH, r, t.list.mark, w, col(t, 'item.mark'), col(t, 'item.markAlpha'));
-    }
-    if (t.list.glyphs) {
-      const gs = L.list.glyphSize;
-      drawGlyph(ctx, t, group, glyph, x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, focused ? col(t, 'listIcon.focus') : col(t, 'listIcon.normal'), gs, col(t, 'listIcon.normal'));
-      hit('icon', x + dx + L.list.glyphX, y + dy + Math.floor((itemH - gs) / 2), gs, gs, { group, name: glyph, focused });
-    }
-    const tx = x + dx + L.list.textX;
-    const avail = fit ? width - L.list.textX : width - L.list.textX - L.list.textPadRight;
-    const colour = focused ? col(t, 'focusItem.text') : col(t, 'item.text');
-    const tw = textWidth(ctx, env, text, t.font.list, true);
-    // FONT_LIST_PAD_TOP: a scrolling-mode label is one line tall, so the
-    // text moves down by the padding and loses as much at the bottom; a
-    // wrapping label grows instead and, centred in the row, moves by half.
-    const pad = L.list.textPadTop;
-    const wrapMode = t.list.longNames === 'wrap';
-    // label() centres a row's line as LVGL does (LEFT_MID, mid()).
-    const ty = y + dy + (wrapMode ? Math.floor(pad / 2) : pad);
-    const lineH = lineHeightOf(env, t.font.list, true);
-    const lineTop = y + dy + Math.floor((itemH - lineH) / 2);
-    ctx.save();
-    if (pad > 0 && !wrapMode) {
-      ctx.clipRect(0, lineTop + pad, SCREEN.w, lineH - pad + 1);
-    }
-    if (tw > avail && wrapMode) {
-      wrapLabel(ctx, env, text, t.font.list, tx, ty, itemH, colour, avail, true);
-    } else if (tw > avail && focused && env.now !== undefined) {
-      // The console's default name scrolling: bounce at 60 px/s with a 2 s
-      // pause at each end (Interface Options can change or stop it).
-      env.animating = true;
-      const d = tw - avail + 4;
-      const move = (d / 60) * 1000;
-      const cycle = 2 * (2000 + move);
-      const ph = env.now % cycle;
-      const off = ph < 2000 ? 0 : ph < 2000 + move ? ((ph - 2000) / move) * d : ph < 4000 + move ? d : d - ((ph - 4000 - move) / move) * d;
-      ctx.clipRect(tx, y, avail, itemH);
-      label(ctx, env, text, t.font.list, tx - Math.round(off), ty, itemH, colour, 'left', Infinity, true);
-    } else {
-      label(ctx, env, text, t.font.list, tx, ty, itemH, colour, 'left', avail, true);
-    }
-    ctx.restore();
   });
   ctx.restore();
 }
 
 // The "3 / 12" badge in content lists: list font, right-aligned under the header.
 function drawCounter(ctx, t, L, env, focus, n) {
-  const text = `${focus + 1} / ${n}`;
+  // muxshare.c: "%d%s%d" with the separator as the console read it from the theme.
+  const text = `${focus + 1}${iniRead(COUNTER_SEPARATOR)}${n}`;
   const size = t.font.list;
   const box = lineBox(env.metrics, size);
   const k = L.counter;
@@ -1144,20 +1171,27 @@ function hline(ctx, x, y, w, colour, a) {
 // A row of footer-style hints (glyph + text), centred in [x, x + w].
 // Inside the help window and dialogs the text uses the screen (list) font,
 // not the footer's.
-function hintRow(ctx, t, env, items, x, y, w, h) {
+// `items`: [glyph, text] pairs, or a number for room taken by something
+// not drawn. `textY`: where the text's line starts, if not centred in the row.
+function hintRow(ctx, t, env, items, x, y, w, h, textY = null) {
   // Hidden hints have zero glyph and text alpha, which collapses them.
   if (t.footer.hints === 'hidden') return;
   const size = t.font.list;
   const px = L_hint(t);
   const sp = t.geo.hintSpacing;
-  const parts = items.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
-  const total = parts.reduce((n, p) => n + sp + px + 6 + p.w + sp, 0);
+  const parts = items.map((it) => (typeof it === 'number' ? { space: it } : { g: it[0], text: it[1], w: textWidth(ctx, env, it[1], size) }));
+  const total = parts.reduce((n, p) => n + (p.space ?? sp + px + 6 + p.w + sp), 0);
   let cx = x + Math.floor((w - total) / 2);
   for (const p of parts) {
+    if (p.space !== undefined) {
+      cx += p.space;
+      continue;
+    }
     cx += sp;
     drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
     cx += px + 6;
-    label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    if (textY === null) label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
+    else label(ctx, env, p.text, size, cx, textY, lineHeightOf(env, size), col(t, `hint.${p.g}.text`), 'left');
     cx += p.w + sp;
   }
 }
@@ -1192,9 +1226,20 @@ function drawMessage(ctx, t, L, env) {
 }
 
 // The help window: a fixed dark veil, then a window at 90% of the screen.
-function drawHelp(ctx, t, L, env) {
+// The help texts: musth's own sample text, of the same length and in as
+// many paragraphs as the frontend's for that screen, so the window lays it
+// out as it would (lines, and whether the Scroll hint stays). The console
+// shows its own words, and the preview says so.
+const HELP = {
+  main: { title: 'Explore Content', text: 'Sample text: on the console, this window holds the help for the focused items.\n\nHere musth shows a sample of the same length, so the lines fall the same.' },
+  content: { title: TITLES.content, text: 'Sample text. On the console, this window explains the screen behind it, in words the frontend has for it; musth shows a text of the same length, so the lines wrap as they would.\n\nWords wrap where LVGL would wrap them, in this font and size, and when the text grows too long for the window, the Scroll hint shows up as well.\n\nWhat the console says is its own wording: bring up this window on the device to read it, with the menu and theme set up as you like.' },
+};
+
+function drawHelp(ctx, t, L, env, screen) {
   const o = L.overlay;
   dim(ctx, 155);
+  // The veil panel has a 1 px black border at the same opacity.
+  borderBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, 'full', 1, '#000000', 155);
   const w = Math.round(SCREEN.w * 0.9);
   const h = Math.round(SCREEN.h * 0.9);
   const x = mid(SCREEN.w, w);
@@ -1206,22 +1251,56 @@ function drawHelp(ctx, t, L, env) {
   const padX = Math.round(SCREEN.w * 0.025);
   const inner = w - 4 - 2 * padX;
   const ix = x + 2 + padX;
-  const titleH = box.height + 16;
-  // The help window's header is the screen's title (module/muxplore.c uses muxplore.title).
-  label(ctx, env, TITLES.content, size, x + w / 2, y + 2 + 8, box.height, col(t, 'help.title'), 'center', inner);
+  // What the frontend shows: over Explore its own help under the screen's
+  // title (module/muxplore.c, muxplore.title); elsewhere the main menu's
+  // help for its Explore item, titled with the item (muxlaunch).
+  const own = HELP[screen === 'content' ? 'content' : 'main'];
+  note(ctx, 'The help text is a sample of the same length; the console shows its own words.');
+  // The title label has 8 px padding above and below and a 1 px bottom
+  // border, which LVGL counts on every side of the content area.
+  const titleH = box.height + 16 + 2;
+  label(ctx, env, own.title, size, x + w / 2, y + 2 + 1 + 8, box.height, col(t, 'help.title'), 'center', inner);
   hline(ctx, ix, y + 2 + titleH - 1, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
-  const text = 'Content on your storage cards can be found and launched here. Folders open into lists, and the last place you were is remembered.';
-  const lines = wrapLines(ctx, env, text, size, inner);
+  const text = own.text;
   const gap = Math.round(SCREEN.h * 0.03);
-  let ty = y + 2 + titleH + gap;
+  const lines = wrapLines(ctx, env, text, size, inner);
+  // The hint bar: 8 px padding above and below and a 1 px top border, again
+  // counted on both sides, around its tallest hint. A hint label has twice
+  // the footer text paddings above and below. With the hints hidden their
+  // labels are 0 px wide, so each wraps one letter to a line.
+  const lh = lineHeightOf(env, size);
+  const textPad = 2 * (t.geo.footerTextPadTop + t.geo.footerTextPadBottom);
+  const hidden = t.footer.hints === 'hidden';
+  const place = (scroll) => {
+    const texts = scroll ? ['Scroll', 'Close'] : ['Close'];
+    const labelH = (hidden ? Math.max(...texts.map((s) => cps(s).length)) : 1) * lh + textPad;
+    const hintH = hidden ? labelH : Math.max(L_hint(t), labelH);
+    const ey = y + h - 2 - (hintH + 16 + 2);
+    // The text panel takes the height left between the title and the bar.
+    const cy = y + 2 + titleH + gap;
+    return { labelH, hintH, ey, cy, ch: ey - gap - cy };
+  };
+  // nav.c show_info_box: the window is laid out with the Scroll hint as it
+  // stands (shown, the first time), and the hint stays only if the text then
+  // runs past its panel.
+  const first = place(true);
+  const scroll = lines.length * lh + (lines.length - 1) * 5 > first.ch;
+  const { labelH, hintH, ey, cy, ch } = scroll ? first : place(false);
+  ctx.save();
+  ctx.clipRect(ix, cy, inner, ch);
+  let ty = cy;
   for (const ln of lines) {
     label(ctx, env, ln, size, ix, ty, box.height, col(t, 'help.text'), 'left');
     ty += box.height + 5;
   }
-  const extraH = Math.max(L_hint(t), lineBox(env.metrics, t.font.list).height) + 16;
-  const ey = y + h - 2 - extraH;
+  ctx.restore();
   hline(ctx, ix, ey, inner, col(t, 'help.border'), col(t, 'help.borderAlpha'));
-  hintRow(ctx, t, env, [['b', 'Close']], ix, ey + 1, inner, extraH - 1);
+  // Before Close the bar keeps the "Preview" hint with its glyph hidden and
+  // its text emptied (muxshare.c), so only the label's right padding, the
+  // hint spacing, still takes room.
+  const textY = ey + 1 + 8 + Math.trunc((hintH - labelH) / 2) + 2 * t.geo.footerTextPadTop;
+  const items = [...(scroll ? [['ud', 'Scroll']] : []), t.geo.hintSpacing, ['b', 'Close']];
+  hintRow(ctx, t, env, items, ix, ey + 1 + 8, inner, hintH, textY);
   hit('ovHelp', x, y, w, h);
 }
 
@@ -1462,9 +1541,9 @@ function chargeWallpaper(ctx, t, env) {
   if (a > 0) fillBox(ctx, 0, 0, SCREEN.w, SCREEN.h, 0, col(t, 'boxart.tint'), a);
 }
 
-function drawOverlay(ctx, t, L, env, kind) {
+function drawOverlay(ctx, t, L, env, kind, screen) {
   if (kind === 'message') drawMessage(ctx, t, L, env);
-  else if (kind === 'help') drawHelp(ctx, t, L, env);
+  else if (kind === 'help') drawHelp(ctx, t, L, env, screen);
   else if (kind === 'dialog') drawDialog(ctx, t, L, env);
   else if (kind === 'volume' || kind === 'brightness') drawBar(ctx, t, L, env, kind);
   else if (kind === 'progress') drawProgress(ctx, t, L, env);
@@ -1647,7 +1726,7 @@ function drawScreenIn(ctx, theme, screen, env) {
   }
   drawHeader(ctx, t, L, env, screen);
   drawFooter(ctx, t, L, env, screen, focus);
-  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay);
+  if (env.overlay && env.overlay !== 'none') drawOverlay(ctx, t, L, env, env.overlay, screen);
   ctx.restore();
   regions = null;
 }

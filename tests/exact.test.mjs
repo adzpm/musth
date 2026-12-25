@@ -62,12 +62,13 @@ function refOutput(font) {
   return lines.join('\n') + '\n';
 }
 
-test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled font and size', async () => {
+test('glyph rasteriser prints what stb_truetype 1.26 prints, for every bundled font, a CFF font and every size', async () => {
   const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
   const entries = Object.entries(vectors.outputs);
   assert.ok(entries.length >= 40);
   // A legacy kern table (every bundled font kerns through GPOS).
   assert.ok(entries.some(([k]) => k.startsWith('tests/fonts/arvo/')), 'a font with a kern table is covered');
+  assert.ok(entries.some(([k]) => k.endsWith('.otf@20')), 'a CFF font is covered');
   const cache = new Map();
   for (const [key, want] of entries) {
     const [file, size] = key.split('@');
@@ -466,4 +467,141 @@ test('icons: curve work is counted, and a redraw stops at its time', async () =>
   }, 150), OutOfTime);
   assert.ok(drawn > 0, 'icons were drawn until the time ran out');
   assert.ok(performance.now() - t0 < 600, 'the redraw stopped at its time');
+});
+
+test('lists: scroll position, hidden and peeking rows as the frontend sets them', async () => {
+  const { listScroll, rowOpacity, styleOpaOf, PEEK_OPACITY } = await import('../web/render.js');
+  // nav.c update_scroll_position: the focus kept in the middle in panel
+  // pitches, half a pitch with an even row count, stopping at the last page.
+  const L = { content: { count: 8, panel: 48 } };
+  assert.deepEqual([0, 3, 4, 5, 13, 14, 17].map((f) => listScroll(L, 18, f)), [0, 0, 24, 72, 456, 480, 480]);
+  assert.equal(listScroll(L, 8, 7), 0);
+  const odd = { content: { count: 7, panel: 50 } };
+  assert.deepEqual([3, 4, 10, 11].map((f) => listScroll(odd, 12, f)), [0, 50, 250, 250]);
+  // nav.c blank_overflow_rows: a 2 px grace at each edge of the panel.
+  assert.equal(rowOpacity(46, 46, 46, 384), 255);
+  assert.equal(rowOpacity(3, 46, 46, 384), 0);
+  assert.equal(rowOpacity(4, 46, 46, 384), PEEK_OPACITY);
+  assert.equal(rowOpacity(43, 46, 46, 384), PEEK_OPACITY);
+  assert.equal(rowOpacity(44, 46, 46, 384), 255);
+  assert.equal(rowOpacity(43 + 384, 46, 46, 384), 0);
+  assert.equal(rowOpacity(46 + 384 - 46 + 3, 46, 46, 384), PEEK_OPACITY);
+  // LVGL 8.4 multiplies the style opacity into each part: (255 * 48) >> 8,
+  // then (47 * part) >> 8 for a part drawn at full opacity.
+  assert.equal(styleOpaOf(PEEK_OPACITY), 47);
+  assert.equal(styleOpaOf(255), 255);
+  const p = new Painter(1, 1);
+  p.clear('#000000');
+  p.opa = styleOpaOf(PEEK_OPACITY);
+  p.rect(0, 0, 1, 1, 0, '#ffffff');
+  const q = new Painter(1, 1);
+  q.clear('#000000');
+  q.rect(0, 0, 1, 1, 0, '#ffffff', (47 * 255) >> 8);
+  assert.deepEqual([...p.data], [...q.data]);
+});
+
+test('the content counter reads its separator the way the console reads the theme', async () => {
+  const { COUNTER_SEPARATOR, iniRead, schemeFiles, normalize } = await import('../web/scheme.js');
+  // mini.c trims the key but keeps everything after "=", so the written
+  // "COUNTER_TEXT_SEPARATOR = value" reads back with one more leading space.
+  const files = schemeFiles(normalize({}));
+  const text = Object.entries(files).find(([k]) => /default\.ini$/.test(k))?.[1];
+  assert.ok(text, 'the default scheme is written');
+  const line = String(text).split('\n').find((l) => l.startsWith('COUNTER_TEXT_SEPARATOR'));
+  assert.equal(line.slice(line.indexOf('=') + 1), iniRead(COUNTER_SEPARATOR));
+  // What musth writes is read back as ' / ', the stock theme's separator.
+  assert.equal(iniRead(COUNTER_SEPARATOR), ' / ');
+});
+
+test('gradient backgrounds: drawn opaque, and rounded ones in the SDL backend’s parts', async () => {
+  const { gradientStrip } = await import('../web/exact/raster.js');
+  const black = '#000000', white = '#ffffff';
+  const strip = gradientStrip([0, 0, 0], [255, 255, 255]);
+  // No alpha modulation for gradients: the background opacity does not apply.
+  const a = new Painter(8, 8), b = new Painter(8, 8);
+  a.clear('#ff0000'); b.clear('#ff0000');
+  a.rect(0, 0, 8, 8, 0, black, 128, white);
+  b.rect(0, 0, 8, 8, 0, black, 255, white);
+  assert.deepEqual([...a.data], [...b.data]);
+  // ... unless it is at most LV_OPA_MIN, where LVGL drops the gradient.
+  const c = new Painter(8, 8);
+  c.clear('#ff0000');
+  c.rect(0, 0, 8, 8, 0, black, 2, white);
+  assert.notDeepEqual([...c.data], [...b.data]);
+  // Rounded: the middle column band and the side bands are separate copies of
+  // the strip, each with its own source rows (draw_bg_grad_radius).
+  const W = 40, H = 20, R = 6;
+  const p = new Painter(W, H);
+  p.clear('#ff0000');
+  p.rect(0, 0, W, H, R, black, 255, white);
+  const px = (x, y) => [...p.data.slice((y * W + x) * 4, (y * W + x) * 4 + 3)];
+  const sample = (s0, sn, dn, j) => strip[Math.min(255, Math.floor(s0 + ((j + 0.5) * sn) / dn))];
+  for (let y = 0; y < H; y++) assert.deepEqual(px(W >> 1, y), sample(0, 256, H, y), `middle row ${y}`);
+  const s0 = Math.trunc((R * 255) / H), sn = Math.trunc(((H - 2 * R) * 256) / H);
+  for (let y = R; y < H - R; y++) assert.deepEqual(px(0, y), sample(s0, sn, H - 2 * R, y - R), `side row ${y}`);
+  // The corner keeps its mask: its outermost pixel stays the background.
+  assert.deepEqual(px(0, 0), [255, 0, 0]);
+  // A radius past half the box only draws its corners, sized by the clamped
+  // radius, from a fragment built with the radius as given.
+  const q = new Painter(20, 20);
+  q.clear('#ff0000');
+  q.rect(0, 0, 20, 20, 15, black, 255, white);
+  assert.equal(q.data[(10 * 20 + 10) * 4 + 3], 255);
+});
+
+test('the help window: borders counted on both sides, the hint bar and its Scroll hint', async () => {
+  const { drawScreen, fontMetrics } = await import('../web/render.js');
+  const { normalize, layout, col } = await import('../web/scheme.js');
+  const { fontById } = await import('../web/fonts.js');
+  const render = async (variant) => {
+    const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', `${variant}.json`), 'utf8')));
+    // The rules are drawn whatever the variant's own border opacity.
+    t.overrides = { ...t.overrides, 'help.borderAlpha': 255 };
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const p = new Painter(640, 480);
+    drawScreen(p, t, 'main', { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay: 'help', focus: 0 });
+    return { t, p, lh: tinyTtf(bytes, t.font.list).lineHeight };
+  };
+  // The window is 576 x 432 at (32, 24); its rules run from x = 50.
+  const lineRows = ({ t, p }) => {
+    const want = [...rgbOf(col(t, 'help.border'))];
+    const rows = [];
+    for (let y = 26; y < 454; y++) {
+      const o = (y * 640 + 300) * 4;
+      if ([...p.data.slice(o, o + 3)].every((v, k) => Math.abs(v - want[k]) <= 1) && (p.data[(y * 640 + 50) * 4] === p.data[o])) rows.push(y);
+    }
+    return rows;
+  };
+  const { rgbOf } = await import('../web/exact/painter.js');
+  // Title: 8 px padding each side and a 1 px bottom border counted twice.
+  // Hint bar: the same, around the tallest hint.
+  const paper = await render('1-paper');
+  // A hint label has twice the footer text paddings above and below.
+  const pads = 2 * (paper.t.geo.footerTextPadTop + paper.t.geo.footerTextPadBottom);
+  const hint = Math.max(layout(paper.t).hint.iconPx, paper.lh + pads);
+  assert.deepEqual(lineRows(paper), [24 + 2 + paper.lh + 18 - 1, 24 + 432 - 2 - (hint + 18)]);
+  // Hidden hints are 0 px wide labels that wrap a letter to a line; the text
+  // runs past its panel, so "Scroll" (six letters) is kept and sets the height.
+  const noir = await render('3-noir');
+  assert.equal(noir.t.footer.hints, 'hidden');
+  const noirPads = 2 * (noir.t.geo.footerTextPadTop + noir.t.geo.footerTextPadBottom);
+  assert.deepEqual(lineRows(noir), [24 + 2 + noir.lh + 18 - 1, 24 + 432 - 2 - (6 * noir.lh + noirPads + 18)]);
+});
+
+test('CFF: every operator stb reads, and a font whose subroutines fan out is refused before it is drawn', async () => {
+  const vectors = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'exact-stbtt.json'), 'utf8'));
+  // tools/exact/cff-test-font.py: stems, hint and counter masks, the four
+  // flex operators, every shorthand, both subroutine kinds, both number forms.
+  assert.ok(Object.keys(vectors.outputs).some((k) => k.startsWith('tests/fonts/musth-cff/MusthCFFTest.otf@')));
+  const { cffWithinBudget } = await import('../web/exact/stbtt.js');
+  const { fontInfo } = await import('../web/ttf.js');
+  const ok = new Uint8Array(await readFile(join(root, 'tests', 'fonts', 'crimson-pro', 'CrimsonPro-Regular.otf')));
+  assert.equal(cffWithinBudget(ok), true);
+  const fan = new Uint8Array(await readFile(join(root, 'tests', 'fonts', 'musth-cff', 'fanout.cff.bin')));
+  const t0 = performance.now();
+  assert.equal(cffWithinBudget(fan), false);
+  assert.throws(() => fontInfo(fan), /far more work/);
+  assert.equal(tinyTtf(fan, 20).glyph(0x41).w, 1, 'drawn empty, at once');
+  assert.ok(performance.now() - t0 < 2000);
 });

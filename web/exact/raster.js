@@ -103,8 +103,10 @@ const inClip = (clip, x, y) => !clip || (x >= clip.x1 && x <= clip.x2 && y >= cl
 
 // SDL_RenderCopy(Ex) of an alpha texture with nearest sampling, colour and
 // alpha modulation, clipped to `clip` (an LVGL area, inclusive).
+// A texture with colours of its own (tex.rgb) ignores `rgb`.
 function copy(img, tex, src, dst, rgb, mod, clip, flipH = false, flipV = false) {
-  if (typeof rgb !== 'function' && !clip && (src.w === 1 || src.h === 1)) {
+  const trgb = tex.rgb;
+  if (!trgb && !clip && (src.w === 1 || src.h === 1)) {
     // A stretched strip of the fragment: every row (or column) is one texel.
     if (src.w === 1 && src.h === 1) return fillSpan(img, dst.x, dst.y, dst.x + dst.w - 1, dst.y + dst.h - 1, rgb, tex.data[src.y * tex.w + src.x], mod);
     if (src.w === 1) {
@@ -130,7 +132,9 @@ function copy(img, tex, src, dst, rgb, mod, clip, flipH = false, flipV = false) 
       if (flipH) u = src.w - 1 - u;
       const x = dst.x + i, y = dst.y + j;
       if (!inClip(clip, x, y)) continue;
-      blend(img, x, y, typeof rgb === 'function' ? rgb(x, y) : rgb, tex.data[(src.y + v) * tex.w + src.x + u], mod);
+      const t = (src.y + v) * tex.w + src.x + u;
+      const c = trgb ? [trgb[3 * t], trgb[3 * t + 1], trgb[3 * t + 2]] : rgb;
+      blend(img, x, y, c, tex.data[t], mod);
     }
   }
 }
@@ -213,26 +217,14 @@ function drawBorders(img, frag, fs, c, clip, rgb, mod, full) {
   }
 }
 
-// lv_draw_sdl_draw_rect's background: coords and clip are LVGL areas; rgb
-// may be a function (x, y) => rgb for a fill that changes across the box.
+// lv_draw_sdl_draw_rect's background in one colour (draw_bg_color): coords
+// and clip are LVGL areas. Gradients are rectGrad and rectGradRadius below.
 export function rectBg(img, coords, clip, radius, rgb, opa = 255) {
   if (opa === 0) return;
   const draw = intersect(coords, clip || coords);
   if (!draw) return;
   if (opa > 253) opa = 255;
-  if (radius <= 0) {
-    if (typeof rgb !== 'function') return fillSpan(img, draw.x1, draw.y1, draw.x2, draw.y2, rgb, 255, opa);
-    if (rgb.vertical === true) {
-      for (let y = draw.y1; y <= draw.y2; y++) fillSpan(img, draw.x1, y, draw.x2, y, rgb(draw.x1, y), 255, opa);
-      return;
-    }
-    if (rgb.vertical === false) {
-      for (let x = draw.x1; x <= draw.x2; x++) fillSpan(img, x, draw.y1, x, draw.y2, rgb(x, draw.y1), 255, opa);
-      return;
-    }
-    for (let y = draw.y1; y <= draw.y2; y++) for (let x = draw.x1; x <= draw.x2; x++) blend(img, x, y, rgb(x, y), 255, opa);
-    return;
-  }
+  if (radius <= 0) return fillSpan(img, draw.x1, draw.y1, draw.x2, draw.y2, rgb, 255, opa);
   const w = coords.x2 - coords.x1 + 1, h = coords.y2 - coords.y1 + 1;
   const r = Math.min(w >> 1, h >> 1, radius);
   const frag = bgFrag(r);
@@ -241,15 +233,7 @@ export function rectBg(img, coords, clip, radius, rgb, opa = 255) {
   const center = area(coords.x1 + r, coords.y1 + r, coords.x2 - r, coords.y2 - r);
   if (center.x2 < center.x1 || center.y2 < center.y1) return;
   const d = intersect(center, draw);
-  if (!d) return;
-  if (typeof rgb === 'function' && rgb.vertical !== undefined) {
-    // the inside of a rounded gradient box: one colour per row (column)
-    const a = frag.data[(r - 1) * frag.w + r - 1];
-    if (rgb.vertical) for (let y = d.y1; y <= d.y2; y++) fillSpan(img, d.x1, y, d.x2, y, rgb(d.x1, y), a, opa);
-    else for (let x = d.x1; x <= d.x2; x++) fillSpan(img, x, d.y1, x, d.y2, rgb(x, d.y1), a, opa);
-    return;
-  }
-  copy(img, frag, { x: r - 1, y: r - 1, w: 1, h: 1 }, rect(d), rgb, opa, null);
+  if (d) copy(img, frag, { x: r - 1, y: r - 1, w: 1, h: 1 }, rect(d), rgb, opa, null);
 }
 
 const SIDES = { left: 1, right: 2, top: 4, bottom: 8, full: 15 };
@@ -324,8 +308,8 @@ export function gradientStrip(c0, c1) {
   return s;
 }
 
-// draw_bg_grad_simple: the strip stretched over the box with nearest
-// sampling, from the source rows SDL is given. Returns (x, y) => rgb.
+// draw_bg_grad_simple's sampling: the strip stretched over the box with
+// nearest sampling, from the source rows SDL is given. Returns (x, y) => rgb.
 export function gradientAt(coords, draw, c0, c1, vertical = true) {
   const strip = gradientStrip(c0, c1);
   const size = vertical ? coords.y2 - coords.y1 + 1 : coords.x2 - coords.x1 + 1;
@@ -338,8 +322,83 @@ export function gradientAt(coords, draw, c0, c1, vertical = true) {
     const t = Math.min(255, Math.max(0, Math.floor(s0 + ((j + 0.5) * sn) / dn)));
     return strip[t];
   };
-  at.vertical = vertical;
   return at;
+}
+
+// draw_bg_grad_simple onto `img` for the part `draw` of a box `coords`: the
+// strip stretched with nearest sampling, opaque (the backend sets no alpha
+// modulation for gradients, so the background opacity does not apply).
+// Nothing is drawn where the strip's first row falls outside it.
+function gradSimple(img, coords, draw, c0, c1, vertical, put = null) {
+  const size = vertical ? coords.y2 - coords.y1 + 1 : coords.x2 - coords.x1 + 1;
+  const s0 = Math.trunc(((vertical ? draw.y1 - coords.y1 : draw.x1 - coords.x1) * 255) / size);
+  if (s0 < 0 || s0 > 255) return;
+  const at = gradientAt(coords, draw, c0, c1, vertical);
+  if (put) {
+    for (let y = draw.y1; y <= draw.y2; y++) for (let x = draw.x1; x <= draw.x2; x++) put(x, y, at(x, y));
+  } else if (vertical) for (let y = draw.y1; y <= draw.y2; y++) fillSpan(img, draw.x1, y, draw.x2, y, at(draw.x1, y), 255);
+  else for (let x = draw.x1; x <= draw.x2; x++) fillSpan(img, x, draw.y1, x, draw.y2, at(x, draw.y1), 255);
+}
+
+// lv_area_align for the alignments draw_bg_grad_radius uses.
+function aligned(base, w, h, ax, ay) {
+  const bw = base.x2 - base.x1 + 1, bh = base.y2 - base.y1 + 1;
+  const x = base.x1 + (ax === 0 ? 0 : ax === 1 ? Math.trunc(bw / 2) - Math.trunc(w / 2) : bw - w);
+  const y = base.y1 + (ay === 0 ? 0 : ay === 1 ? Math.trunc(bh / 2) - Math.trunc(h / 2) : bh - h);
+  return area(x, y, x + w - 1, y + h - 1);
+}
+
+const gradFrags = new Map();
+// lv_draw_sdl_rect_grad_frag_obtain: a (2r + 3) square texture holding the
+// radius-r mask as alpha (white), with each corner quadrant multiplied by
+// the gradient of a w x h box placed at that corner of the texture.
+function gradFrag(c0, c1, vertical, w, h, r) {
+  const key = `${c0}|${c1}|${vertical}|${w}|${h}|${r}`;
+  let t = gradFrags.get(key);
+  if (t) return t;
+  const n = r * 2 + FRAG_SPACING;
+  const all = area(0, 0, n - 1, n - 1);
+  t = dumpMask(all, [radiusMask(all, r, false)]);
+  t.rgb = new Uint8Array(n * n * 3).fill(255);
+  const put = (x, y, c) => { const o = 3 * (y * n + x); t.rgb[o] = c[0]; t.rgb[o + 1] = c[1]; t.rgb[o + 2] = c[2]; };
+  for (const [ax, ay] of [[0, 0], [2, 0], [2, 2], [0, 2]]) {
+    const d = aligned(all, r, r, ax, ay), b = aligned(all, w, h, ax, ay);
+    if (r > 0) gradSimple(null, b, d, c0, c1, vertical, put);
+  }
+  keep(gradFrags, key, t, 64);
+  return t;
+}
+
+// draw_bg_grad_radius: the corners from the gradient fragment (sized by the
+// clamped radius, though the fragment is built with the radius as given),
+// then plain gradient strips for the sides and the middle, which only exist
+// where the box is wider (or else taller) than twice the given radius.
+export function rectGradRadius(img, coords, clip, radius, c0, c1, vertical) {
+  const draw = intersect(coords, clip || coords);
+  if (!draw) return;
+  const w = coords.x2 - coords.x1 + 1, h = coords.y2 - coords.y1 + 1;
+  const real = Math.min(Math.trunc(w / 2), Math.trunc(h / 2), radius);
+  drawCorners(img, gradFrag(c0, c1, vertical, w, h, radius), real, coords, draw, null, 255, true);
+  const part = (pw, ph, ax, ay) => {
+    if (pw <= 0 || ph <= 0) return;
+    const d = intersect(aligned(coords, pw, ph, ax, ay), draw);
+    if (d) gradSimple(img, coords, d, c0, c1, vertical);
+  };
+  if (w > radius * 2) {
+    part(radius, h - 2 * radius, 0, 1);
+    part(radius, h - 2 * radius, 2, 1);
+    part(w - 2 * radius, h, 1, 1);
+  } else if (h > radius * 2) {
+    part(w - 2 * radius, radius, 1, 0);
+    part(w - 2 * radius, radius, 1, 2);
+    part(w, h - 2 * radius, 1, 1);
+  }
+}
+
+// A gradient background without radius (draw_bg_grad_simple), opaque.
+export function rectGrad(img, coords, clip, c0, c1, vertical) {
+  const draw = intersect(coords, clip || coords);
+  if (draw) gradSimple(img, coords, draw, c0, c1, vertical);
 }
 
 // ---------------------------------------------------------------- screen gradient

@@ -3,7 +3,7 @@
 // canvas fallback, composited into the same pixels, for what is not yet.
 // Exports bake from the same frame, so what is exported is what was shown.
 
-import { rectBg, rectBorder, text as drawText, gradientAt, blend } from './raster.js';
+import { rectBg, rectBorder, rectGrad, rectGradRadius, text as drawText, blend } from './raster.js';
 import { layoutLabel, dotted } from './txt.js';
 import { keep } from './cache.js';
 
@@ -25,6 +25,9 @@ export function rgbOf(c) {
   return v;
 }
 
+// A rounded gradient builds a texture twice its radius across; past this
+// the console's GPU could not hold it either.
+const MAX_FRAG_RADIUS = 2046;
 const clampOpa = (a) => Math.max(0, Math.min(255, Math.round(a)));
 
 let scratch = null;
@@ -47,11 +50,18 @@ export class Painter {
     this.words = new Uint32Array(this.data.buffer);
     if (!transparent) this.words.fill(0xff000000);
     this.img = { w, h, data: this.data };
+    // The style opacity of what is being drawn (LVGL 8.4 multiplies it into
+    // each part's opacity: (opa * part_opa) >> 8 below LV_OPA_MAX).
+    this.opa = 255;
     this.full = area(0, 0, w - 1, h - 1);
     this.clip = this.full;
     this.stack = [];
     // Plain notes for the page about what was approximated in this frame.
     this.notes = new Set();
+  }
+
+  styleOpa(opa) {
+    return this.opa >= 253 ? opa : (this.opa * opa) >> 8;
   }
 
   save() {
@@ -79,19 +89,27 @@ export class Painter {
   // An LVGL object's background: radius r, opacity a, and with `colourEnd`
   // a vertical gradient (horizontal with vertical = false).
   rect(x, y, w, h, r, colour, a = 255, colourEnd = colour, vertical = true) {
-    const opa = clampOpa(a);
+    const part = clampOpa(a);
+    const opa = this.styleOpa(part);
     if (opa <= 0 || w <= 0 || h <= 0) return;
     const c = area(Math.round(x), Math.round(y), Math.round(x + w) - 1, Math.round(y + h) - 1);
     const draw = intersect(c, this.clip);
     if (!draw) return;
-    let fill = rgbOf(colour);
-    if (colourEnd && colourEnd !== colour) fill = gradientAt(c, draw, rgbOf(colour), rgbOf(colourEnd), vertical);
-    rectBg(this.img, c, draw, Math.max(0, Math.round(r)), fill, opa);
+    const rr = Math.max(0, Math.round(r));
+    // lv_obj_init_draw_rect_dsc only takes the gradient with a background
+    // opacity above LV_OPA_MIN; the SDL backend then draws it opaque.
+    if (colourEnd && colourEnd !== colour && part > 2) {
+      const c0 = rgbOf(colour), c1 = rgbOf(colourEnd);
+      if (rr > 0) rectGradRadius(this.img, c, draw, Math.min(rr, MAX_FRAG_RADIUS), c0, c1, vertical);
+      else rectGrad(this.img, c, draw, c0, c1, vertical);
+      return;
+    }
+    rectBg(this.img, c, draw, rr, rgbOf(colour), opa);
   }
 
   // An LVGL border: side 'left' | 'right' | 'top' | 'bottom' | 'full'.
   border(x, y, w, h, r, side, width, colour, a = 255) {
-    const opa = clampOpa(a);
+    const opa = this.styleOpa(clampOpa(a));
     if (opa <= 2 || width <= 0 || w <= 0 || h <= 0) return;
     const c = area(Math.round(x), Math.round(y), Math.round(x + w) - 1, Math.round(y + h) - 1);
     const draw = intersect(c, this.clip);
@@ -101,7 +119,7 @@ export class Painter {
 
   // One line of text with its pen at (x, y) (the label's content origin).
   text(font, str, x, y, colour, a = 255) {
-    const opa = clampOpa(a);
+    const opa = this.styleOpa(clampOpa(a));
     if (opa <= 2) return;
     drawText(this.img, font, str, Math.round(x), Math.round(y), rgbOf(colour), opa, this.clip);
   }
@@ -125,7 +143,8 @@ export class Painter {
   // `recolour` set, that colour at the picture's alpha (full recolouring).
   pixels(px, x, y, recolour = null, a = 255) {
     const c = recolour === null ? null : rgbOf(recolour);
-    const clip = this.clip, d = px.data, opa = clampOpa(a);
+    const clip = this.clip, d = px.data, opa = this.styleOpa(clampOpa(a));
+    if (opa <= 2) return;
     for (let j = 0; j < px.h; j++) {
       const yy = y + j;
       if (yy < clip.y1 || yy > clip.y2) continue;
