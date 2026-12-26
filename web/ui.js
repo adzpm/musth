@@ -20,7 +20,8 @@ import { makeMp4, mp4VideoCodec } from './mp4.js';
 import { paintMotion } from './motion.js';
 import { ICONS, builtInIcon } from './icons.js';
 import { GLYPHS } from './glyphs.js';
-import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath, splashPath } from './defs.js';
+import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_SCREENS, overlayAllowed, overlayScreens, decorPath, splashPath, ICON, settingIcon, slotIcon } from './defs.js';
+import { EDITOR_ICONS } from './icons/editor.js';
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
@@ -749,6 +750,33 @@ export function el(tag, cls, text) {
 let uid = 0;
 const nextId = (p) => `${p}-${++uid}`;
 
+// One of the editor's own Bootstrap icons (web/icons/editor.js) as an
+// inline SVG in the text colour. Decoration only: hidden from assistive
+// tools, the text beside it is the name.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function glyph(name, cls = 'bi') {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.dataset.icon = name;
+  for (const part of (EDITOR_ICONS[name] || { parts: [] }).parts) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', part.d);
+    if (part.rule) path.setAttribute('fill-rule', part.rule);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// A settings row's label with its icon in front (defs.js ICON).
+function iconLabel(lab, name) {
+  if (name) lab.prepend(glyph(name, 'ctl-icon'));
+  return lab;
+}
+export { iconLabel };
+
 // A note about the format: a small mark that shows the text on hover and
 // keeps it open on click.
 export function noteMark(text) {
@@ -885,7 +913,7 @@ export function specRow(spec) {
   if (kind === 'palette') return paletteEditor();
   if (kind === 'bootSlots') {
     const wrap = el('div', 'ctl-block');
-    const lab = el('div', 'ctl-sub', text);
+    const lab = iconLabel(el('div', 'ctl-sub', text), settingIcon(path));
     if (note) lab.append(noteMark(note));
     wrap.append(lab);
     for (const r of Object.keys(SPLASH_ROLES)) wrap.append(bootSlotRow(r, true));
@@ -896,14 +924,14 @@ export function specRow(spec) {
   if (kind === 'gridWarn') return gridWarnRow(when);
   if (kind === 'wallSlots') {
     const wrap = el('div', 'ctl-block');
-    const lab = el('div', 'ctl-sub', text);
+    const lab = iconLabel(el('div', 'ctl-sub', text), settingIcon(path));
     if (note) lab.append(noteMark(note));
     wrap.append(lab, wallSlotsList());
     return wrap;
   }
   const row = el('div', 'ctl');
   const id = nextId('c');
-  const lab = el(kind === 'seg' ? 'span' : 'label', 'ctl-label', text);
+  const lab = iconLabel(el(kind === 'seg' ? 'span' : 'label', 'ctl-label', text), settingIcon(path));
   if (kind !== 'seg') lab.htmlFor = id;
   const box = el('div', 'ctl-input');
   row.append(lab, box);
@@ -1035,7 +1063,7 @@ export function specRow(spec) {
 export function slotRow(id, text, when) {
   const slot = SLOTS[id];
   const row = el('div', 'ctl slot');
-  const lab = el('span', 'ctl-label', text || slot.label);
+  const lab = iconLabel(el('span', 'ctl-label', text || slot.label), slotIcon(id));
   if (slot.shared) {
     const tag = el('span', 'shared', 'shared');
     tag.title = `Shared: ${slot.shared}`;
@@ -1213,7 +1241,7 @@ export function iconKeyOf(region) {
 
 function iconRow(key) {
   const row = el('div', 'ctl');
-  row.append(el('span', 'ctl-label', key === 'header/battery' ? 'Battery icon (all levels)' : `Icon “${key.split('/')[1]}”`));
+  row.append(iconLabel(el('span', 'ctl-label', key === 'header/battery' ? 'Battery icon (all levels)' : `Icon “${key.split('/')[1]}”`), ICON.icons));
   const box = el('div', 'ctl-input');
   const b = el('button', 'mini', 'Replace…');
   b.type = 'button';
@@ -1308,7 +1336,7 @@ function wallSlotRow(slot) {
   const sl = WALL_SLOTS[slot];
   const row = el('div', 'wall-slot');
   const head = el('div', 'ctl');
-  const lab = el('label', 'ctl-label', sl.label);
+  const lab = iconLabel(el('label', 'ctl-label', sl.label), ICON.wallpaper);
   lab.title = `Written as ${sl.modules.map((m) => `image/wall/${m}.png`).join(', ')}`;
   const box = el('div', 'ctl-input');
   const kind = el('select');
@@ -1382,7 +1410,9 @@ function decorRows(slot) {
   const head = el('div', 'ctl-sub', 'Decoration');
   rows.push(head);
   const onRow = el('div', 'ctl');
-  const lab = el('label', 'ctl-label', 'Drawn into the wallpaper');
+  const labText = el('span', '', 'Drawn into the wallpaper');
+  const lab = iconLabel(el('label', 'ctl-label'), ICON.decoration);
+  lab.append(labText);
   const box = el('div', 'ctl-input');
   const c = el('input');
   c.type = 'checkbox';
@@ -1395,11 +1425,11 @@ function decorRows(slot) {
   rows.push(track(onRow, () => {
     const tgt = target();
     c.checked = tgt === 'all' ? state.theme.wallpaper.decor : state.theme.wallpaper.screens[tgt].decor;
-    lab.textContent = tgt === 'all' ? 'On every screen' : `On this screen's own wallpaper`;
+    labText.textContent = tgt === 'all' ? 'On every screen' : `On this screen's own wallpaper`;
   }));
   for (const l of DECOR) {
     const r = el('div', 'ctl');
-    const ll = el('label', 'ctl-label', EDITORS[l.part][0]);
+    const ll = iconLabel(el('label', 'ctl-label', EDITORS[l.part][0]), ICON.shown);
     const b = el('div', 'ctl-input');
     const x = el('input');
     x.type = 'checkbox';
@@ -1492,7 +1522,7 @@ function removeOwnTile(name) {
 // systems' catalogue names and "default"; any folder name may be typed.
 function tileOwnRows(text, note, when) {
   const wrap = el('div', 'ctl-block tile-own');
-  const lab = el('div', 'ctl-sub', text);
+  const lab = iconLabel(el('div', 'ctl-sub', text), ICON.pictures);
   if (note) lab.append(noteMark(note));
   const list = el('div', 'tile-own-list');
   const add = el('div', 'tile-own-add');
@@ -1681,7 +1711,7 @@ function itemTextRows() {
 
 function backdropPictureRow() {
   const row = el('div', 'ctl');
-  row.append(el('span', 'ctl-label', 'Picture'));
+  row.append(iconLabel(el('span', 'ctl-label', 'Picture'), ICON.picture));
   const box = el('div', 'ctl-input');
   const b = el('button', 'mini', 'Choose picture…');
   const clear = el('button', 'mini', 'Clear');
@@ -1847,31 +1877,187 @@ export function findBox(go, { placeholder = 'Find a setting' } = {}) {
 
 // ---------------------------------------------------------------- variants
 
-// The bundled variants as a plain list. Picking one asks first when the
-// theme has changes; Cancel puts the list back.
+// The bundled variants as a drop-down list box, each with a small picture
+// of its main menu. Closed, it shows what the theme started from. Picking
+// a variant asks first when the theme has changes; Cancel or Esc keeps
+// everything. A select-only combobox (WAI-ARIA): the focus stays on the
+// button, the list points at the active option, and the keys are a list
+// box's (arrows, Home, End, Enter, Space, Esc, first letters).
+const THUMB_SCALE = 0.2;
 export function variantSelect() {
-  const wrap = el('label', 'start-from');
-  wrap.append(el('span', '', 'Start from'));
-  const s = el('select');
-  s.setAttribute('aria-label', 'Start from a variant');
-  const other = new Option('(your own theme)', '');
-  other.disabled = true;
-  s.append(other, ...state.variants.map((v) => new Option(v.theme.name, v.file)));
-  const current = () => (state.variants.find((v) => v.theme.name === state.baseName) || { file: '' }).file;
-  s.addEventListener('change', async () => {
-    const v = state.variants.find((x) => x.file === s.value);
-    if (!v) return;
+  const wrap = el('div', 'start-from');
+  const label = el('span', 'start-label', 'Start from');
+  label.id = nextId('start');
+  const combo = el('button', 'combo');
+  combo.type = 'button';
+  combo.id = nextId('combo');
+  combo.setAttribute('role', 'combobox');
+  combo.setAttribute('aria-haspopup', 'listbox');
+  combo.setAttribute('aria-expanded', 'false');
+  combo.setAttribute('aria-labelledby', `${label.id} ${combo.id}`);
+  const shown = el('canvas', 'combo-thumb');
+  shown.setAttribute('aria-hidden', 'true');
+  const name = el('span', 'combo-name');
+  combo.append(shown, name, glyph('chevron-down', 'combo-chevron'));
+  wrap.append(label, combo);
+
+  const list = el('div', 'pop combo-list');
+  list.id = nextId('variants');
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-labelledby', label.id);
+  combo.setAttribute('aria-controls', list.id);
+  // The focus stays on the button: a press anywhere in the list (an option,
+  // its padding, its scrollbar) does not take it.
+  list.addEventListener('mousedown', (e) => e.preventDefault());
+  const options = [];
+  const thumbs = new Map(); // file -> drawn for this theme object
+  let active = -1;
+  const current = () => state.variants.findIndex((v) => v.theme.name === state.baseName);
+  const draw1 = (canvas, t) => draw(canvas, { t, screen: 'main', overlay: 'none', focus: 0, scale: THUMB_SCALE, console: false }).catch(() => {});
+
+  const build = () => {
+    options.length = 0;
+    list.replaceChildren(...state.variants.map((v, i) => {
+      const o = el('div', 'combo-option');
+      o.id = nextId('variant');
+      o.setAttribute('role', 'option');
+      o.dataset.file = v.file;
+      const c = el('canvas', 'combo-thumb');
+      c.setAttribute('aria-hidden', 'true');
+      o.append(c, el('span', 'combo-name', v.theme.name));
+      o.addEventListener('click', () => choose(i));
+      o.addEventListener('mousemove', () => i !== active && mark(i));
+      options.push({ o, c, v });
+      return o;
+    }));
+  };
+  const mark = (i) => {
+    active = i;
+    options.forEach((x, j) => x.o.classList.toggle('active', j === i));
+    if (i >= 0) {
+      combo.setAttribute('aria-activedescendant', options[i].o.id);
+      options[i].o.scrollIntoView({ block: 'nearest' });
+    } else combo.removeAttribute('aria-activedescendant');
+  };
+  const isOpen = () => combo.getAttribute('aria-expanded') === 'true';
+  const close = () => {
+    if (!isOpen()) return;
+    combo.setAttribute('aria-expanded', 'false');
+    combo.removeAttribute('aria-activedescendant');
+    list.remove();
+  };
+  const open = (at) => {
+    if (!state.variants.length) return;
+    if (options.length !== state.variants.length) build();
+    closePop();
+    const cur = current();
+    options.forEach((x, j) => x.o.setAttribute('aria-selected', String(j === cur)));
+    document.body.append(list);
+    const r = combo.getBoundingClientRect();
+    list.style.minWidth = `${Math.max(r.width, 200)}px`;
+    list.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8))}px`;
+    const below = window.innerHeight - r.bottom - 12;
+    const up = below < 240 && r.top > below;
+    list.style.maxHeight = `${Math.max(160, (up ? r.top : below) - 12)}px`;
+    list.style.top = up ? `${Math.max(8, r.top - 4 - list.offsetHeight)}px` : `${r.bottom + 4}px`;
+    combo.setAttribute('aria-expanded', 'true');
+    mark(at === 'first' ? 0 : at === 'last' ? options.length - 1 : cur >= 0 ? cur : 0);
+    // The pictures of the variants, drawn once per variant.
+    (async () => {
+      for (const x of options) {
+        if (thumbs.get(x.v.file) === x.v.theme) continue;
+        thumbs.set(x.v.file, x.v.theme);
+        await draw1(x.c, x.v.theme);
+      }
+    })();
+  };
+  const choose = async (i) => {
+    close();
+    const v = state.variants[i];
+    if (!v || i === current()) return;
     const ok = await confirmDiscard({ dirty: hist.dirty, ask: askDialog, what: state.theme.name, loading: `Starting from ${v.theme.name}` });
-    if (!ok) {
-      s.value = current();
-      return;
-    }
+    combo.focus();
+    if (!ok) return;
     loadTheme(v.theme, v.theme.name);
     toast(`Started from ${v.theme.name}. Undo goes back.`);
+  };
+  let typed = '';
+  let typedAt = 0;
+  combo.addEventListener('click', () => (isOpen() ? close() : open()));
+  combo.addEventListener('blur', () => setTimeout(() => document.activeElement !== combo && close(), 0));
+  combo.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey) return;
+    const k = e.key;
+    // Any other key starts the first letters afresh.
+    if (k.length !== 1) typed = '';
+    let handled = true;
+    if (!isOpen()) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') open();
+      else if (k === 'Home') open('first');
+      else if (k === 'End') open('last');
+      else handled = false;
+    } else if (k === 'ArrowDown') mark(Math.min(options.length - 1, active + 1));
+    else if (k === 'ArrowUp') {
+      if (e.altKey) choose(active);
+      else mark(Math.max(0, active - 1));
+    } else if (k === 'Home') mark(0);
+    else if (k === 'End') mark(options.length - 1);
+    else if (k === 'PageDown') mark(Math.min(options.length - 1, active + 5));
+    else if (k === 'PageUp') mark(Math.max(0, active - 5));
+    else if (k === 'Enter' || k === ' ') choose(active);
+    else if (k === 'Escape') close();
+    else if (k === 'Tab') {
+      close();
+      handled = false;
+    } else if (k.length === 1 && /\S/.test(k)) {
+      // First letters: jump to the next variant whose name starts so; the
+      // same letter again moves on to the next one that starts with it.
+      const now = performance.now();
+      typed = now - typedAt > 700 ? k.toLowerCase() : typed + k.toLowerCase();
+      typedAt = now;
+      const same = [...typed].every((c) => c === typed[0]);
+      const want = same ? typed[0] : typed;
+      const n = options.length;
+      for (let d = same ? 1 : 0; d <= n; d++) {
+        const j = (Math.max(0, active) + d) % n;
+        if (options[j].v.theme.name.toLowerCase().startsWith(want)) {
+          mark(j);
+          break;
+        }
+      }
+    } else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation(); // the page's own keys (Esc, Enter, arrows, digits) wait
+    }
   });
-  wrap.append(s);
+  // A press outside closes the list and does nothing else (as a native
+  // select): the click that follows it is swallowed.
+  let swallow = false;
+  document.addEventListener('pointerdown', (e) => {
+    swallow = false;
+    if (isOpen() && !list.contains(e.target) && !combo.contains(e.target)) {
+      close();
+      swallow = true;
+      e.preventDefault();
+    }
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  // Placed once when it opens, so it closes when the column scrolls.
+  addEventListener('scroll', (e) => isOpen() && !list.contains(e.target) && close(), true);
+  let drawnBase = null;
   return track(wrap, () => {
-    if (document.activeElement !== s) s.value = current();
+    name.textContent = current() >= 0 ? state.baseName : `${state.baseName} (your own)`;
+    combo.title = `Start from a variant: now ${state.baseName}`;
+    if (drawnBase !== state.base) {
+      drawnBase = state.base;
+      draw1(shown, state.base);
+    }
   });
 }
 
@@ -2749,7 +2935,7 @@ function bootSlotRow(role, withShow = false) {
   const r = SPLASH_ROLES[role];
   const row = el('div', 'wall-slot');
   const head = el('div', 'ctl');
-  const lab = el('label', 'ctl-label', r.label);
+  const lab = iconLabel(el('label', 'ctl-label', r.label), ICON.picture);
   lab.title = `Written as ${BOOT_FILES[role]}`;
   const box = el('div', 'ctl-input');
   const kind = el('select');
@@ -2814,7 +3000,7 @@ async function chooseBootPicture(role) {
 function fontOwnRow(text, note) {
   const wrap = el('div', 'ctl-block');
   const row = el('div', 'ctl');
-  const lab = el('span', 'ctl-label', text);
+  const lab = iconLabel(el('span', 'ctl-label', text), ICON.fontFile);
   if (note) lab.append(noteMark(note));
   const box = el('div', 'ctl-input');
   const info = el('span', 'sound-info');
