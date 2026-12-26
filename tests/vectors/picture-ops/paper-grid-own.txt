@@ -1,0 +1,477 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#f4f0e6"
+fillRect(0,0,640,480)
+save()
+beginPath()
+rect(0,50,640,384)
+clip()
+save()
+globalAlpha=1
+fillStyle="#e4dbcd"
+beginPath()
+roundRect(15,50,610,46,4)
+fill()
+restore()
+save()
+beginPath()
+roundRect(15,50,610,46,4)
+clip()
+fillStyle="#a8462e"
+fillRect(15,50,3,46)
+restore()
+save()
+translate(40,57)
+scale(2,2)
+fillStyle="#a8462e"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,58,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:528x120:[clearRect(0,0,528,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Explore Content",2,28)],82,53,176,40)
+restore()
+restore()
+save()
+translate(40,105)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,106,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:330x120:[clearRect(0,0,330,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Collection",2,28)],82,101,110,40)
+restore()
+restore()
+save()
+translate(40,153)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#98a4dfeba7cb2825,"nonzero")
+fill(path:d#6c22df9483f00c28,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,154,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:246x120:[clearRect(0,0,246,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("History",2,28)],82,149,82,40)
+restore()
+restore()
+save()
+translate(40,201)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#a03377488b611065,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,202,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:408x120:[clearRect(0,0,408,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Applications",2,28)],82,197,136,40)
+restore()
+restore()
+save()
+translate(40,249)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#00593739e2ae5155,"nonzero")
+fill(path:d#8a2228cb02d12c44,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,250,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:396x120:[clearRect(0,0,396,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Information",2,28)],82,245,132,40)
+restore()
+restore()
+save()
+translate(40,297)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d#de0594f1dfed623e,"nonzero")
+fill(path:d#53cb70f16fab33f0,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,298,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:453x120:[clearRect(0,0,453,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Configuration",2,28)],82,293,151,40)
+restore()
+restore()
+save()
+translate(40,345)
+scale(2,2)
+translate(0,0.845)
+fillStyle="#4d473e"
+fill(path:d(M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2z),"evenodd")
+fill(path:d#af643394b4ffc1ee,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,346,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:231x120:[clearRect(0,0,231,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Reboot",2,28)],82,341,77,40)
+restore()
+restore()
+save()
+translate(40,393)
+scale(2,2)
+fillStyle="#4d473e"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+font="25px \"musth-crimson\""
+restore()
+save()
+beginPath()
+rect(0,394,640,32)
+clip()
+save()
+font="25px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:333x120:[clearRect(0,0,333,120); scale(3,3); font="25px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Shutdown",2,28)],82,389,111,40)
+restore()
+restore()
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:246x99:[clearRect(0,0,246,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],18,8,82,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:300x99:[clearRect(0,0,300,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Main Menu",2,22)],270,8,100,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+translate(588,8)
+scale(2,2)
+fillStyle="#231f19"
+fill(path:d(M2 6h8v4H2z),"nonzero")
+fill(path:d#dd1382a943714b90,"nonzero")
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:111x99:[clearRect(0,0,111,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("86%",2,22)],546,8,37,33)
+restore()
+save()
+font="20px \"musth-crimson\""
+restore()
+save()
+translate(20,446)
+scale(1.5,1.5)
+fillStyle="#231f19"
+fill(path:d#5f14941c25eb3dbd,"evenodd")
+restore()
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:156x99:[clearRect(0,0,156,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Select",2,22)],48,442,52,33)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,194,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,265,40,2)
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:243x99:[clearRect(0,0,243,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Charging",2,22)],280,259,81,33)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:270x99:[clearRect(0,0,270,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Restarting",2,22)],275,259,90,33)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#f4f0e6"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="50px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:366x216:[clearRect(0,0,366,216); scale(3,3); font="50px \"musth-crimson\""; fillStyle="#231f19"; textBaseline="alphabetic"; fillText("Paper",2,51)],259,180,122,72)
+restore()
+fillStyle="#a8462e"
+fillRect(300,251,40,2)
+save()
+font="20px \"musth-crimson\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:348x99:[clearRect(0,0,348,99); scale(3,3); font="20px \"musth-crimson\""; fillStyle="#6a6257"; textBaseline="alphabetic"; fillText("Switching off",2,22)],262,259,116,33)
+restore()
+## tile/catalogue/Folder/grid/default.png
+size 181x78
+clearRect(0,0,181,78)
+fillStyle="#4d473e"
+textAlign="center"
+textBaseline="alphabetic"
+save()
+translate(71,19)
+scale(2.5,2.5)
+fillStyle="#4d473e"
+fill(path:d#81e3cb348f6222f2,"nonzero")
+restore()
+## tile/catalogue/Folder/grid/default_focused.png
+size 181x78
+clearRect(0,0,181,78)
+fillStyle="#a8462e"
+textAlign="center"
+textBaseline="alphabetic"
+save()
+translate(71,19)
+scale(2.5,2.5)
+fillStyle="#a8462e"
+fill(path:d#81e3cb348f6222f2,"nonzero")
+restore()
+## tile/catalogue/Collection/grid/default.png
+size 181x78
+clearRect(0,0,181,78)
+fillStyle="#4d473e"
+textAlign="center"
+textBaseline="alphabetic"
+save()
+translate(71,19)
+scale(2.5,2.5)
+fillStyle="#4d473e"
+fill(path:d#81e3cb348f6222f2,"nonzero")
+restore()
+## tile/catalogue/Collection/grid/default_focused.png
+size 181x78
+clearRect(0,0,181,78)
+fillStyle="#a8462e"
+textAlign="center"
+textBaseline="alphabetic"
+save()
+translate(71,19)
+scale(2.5,2.5)
+fillStyle="#a8462e"
+fill(path:d#81e3cb348f6222f2,"nonzero")
+restore()
+## tile/catalogue/Folder/grid/Nintendo Game Boy.png
+size 181x78
+clearRect(0,0,181,78)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:8dafcada36f86fd7:64x48,39,0,104,78)
+## archive
+version.txt 7 6ee31a9964202a8a
+name.txt 6 43268f6a0634e20c
+credits.txt 536 c72a38bc6d466b05
+640x480/scheme/default.ini 8485 efe342887c20e0b7
+640x480/scheme/muxlaunch.ini 38 17ca3453ac771c05
+640x480/scheme/muxplore.ini 2149 761b3acf3c186f55
+640x480/scheme/muxhistory.ini 2149 761b3acf3c186f55
+640x480/scheme/muxcollect.ini 2149 761b3acf3c186f55
+640x480/preview.png = image/png preview
+catalogue/Folder/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Collection/grid/default.png
+catalogue/Folder/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Collection/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Collection/grid/default.png
+catalogue/Collection/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Folder/grid/Nintendo Game Boy.png = image/png tile/catalogue/Folder/grid/Nintendo Game Boy.png
+glyph/muxlaunch/explore.svg 1646 a72325a16e899345
+glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxlaunch/history.svg 289 fb94681dd11462b9
+glyph/muxlaunch/apps.svg 829 c21e3151cc9a06ee
+glyph/muxlaunch/info.svg 438 1aaad844f35534fd
+glyph/muxlaunch/config.svg 1492 a0a4ddb2c7ad194a
+glyph/muxlaunch/reboot.svg 328 7db26502f1bb4290
+glyph/muxlaunch/shutdown.svg 245 39c3fd49d384b3d4
+glyph/muxconfig/general.svg 571 986d9ca33d589ac0
+glyph/muxconfig/custom.svg 771 82caaa8f7f662ef8
+glyph/muxconfig/connect.svg 896 c27d05a21f8a1577
+glyph/muxconfig/access.svg 346 1f90f4a7414b3060
+glyph/muxconfig/core.svg 861 50de01c61c4ee75e
+glyph/muxconfig/power.svg 351 d6e9f29d6a067b9c
+glyph/muxconfig/storage.svg 615 a71e784cbae74aa2
+glyph/muxconfig/backup.svg 364 72f3cd551c7e73e8
+glyph/muxplore/folder.svg 430 5ecdb4ae47c6e5fa
+glyph/muxplore/rom.svg 381 045c77205cee57ac
+glyph/muxplore/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxplore/history.svg 289 fb94681dd11462b9
+glyph/footer/a.svg 256 8d214f9cc9325deb
+glyph/footer/b.svg 500 2d32ef6c776e75e4
+glyph/footer/c.svg 449 b07aad85568bb594
+glyph/footer/x.svg 263 ac6ef440e27b705d
+glyph/footer/y.svg 233 7ad5af081499054e
+glyph/footer/z.svg 234 81a8af4ae145356b
+glyph/footer/menu.svg 382 d6402fa225910ea4
+glyph/footer/start.svg 227 fa83b028e77c9eeb
+glyph/footer/lr.svg 213 fadc2e9cce9287ff
+glyph/footer/ud.svg 213 b8ae8985d85f080f
+glyph/header/network_active.svg 896 c27d05a21f8a1577
+glyph/header/network_normal.svg 457 241f5a755b05569d
+glyph/header/bluetooth_active.svg 685 4d2788c4bd06b3c4
+glyph/header/bluetooth_normal.svg 685 4d2788c4bd06b3c4
+glyph/header/capacity_0.svg 302 6aab49ba98305472
+glyph/header/capacity_charging_0.svg 735 41122399a0274cb0
+glyph/header/capacity_10.svg 339 437130ade406bff2
+glyph/header/capacity_charging_10.svg 735 41122399a0274cb0
+glyph/header/capacity_20.svg 339 4c8c819e6bb41c06
+glyph/header/capacity_charging_20.svg 735 41122399a0274cb0
+glyph/header/capacity_30.svg 339 e843ec22a3f90fe3
+glyph/header/capacity_charging_30.svg 735 41122399a0274cb0
+glyph/header/capacity_40.svg 339 d7538e6755c88ce1
+glyph/header/capacity_charging_40.svg 735 41122399a0274cb0
+glyph/header/capacity_50.svg 339 453cd76d97a5bf3d
+glyph/header/capacity_charging_50.svg 735 41122399a0274cb0
+glyph/header/capacity_60.svg 339 41d9a4362219bb07
+glyph/header/capacity_charging_60.svg 735 41122399a0274cb0
+glyph/header/capacity_70.svg 339 2345e67caa94e8b4
+glyph/header/capacity_charging_70.svg 735 41122399a0274cb0
+glyph/header/capacity_80.svg 339 3c8cc9eae2744597
+glyph/header/capacity_charging_80.svg 735 41122399a0274cb0
+glyph/header/capacity_90.svg 339 6c7fb7b51f2a831a
+glyph/header/capacity_charging_90.svg 735 41122399a0274cb0
+glyph/header/capacity_100.svg 340 dd15997f526c43dc
+glyph/header/capacity_charging_100.svg 735 41122399a0274cb0
+glyph/LICENSE-bootstrap-icons.txt 1093 0fb3e11bd57e896c
+font/default.ttf 111176 802e84000740fec2
+font/OFL.txt 4393 50fd67cddc097377
+font/panel/default.ttf 111144 b6025ff9c1e8b6d7
+font/panel/grid/default.ttf 111176 802e84000740fec2
+640x480/image/bootlogo.png = image/png boot/bootlogo
+bootlogo.json 78 8fc914ff83818a56
+640x480/image/charge.png = image/png boot/charge
+charge.json 78 8fc914ff83818a56
+640x480/image/reboot.png = image/png boot/reboot
+reboot.json 78 8fc914ff83818a56
+640x480/image/shutdown.png = image/png boot/shutdown
+shutdown.json 78 8fc914ff83818a56
+sound/navigate.wav 2164 ed8f991f3bcd8f6d
+sound/confirm.wav 8580 656d84bb3069dba0
+sound/back.wav 7346 0e19d89c8f7bcd85
+sound/option.wav 3636 070c16164f6deb53
+sound/error.wav 11914 1967373efb8f1ab9
+sound/info_open.wav 12560 ef46419bd5718db7
+sound/info_close.wav 11638 1ca9b43ada47b2aa
+sound/keypress.wav 1344 8ebca8e3b277d026
+sound/muos.wav 29984 b9a8e4bdc0acbd54
+sound/startup.wav 65758 f40251b966bfdb87
+sound/reboot.wav 37518 b01597f7334b2c10
+sound/shutdown.wav 42166 83313dad5461cfd8
+musth.json 13594 ff9b55b618d191bd

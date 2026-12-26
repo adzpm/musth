@@ -5,11 +5,12 @@
 // these on the page.
 
 import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole, previewGrid } from './render.js';
+import { gridMove, gridCells, tileFiles, tileFor, PREVIEW_FOLDERS, tileNameProblem, ownTileFor, MAX_OWN_TILES, OWN_TILE_SIDE, isOwnTilePng, SYSTEMS, DEFAULT_TILE } from './tiles.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
 import { drawScreen as composeScreenOn } from './compose.js';
-import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportMedia, exportEntries, encodePicture } from './pictures.js';
+import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, composeTile, exportMedia, exportEntries, encodePicture } from './pictures.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES } from './scene.js';
 import { SOUNDS } from './wav.js';
 import { MAX_FONT_BYTES, fontInfo } from './ttf.js';
@@ -72,8 +73,13 @@ export const state = {
   screen: 'main',
   overlay: 'none',
   focus: { main: 0, content: 1, apps: 0, settings: 0, info: 0, passcode: 0 },
+  // A content grid's window of rows, where the last move left it (tiles.js
+  // gridCells), per screen; null opens it centred on the focus.
+  gridStart: {},
   part: null, // { id, name?, group? }
-  preview: { showTitle: false, playMotion: true, bluetooth: false, network: false, sound: true },
+  // contentGames: with a content grid, the Content list screen shows a
+  // folder of games (a list on the console) instead of the folders.
+  preview: { showTitle: false, playMotion: true, bluetooth: false, network: false, sound: true, contentGames: false },
   variants: [],
   // Page layout, kept between reloads.
   ui: { zoom: 'fit', open: {}, group: 'Colours' },
@@ -141,6 +147,7 @@ export function select(part) {
 
 export function setScreen(s) {
   state.screen = s;
+  state.gridStart = {};
   if (!overlayAllowed(state.overlay, s)) state.overlay = 'none';
   state.part = null;
   state.lastMove = performance.now();
@@ -156,8 +163,9 @@ export function setOverlay(o) {
 
 export function moveFocus(delta) {
   const s = state.screen;
-  const n = itemCount(s);
+  const n = itemCount(s, state.theme, state.preview.contentGames);
   state.focus[s] = (((state.focus[s] + delta) % n) + n) % n;
+  state.gridStart[s] = null;
   state.lastMove = performance.now();
   emit('focus');
 }
@@ -389,6 +397,16 @@ async function bootImageMap(t) {
   return out;
 }
 
+// The content grid's own pictures, decoded for drawing ({ name: image }).
+async function tileImageMap(t) {
+  const out = {};
+  for (const [name, url] of Object.entries(t.contentGrid.own)) {
+    const img = await safeImage(url);
+    if (img) out[name] = img;
+  }
+  return out;
+}
+
 // The picture menu's own pictures, decoded for drawing.
 async function menuImageMap(t) {
   if (t.launcher.layout !== 'pictures') return null;
@@ -479,7 +497,7 @@ async function composeFallback(canvas, t, screen, overlay, env, scale) {
 }
 
 const asPixels = (c) => {
-  const d = c.getContext('2d').getImageData(0, 0, SCREEN.w, SCREEN.h);
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
   return { w: d.width, h: d.height, data: d.data };
 };
 
@@ -520,6 +538,25 @@ async function framePictures(t, screen, overlay, focus, media) {
       await drawPicture(c, focus, { t, scale: 1, backdrop: !motionOn(t) });
       return c;
     });
+  }
+  // The content grid's pictures of the cells in view, each as exported.
+  if (screen === 'content' && t.contentGrid.layout === 'tiles' && !media.contentGames) {
+    out.tiles = {};
+    const g = previewGrid(t, screen);
+    const files = new Map(tileFiles(t).map((f) => [f.file, f]));
+    const { cells } = gridCells(g.cols, g.rows, g.n, Math.min(focus, g.n - 1), media.gridStart ?? null);
+    for (const c of cells) {
+      const f = tileFor(t, ...PREVIEW_FOLDERS[c.index]);
+      if (!f) continue;
+      const file = c.focused && !f.own ? f.file.replace(/\.png$/, '_focused.png') : f.file;
+      const entry = files.get(file);
+      if (!entry || (entry.own && !media.tileImages[entry.name])) continue;
+      out.tiles[file] = await once(`tile:${file}`, async () => {
+        const cv = document.createElement('canvas');
+        composeTile(cv, t, entry, media);
+        return cv;
+      });
+    }
   }
   let role = SPLASH_OVERLAYS[overlay];
   if (role === 'charge' && t.boot.charge.kind === 'console') role = 'bootlogo';
@@ -637,7 +674,10 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
   // exported pictures are composed without them, by compose.js).
   const shown = applyConsole(t, env, withConsole ? consoleView() : null);
   try {
-    env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages });
+    env.gridStart = state.gridStart[screen] ?? null;
+    env.contentGames = state.preview.contentGames;
+    const tileImages = t.contentGrid.layout === 'tiles' ? await tileImageMap(t) : {};
+    env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages, tileImages, gridStart: env.gridStart, contentGames: env.contentGames });
     drawScreen(frame, shown, screen, env);
     frame.toCanvas(canvas, scale);
     regions.notes = [...frame.notes];
@@ -852,6 +892,7 @@ export function specRow(spec) {
     return wrap;
   }
   if (kind === 'fontOwn') return fontOwnRow(text, note);
+  if (kind === 'tileOwn') return tileOwnRows(text, note, when);
   if (kind === 'wallSlots') {
     const wrap = el('div', 'ctl-block');
     const lab = el('div', 'ctl-sub', text);
@@ -1381,6 +1422,133 @@ function wallSlotsList() {
   return wrap;
 }
 
+// ---------------------------------------------------------------- content grid pictures
+
+// One's own picture for a content grid cell: any picture the browser reads
+// (20 MB at most, as for the other pictures), drawn again by the page at
+// most OWN_TILE_SIDE on its longer side (never enlarged) and kept as the
+// PNG the page wrote; the export draws it again at the tile's size.
+async function ownTilePicture(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Pictures are limited to 20 MB.');
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, OWN_TILE_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * s));
+  c.height = Math.max(1, Math.round(bmp.height * s));
+  const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/png');
+  if (!isOwnTilePng(url)) throw new Error('That picture is too large for a tile even as a PNG (512 KB at most); try a simpler one.');
+  return { url, note: s < 1 ? ` (it was ${bmp.width}×${bmp.height}, made ${c.width}×${c.height})` : '' };
+}
+
+export async function setOwnTile(name, file) {
+  const problem = tileNameProblem(name);
+  if (problem) throw new Error(problem);
+  const { url, note } = await ownTilePicture(file);
+  const next = copy(state.theme);
+  const own = next.contentGrid.own;
+  const was = ownTileFor(own, name);
+  if (!was && Object.keys(own).length >= MAX_OWN_TILES) throw new Error(`A theme holds at most ${MAX_OWN_TILES} pictures of its own.`);
+  if (was) delete own[was[0]];
+  own[name] = url;
+  commit(next);
+  return note;
+}
+
+function removeOwnTile(name) {
+  const next = copy(state.theme);
+  delete next.contentGrid.own[name];
+  commit(next);
+}
+
+// The own pictures: each with its name, Replace… and Remove, and a name
+// field with Choose picture… to add one. The names offered are the
+// systems' catalogue names and "default"; any folder name may be typed.
+function tileOwnRows(text, note, when) {
+  const wrap = el('div', 'ctl-block tile-own');
+  const lab = el('div', 'ctl-sub', text);
+  if (note) lab.append(noteMark(note));
+  const list = el('div', 'tile-own-list');
+  const add = el('div', 'tile-own-add');
+  const input = el('input');
+  const listId = nextId('tiles');
+  Object.assign(input, { type: 'text', maxLength: 64, spellcheck: false, placeholder: 'Folder or system name' });
+  input.setAttribute('list', listId);
+  input.setAttribute('aria-label', 'Folder or system name for your picture');
+  const options = el('datalist');
+  options.id = listId;
+  for (const n of [DEFAULT_TILE, ...SYSTEMS.map(([s]) => s)]) {
+    const o = el('option');
+    o.value = n;
+    options.append(o);
+  }
+  const choose = el('button', 'mini', 'Choose picture…');
+  choose.type = 'button';
+  const problem = el('div', 'ctl-warn');
+  problem.hidden = true;
+  const check = () => {
+    const p = input.value ? tileNameProblem(input.value) : '';
+    problem.textContent = p ? `⚠ ${p}` : '';
+    problem.hidden = !p;
+    choose.disabled = !input.value || Boolean(p);
+  };
+  input.addEventListener('input', check);
+  choose.addEventListener('click', async () => {
+    const name = input.value;
+    const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+    if (!file) return;
+    try {
+      const n = await setOwnTile(name, file);
+      toast(`Your picture is used for “${name}”${n}.`);
+      input.value = '';
+      check();
+    } catch (e) {
+      fail(e);
+    }
+  });
+  add.append(input, options, choose);
+  wrap.append(lab, list, add, problem);
+  check();
+  let sig = '';
+  const sync = () => {
+    const own = state.theme.contentGrid.own;
+    const now = JSON.stringify(Object.keys(own)) + Object.values(own).map((u) => u.length).join(',');
+    if (now === sig) return;
+    sig = now;
+    list.replaceChildren();
+    const names = Object.keys(own).sort((a, b) => a.localeCompare(b));
+    if (!names.length) list.append(el('div', 'dim', 'None yet: every folder shows a drawn tile.'));
+    for (const name of names) {
+      const row = el('div', 'tile-own-row');
+      const img = el('img');
+      img.src = own[name];
+      img.alt = '';
+      const cap = el('span', 'tile-own-name', name);
+      const system = SYSTEMS.find(([n]) => n.toLowerCase() === name.toLowerCase());
+      cap.title = name.toLowerCase() === DEFAULT_TILE ? 'Every folder without a picture of its own' : system ? `Every folder assigned to ${system[0]}, unless it has a picture under its own name` : `The folder named ${name}`;
+      const rep = el('button', 'mini', 'Replace…');
+      const del = el('button', 'mini', 'Remove');
+      rep.type = del.type = 'button';
+      rep.addEventListener('click', async () => {
+        const [file] = await pickFiles('image/png,image/jpeg,image/webp');
+        if (!file) return;
+        try {
+          const n = await setOwnTile(name, file);
+          toast(`Your picture for “${name}” is replaced${n}.`);
+        } catch (e) {
+          fail(e);
+        }
+      });
+      del.addEventListener('click', () => removeOwnTile(name));
+      row.append(img, cap, rep, del);
+      list.append(row);
+    }
+  };
+  return track(wrap, sync, when);
+}
+
 // ---------------------------------------------------------------- picture menu
 
 // A 640x480 PNG from any picture the browser reads: other sizes are scaled
@@ -1516,6 +1684,19 @@ function backdropPictureRow() {
 // Arrow keys on the main menu move the focus the way the console does with
 // the chosen D-pad pattern.
 export function navKey(key) {
+  // A content grid: the focus moves as on the console (tiles.js gridMove),
+  // and the window of rows follows it as the console's does.
+  const g = previewGrid(state.theme, state.screen, state.preview.contentGames);
+  if (g) {
+    const s = state.screen;
+    const from = Math.min(state.focus[s] || 0, g.n - 1);
+    if (state.gridStart[s] == null) state.gridStart[s] = gridCells(g.cols, g.rows, g.n, from, null).start;
+    state.focus[s] = gridMove(g.cols, g.rows, g.n, from, key, g.type);
+    state.gridStart[s] = gridCells(g.cols, g.rows, g.n, state.focus[s], state.gridStart[s]).start;
+    state.lastMove = performance.now();
+    emit('focus');
+    return true;
+  }
   if (state.screen !== 'main' || state.theme.launcher.layout !== 'pictures') return false;
   state.focus.main = navMove(state.theme.menu.nav, state.focus.main, key);
   state.lastMove = performance.now();
@@ -1834,6 +2015,7 @@ export async function buildArchive() {
     menuImages: menuImageMap,
     wallImages: wallImageMap,
     bootImages: bootImageMap,
+    tileImages: tileImageMap,
     poster: (png) => createImageBitmap(new Blob([png], { type: 'image/png' })),
   });
   const entries = await exportEntries(t, gathered, state.preview, () => document.createElement('canvas'));

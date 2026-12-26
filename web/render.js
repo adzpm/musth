@@ -14,6 +14,7 @@ import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
 import { redraw, OutOfTime } from './exact/deadline.js';
 import { renderSvg, svgTargetSize, svgSize } from './exact/plutovg.js';
+import { PREVIEW_FOLDERS, gridCells, tileFor } from './tiles.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -111,9 +112,32 @@ const HINTS = {
 // Explore's is "Explore" (muxplore.title), not the main menu item's text.
 export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode', search: 'Search Content' };
 
-export function itemCount(screen) {
+// `t`: the theme, whose content grid makes Explore show its top level of
+// system folders (PREVIEW_FOLDERS) instead of a folder of games, unless
+// `games` asks for a folder of games (which stays a list on the console
+// unless its Content Grid Mode is on).
+export function itemCount(screen, t = null, games = false) {
   if (screen === 'passcode') return 6;
+  if (screen === 'content' && contentGridOn(t, 'content', games)) return PREVIEW_FOLDERS.length;
   return { main: MAIN_ITEMS, settings: SETTINGS_ITEMS, apps: APPS_ITEMS, info: INFO_ITEMS }[screen]?.length ?? CONTENT_ITEMS.length;
+}
+
+// The grid a preview screen is drawn as, for moving its focus: { cols,
+// rows, n, type } (type: [grid] NAVIGATION_TYPE), or null for a list.
+export function previewGrid(t, screen, games = false) {
+  if (!contentGridOn(t, screen, games)) return null;
+  const g = layout(t).cgrid;
+  return { cols: g.cols, rows: g.rows, n: itemCount(screen, t, games), type: g.nav };
+}
+
+// Whether a screen of the preview is drawn as the content grid: Explore
+// whenever the theme has one (the preview shows the top level, which holds
+// only folders), Applications with the labels layout when it is asked for
+// there too (muxapp.c is a grid whenever the theme's grid is on).
+export function contentGridOn(t, screen = 'content', games = false) {
+  const g = t && t.contentGrid;
+  if (!g || g.layout === 'list') return false;
+  return (screen === 'content' && !games) || (screen === 'apps' && g.layout === 'labels' && g.apps);
 }
 
 // Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
@@ -743,7 +767,9 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const spacing = L.hint.spacing;
   const pngPx = t.geo.hintIconSize > 0 ? t.geo.hintIconSize : Math.floor((fh * 3) / 4);
   // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
-  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
+  // A level of folders has no Collect hint (muxplore.c: Y only on a game).
+  const folders = screen === 'content' && contentGridOn(t, 'content', env.contentGames);
+  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0) && !(folders && g === 'y'));
   const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
   for (const p of hintPositions(t, px, items.map((it) => it.w))) {
     const it = items[p.index];
@@ -984,6 +1010,74 @@ function drawBoxArt(ctx, t, L) {
     }
     ctx.restore();
   }, `boxart:${r}:${col(t, 'boxart.tint')}:${col(t, 'boxart.tintAlpha')}`);
+}
+
+// The content list as a grid (web/tiles.js has the frontend's rules for the
+// pictures, the focus and the window of rows; scheme.js contentGridLayout
+// for the numbers). Each cell is one LVGL object: its focused state's fill
+// replaces the normal one, its frame is CELL_*_BORDER, and its children are
+// clipped to it (the preview clips to its box, square corners). With tiles,
+// the picture sits TOP_MID at CELL_IMAGE_PADDING_TOP inside the frame when
+// labels show, else centred; the focused cell shows the focused picture in
+// place of the normal one (CELL_FOCUS_IMAGE_ALPHA 0). The pictures are the
+// PNGs the export writes (env.pictures.tiles, composed by the page), placed
+// as the console places a PNG, at its own size. The label is LONG_WRAP,
+// centred, CELL_WIDTH less twice CELL_TEXT_PADDING_SIDE wide, its bottom
+// CELL_TEXT_PADDING_BOTTOM above the bottom of the inside; a name that
+// wraps grows upwards. `items`: [[name, system]]; `env.gridStart`: the
+// window's first row as the last move left it.
+function drawContentGrid(ctx, t, L, env, focus, items) {
+  const g = L.cgrid;
+  const { cells } = gridCells(g.cols, g.rows, items.length, focus, env.gridStart ?? null);
+  const pics = (env.pictures && env.pictures.tiles) || null;
+  const inW = g.cellW - 2 * g.border;
+  const inH = g.cellH - 2 * g.border;
+  for (const c of cells) {
+    const [name, system] = items[c.index];
+    const x = g.x + c.col * g.colW + Math.floor((g.colW - g.cellW) / 2);
+    const y = g.y + c.row * g.rowH + Math.floor((g.rowH - g.cellH) / 2);
+    const focused = c.focused;
+    if (focused) fillBox(ctx, x, y, g.cellW, g.cellH, g.radius, col(t, 'tileFocus.fill'), col(t, 'tileFocus.fillAlpha'), col(t, 'tileFocus.fillEnd'));
+    else fillBox(ctx, x, y, g.cellW, g.cellH, g.radius, col(t, 'tile.fill'), t.contentGrid.cellAlpha, col(t, 'tile.fillEnd'));
+    hit(focused ? 'tileFocus' : 'tile', x, y, g.cellW, g.cellH);
+    if (g.border > 0) {
+      if (focused) borderBox(ctx, x, y, g.cellW, g.cellH, g.radius, 'frame', g.border, col(t, 'tileFocus.mark'));
+      else if (col(t, 'tile.markAlpha') > 0) borderBox(ctx, x, y, g.cellW, g.cellH, g.radius, 'frame', g.border, col(t, 'tile.mark'), col(t, 'tile.markAlpha'));
+    }
+    ctx.save();
+    ctx.clipRect(x, y, g.cellW, g.cellH);
+    if (g.tiles) {
+      const f = tileFor(t, name, system);
+      const px = g.pic.w, py = g.pic.h;
+      const ix = x + g.border + lvCentre(inW, px);
+      const iy = g.labels ? y + g.border + g.imagePadTop : y + g.border + lvCentre(inH, py) + g.imagePadTop;
+      const file = f && (focused && !f.own ? f.file.replace(/\.png$/, '_focused.png') : f.file);
+      const pic = pics && file && pics[file];
+      if (pic) ctx.pixels(pic, ix, iy);
+      hit('tilePicture', ix, iy, px, py, { name, file: file || '' });
+    }
+    if (g.labels) {
+      const colour = focused ? col(t, 'tileFocus.text') : col(t, 'tile.text');
+      const lw = g.cellW - 2 * g.textPadSide;
+      cellLabel(ctx, env, name, t.font.panel, x + g.border + lvCentre(inW, lw), y + g.cellH - g.border - g.textPad, lw, colour);
+    }
+    ctx.restore();
+  }
+}
+
+// A grid cell's label (LV_LABEL_LONG_WRAP, centred, aligned BOTTOM_MID):
+// lw wide from x, its last line ending at `bottom`.
+function cellLabel(ctx, env, text, size, x, bottom, lw, colour) {
+  const font = consoleFont(env, size);
+  if (!font) {
+    const h = lineBox(env.metrics, size).height;
+    return browserLabel(ctx, env, text, size, x + lw / 2, bottom - h, h, colour, 'center', lw);
+  }
+  const ls = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true });
+  const top = bottom - ls.length * font.lineHeight;
+  for (const l of ls) ctx.text(font, l.text, l.x, top + l.y, colour);
+  heavyNote(ctx, font);
+  timeNote(ctx, env, font);
 }
 
 function drawGrid(ctx, t, L, env, focus) {
@@ -1863,7 +1957,7 @@ export function drawScreen(ctx, theme, screen, env) {
 function drawScreenIn(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);
-  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
+  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen, t, env.contentGames) - 1));
   regions = env.regions || null;
   iconEnv = env;
   for (const n of env.consoleNotes || []) note(ctx, n);
@@ -1876,6 +1970,8 @@ function drawScreenIn(ctx, theme, screen, env) {
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else if (screen === 'apps' && contentGridOn(t, 'apps')) {
+    drawContentGrid(ctx, t, L, env, focus, APPS_ITEMS.map(([, name]) => [name, '']));
   } else if (screen === 'apps') {
     drawList(ctx, t, L, env, APPS_ITEMS, 'muxapp', L.list.width, focus);
   } else if (screen === 'info') {
@@ -1886,6 +1982,13 @@ function drawScreenIn(ctx, theme, screen, env) {
     // Content search (muxsearch), which the keyboard opens from: its frame
     // only; its rows hold the console's own text, and are left empty here.
     hit('searchRows', 0, L.content.y, SCREEN.w, 3 * L.content.panel);
+  } else if (contentGridOn(t, 'content', env.contentGames)) {
+    // Explore's top level: system folders, a grid with no list under it.
+    // Folders have no box art of the theme's (the console's own catalogue
+    // may have some), so none is drawn; the counter shows on folders too
+    // (Interface Options' folder counter, on by default).
+    drawContentGrid(ctx, t, L, env, focus, PREVIEW_FOLDERS);
+    if (env.counterVisible !== false) drawCounter(ctx, t, L, env, focus, PREVIEW_FOLDERS.length);
   } else {
     // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
     // 0-2), so names that reach under it are hidden by the picture.

@@ -1,0 +1,70 @@
+{
+ "comment": "Every file of the archive the page exports (web/pictures.js exportEntries, pictures drawn with the recording canvas of tools/picture-ops.mjs) for the bundled variants and the edited themes of tools/picture-exports.mjs, as \"path size sha256-prefix\" or \"path = type picture\", made from main before the content grid. Themes that keep their content lists as lists must export exactly these files (tests/grid.test.mjs).",
+ "main": "111af06",
+ "themes": {
+  "1-paper": {
+   "files": 91,
+   "sha256": "47f43b90eb233116313ef45092a5649554270847def8eba2cb2be808397fb087"
+  },
+  "2-mustard": {
+   "files": 99,
+   "sha256": "e06401c4f7d9bf77025223dbd24a9b41a26a86153c5162a2fec793a0a0a740e2"
+  },
+  "3-noir": {
+   "files": 97,
+   "sha256": "269313464980661fd9cfc47b4924b8bbfe8b98473f78a44762e1f8759033a3ed"
+  },
+  "4-rail": {
+   "files": 99,
+   "sha256": "b1bd82d188c4bc23c7472cf3d5db6955a5ff65486c2face9d53266d729ef1d05"
+  },
+  "5-marquee": {
+   "files": 97,
+   "sha256": "82978120faff7855ef9c12d5f8e2212fe5fa3fe408464fdf677c11e6019c5f48"
+  },
+  "6-frost": {
+   "files": 99,
+   "sha256": "e3777072422f60b568509d7491ce26197668419b266ecf263b9159488da1efe4"
+  },
+  "7-orbit": {
+   "files": 102,
+   "sha256": "793cfd8b96e023122553d0fcde09cb287e9c853fc7389019709622306b89a100"
+  },
+  "8-ledger": {
+   "files": 99,
+   "sha256": "e5569054e0d75f5387e433ea441729219440f0fbf88d93e4c945914606fd3813"
+  },
+  "9-amber": {
+   "files": 99,
+   "sha256": "23ab3f61e4a394038d08147083ad72105dc4f2ed83ad88d6db0eefccdc001f55"
+  },
+  "paper-hgrad-decor": {
+   "files": 92,
+   "sha256": "da182a1ffb3c688499b67e79d1ba11aa69430a6f495ae7fca444656a9daac4a1"
+  },
+  "ledger-vgrad-decor": {
+   "files": 99,
+   "sha256": "43fcede1e6d636c70d5ee24f90d84b50a5e5511decd5f8c04710e2abe749d1b4"
+  },
+  "mustard-screens": {
+   "files": 106,
+   "sha256": "d0d3b8df161a5dcf002671f6296206a5604d62b361f181f720e100b3e23f1053"
+  },
+  "noir-picture": {
+   "files": 98,
+   "sha256": "e865ef009247facf90ab84bf07c4fa5b0640c2f50e1d6a2e210d1b2feab93025"
+  },
+  "rail-picture-decor": {
+   "files": 100,
+   "sha256": "6d4ddc5363d04837a0a5f3d762e31993ae2445e9f57f310770d6365f7d85bc74"
+  },
+  "frost-backdrop": {
+   "files": 99,
+   "sha256": "e3777072422f60b568509d7491ce26197668419b266ecf263b9159488da1efe4"
+  },
+  "marquee-own-icons": {
+   "files": 99,
+   "sha256": "48805f8f81df146e80498c819c989a343294153dde5e7c18313728b137f41cf8"
+  }
+ }
+}

@@ -30,6 +30,7 @@ export function pictureSlots(t) {
     if (bt && bt.image) out.push({ label: `the ${role} picture`, path: ['boot', role, 'image'], url: bt.image });
   }
   for (const [key, url] of Object.entries((t.icons && t.icons.custom) || {})) out.push({ label: `the icon ${key}`, path: ['icons', 'custom', key], url, entry: true });
+  for (const [name, url] of Object.entries((t.contentGrid && t.contentGrid.own) || {})) out.push({ label: `your picture for ${name}`, path: ['contentGrid', 'own', name], url, entry: true });
   return out;
 }
 

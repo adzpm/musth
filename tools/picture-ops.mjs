@@ -240,6 +240,21 @@ export function recorder() {
   };
 }
 
+// Themes with the content grid's pictures (web/tiles.js), recorded here
+// only (tools/picture-exports.mjs compares main's pictures, which had no
+// grid): tiles without the built-in set, so the log stays short, with the
+// drawn default tile and a picture of one's own replacing a system's; the
+// built-in set is checked by tests/grid.test.mjs.
+export async function gridThemes(web) {
+  const { rampPng } = await import('./picture-exports.mjs');
+  const variant = async (f) => JSON.parse(await readFile(join(web, 'variants', f), 'utf8'));
+  const paper = await variant('1-paper.json');
+  paper.contentGrid = { layout: 'tiles', builtin: false, own: { 'Nintendo Game Boy': rampPng(64, 48) } };
+  const noir = await variant('3-noir.json');
+  noir.contentGrid = { layout: 'tiles', cols: 4, rows: 2, labels: 'none', builtin: false, own: { default: rampPng(40, 40) } };
+  return [['paper-grid-own', paper], ['noir-grid-plain', noir]];
+}
+
 // Recorded operations of every exported picture of each theme, and the
 // archive the export assembles from them: { theme: { picture: [op, ...],
 // archive: [line, ...] } }. The media are gathered and the archive built by
@@ -291,13 +306,14 @@ export async function pictureOps(web) {
       menuImages: (t) => (t.launcher.layout === 'pictures' ? { own: Object.fromEntries(Object.entries(t.menu.own).map(([k, url]) => [k, stubImage(url)])), backdrop: t.menu.backdrop ? stubImage(t.menu.backdrop) : null } : null),
       wallImages: (t) => Object.fromEntries(Object.entries(t.wallpaper.screens).filter(([, s]) => s.kind === 'image' && s.image).map(([k, s]) => [k, stubImage(s.image)])),
       bootImages: (t) => Object.fromEntries(Object.entries(t.boot).filter(([, b]) => b.kind === 'image' && b.image).map(([k, b]) => [k, stubImage(b.image)])),
+      tileImages: (t) => Object.fromEntries(Object.entries(t.contentGrid.own).map(([k, url]) => [k, stubImage(url)])),
       poster: () => {
         throw new Error('picture-ops: a video poster is not recorded');
       },
     };
     const preview = { showTitle: true, bluetooth: false, network: false };
     const out = {};
-    for (const [name, raw] of await pictureThemes(web)) {
+    for (const [name, raw] of [...(await pictureThemes(web)), ...(await gridThemes(web))]) {
       const t = normalize(raw);
       const gathered = await P.exportMedia(t, load);
       const { media } = gathered;

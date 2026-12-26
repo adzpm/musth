@@ -3,6 +3,7 @@
 // its keys and windows. Pure data and functions; no page needed.
 
 import { navMove } from './scene.js';
+import { gridMove } from './tiles.js';
 
 // The library's groups, by when the console plays the sounds.
 export const SOUND_GROUPS = [
@@ -70,9 +71,13 @@ const ARROWS = new Set(['up', 'down', 'left', 'right']);
 //   muxinfo.c has none).
 // - Passcode: every arrow (muxpass.c: up and down change a digit, left and
 //   right move between digits).
-export function arrowSteps(button, { screen, focus = 0, layout = 'list', nav = 'list' }) {
+// - A content grid (`grid`: { cols, rows, n, type }, web/tiles.js): an arrow
+//   sounds when it moves the focus (tiles.js gridMove; list_nav.c plays
+//   navigate on every step).
+export function arrowSteps(button, { screen, focus = 0, layout = 'list', nav = 'list', grid = null }) {
   const vertical = button === 'up' || button === 'down';
   if (screen === 'passcode') return true;
+  if (grid) return gridMove(grid.cols, grid.rows, grid.n, focus, button, grid.type) !== focus;
   if (screen !== 'main') return vertical;
   if (layout === 'pictures') return navMove(nav, focus, button) !== focus;
   if (layout === 'grid' || layout === 'row' || layout === 'rail') return true;

@@ -10,6 +10,7 @@ import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
 import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS, templateLayers } from '../web/scene.js';
+import { KIND_ICON } from '../web/tiles.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -506,7 +507,8 @@ for (const b of ['lr', 'ud', 'a', 'b', 'c', 'x', 'y', 'z', 'menu']) {
 test('every per-part colour reaches its own scheme key, and only that part', async () => {
   // Picture menu colours go into the drawn pictures, not a scheme key (tested below).
   // Picture menu, own wallpaper, decoration and boot picture colours go into drawn PNGs (and <role>.json), not a scheme key.
-  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco|boot)\./.test(id)).sort());
+  // The content grid's cell colours are checked with a grid on (tests/grid.test.mjs).
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco|boot|tile|tileFocus)\./.test(id)).sort());
   const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {
@@ -2851,6 +2853,8 @@ const PINS = GEN.readPins(await readFile(join(root, 'tools', 'bootstrap-icons.tx
 function bootstrapUsed() {
   const used = new Set();
   for (const [group, icons] of Object.entries(ICONS)) for (const name of Object.keys(icons)) for (const n of BS.bootstrapNames(group, name)) used.add(n);
+  // The content grid's drawn tiles (web/tiles.js).
+  for (const n of Object.values(KIND_ICON)) used.add(n);
   return used;
 }
 
