@@ -1,0 +1,148 @@
+# Daily Trivy scan of the repository and of what production runs.
+#
+# - The repository at main, filesystem scan. It has no lockfiles: the Go
+#   server has no dependencies and the tests install nothing, so this finds
+#   something only once a dependency manifest appears.
+# - The image of the latest release, for both release platforms. A new
+#   finding in the distroless base or in the Go standard library compiled
+#   into the server appears without anybody rebuilding the image, and only a
+#   new release fixes it. The image is not pulled from the registry (that
+#   needs the push-capable registry credentials, which no job that runs Trivy
+#   gets): the latest tag vX.Y.Z is checked out and built for linux/amd64 and
+#   linux/arm64 as the scan job of release.yml builds it. Its bases are
+#   pinned by digest, so the same commit gives the same content.
+#
+# The full reports (all severities) are uploaded as the artifact
+# `trivy-report`: trivy-report.json (the repository) and
+# trivy-image-amd64.json / trivy-image-arm64.json (the released image). The
+# run then fails on fixable HIGH/CRITICAL findings in either, the same gate
+# as CI and Release. No step uses the Actions cache, and a .trivyignore is
+# not allowed.
+name: Trivy
+
+on:
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One scan at a time; a manual run while the daily one runs waits for it.
+concurrency:
+  group: trivy
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Trivy scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: main
+
+      - name: No .trivyignore
+        run: test ! -e main/.trivyignore
+
+      # trivy-action/setup-trivy tags were hijacked in March 2026
+      # (GHSA-69fq-xp46-6x23): the action is pinned by commit and Trivy by
+      # version, the same as in the other workflows.
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Full report of the repository (all severities)
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-report"
+          trivy fs --scanners vuln --format json \
+            --output "$RUNNER_TEMP/trivy-report/trivy-report.json" main
+
+      - name: Find the latest release tag
+        id: released
+        run: |
+          set -euo pipefail
+          tag=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" 'refs/tags/v*' \
+            | sed 's|.*refs/tags/||' \
+            | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::no release tag vX.Y.Z"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          printf 'Released image: built from %s\n' "$tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ steps.released.outputs.tag }}
+          path: released
+
+      # No QEMU: every RUN in the Dockerfile is on the build machine's
+      # platform. The BuildKit container is pinned by digest.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - name: Build the released image (linux/amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: released
+          file: released/docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: musth:released-amd64
+
+      - name: Build the released image (linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: released
+          file: released/docker/Dockerfile
+          platforms: linux/arm64
+          load: true
+          tags: musth:released-arm64
+
+      - name: Full reports of the released image (all severities)
+        id: image-reports
+        run: |
+          set -eu
+          for arch in amd64 arm64; do
+            trivy image --skip-db-update --scanners vuln --format json \
+              --output "$RUNNER_TEMP/trivy-report/trivy-image-$arch.json" "musth:released-$arch"
+          done
+
+      - name: Upload the reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-report
+          path: ${{ runner.temp }}/trivy-report/
+          if-no-files-found: error
+
+      - name: Fail on fixable HIGH/CRITICAL (repository)
+        if: ${{ !cancelled() }}
+        run: >-
+          trivy fs --skip-db-update --scanners vuln
+          --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 main
+
+      # Runs even if the repository gate failed, so the log names both.
+      - name: Fail on fixable HIGH/CRITICAL (released image)
+        if: ${{ !cancelled() && steps.image-reports.outcome == 'success' }}
+        env:
+          TAG: ${{ steps.released.outputs.tag }}
+        run: |
+          set -u
+          status=0
+          for arch in amd64 arm64; do
+            echo "== $TAG linux/$arch"
+            trivy image --skip-db-update --scanners vuln \
+              --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "musth:released-$arch" || status=1
+          done
+          exit "$status"
