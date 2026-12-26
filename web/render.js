@@ -1086,8 +1086,12 @@ function cellLabel(ctx, env, text, size, x, bottom, lw, colour) {
     const h = lineBox(env.metrics, size).height;
     return browserLabel(ctx, env, text, size, x + lw / 2, bottom - h, h, colour, 'center', lw);
   }
-  const ls = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true });
-  const top = bottom - ls.length * font.lineHeight;
+  // Its lines are laid out from its top, which depends on how many there
+  // are; the first line the cell's clip lets through is measured without
+  // its ending spaces (txt.js layoutLabel).
+  const n = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true }).length;
+  const top = bottom - n * font.lineHeight;
+  const ls = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true, clipTop: ctx.clip ? ctx.clip.y1 - top : -Infinity });
   for (const l of ls) ctx.text(font, l.text, l.x, top + l.y, colour);
   heavyNote(ctx, font);
   timeNote(ctx, env, font);

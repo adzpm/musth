@@ -109,7 +109,7 @@ export const GROUPS = [
     ['contentGrid.border', 'range', 'Frame width', [0, 8, 1], cgrid, 'The focused cell\'s frame (CELL_BORDER_WIDTH, shared with the other cells, which show it only when their frame is given an opacity).'],
     ['contentGrid.cellAlpha', 'range', 'Cell fill', [0, 255, 5], cgrid],
     ['contentGrid.labels', 'seg', 'Labels', [['below', 'Under pictures'], ['none', 'None']], cTiles,
-      'None: the cells show only their pictures, centred; the drawn tiles carry a short name.'],
+      'None: the cells show only their pictures, centred; the drawn tiles carry a short name. Under pictures: the picture leaves room for two lines of label, or one in low cells; a longer name wraps upwards over the picture, as on the console.'],
     ['contentGrid.labels', 'gridWarn', '', null, cTiles],
     ['contentGrid.textPad', 'auto', 'Label from bottom', [0, 120, 1, (t, L) => cgridOf(L).textPad], (t) => cLabels(t) || (cTiles(t) && t.contentGrid.labels === 'below'), 'CELL_TEXT_PADDING_BOTTOM: labels are centred across and sit at the bottom of the cell; a name too long for one line wraps upwards.'],
     ['contentGrid.bar', 'seg', 'Name bar', [['off', 'Off'], ['bottom', 'Above the footer'], ['top', 'Under the header']], cgrid,

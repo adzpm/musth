@@ -1431,7 +1431,7 @@ export function gridWarning(t) {
   const g = layout(t).cgrid;
   if (!g || !g.tiles) return '';
   if (g.labelsDropped) return 'The cells are too low for a picture and a label, so the labels are left out. Fewer rows or taller cells bring them back.';
-  if (g.labels && g.labelLines === 1) return 'Room for one line of label: a name too long for it wraps upwards over the picture.';
+  if (g.labels && g.labelLines === 1) return 'Room for one line of label: a longer name wraps upwards over the picture, up to three lines or more, as on the console. Fewer rows or taller cells keep two lines clear of it.';
   return '';
 }
 function gridWarnRow(when) {

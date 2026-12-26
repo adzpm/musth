@@ -151,13 +151,33 @@ export function dotted(font, text, W, H, ls = 0, lineSpace = 0, align = 'left', 
 
 // Where lv_draw_label puts each line of a label whose content area starts at
 // (x, y) and is W wide: [{ text, x, y }]. align: 'left' | 'center' | 'right'.
-export function layoutLabel(font, text, x, y, W, { align = 'left', ls = 0, lineSpace = 0, wrap = true } = {}) {
+//
+// A centred or right-aligned line is placed by its width. Upstream LVGL
+// 8.4 measures every line as it was broken, the space that ends it
+// included. The 2606.0 frontend's LVGL (its vendored lv_draw_label.c) drops
+// the spaces that end the first line it draws before it measures it,
+// unless the text right after that line is a line break; the lines after it
+// are measured as upstream measures them, with their spaces. The first
+// line it draws is the first that reaches into the clip area: lines whose
+// bottom (y plus the font's line height) is above the clip's top are
+// skipped first. So a wrapped, centred label's first visible line sits half
+// a space further right than the same line would further down (seen on the
+// console as 3 px in the content grid's labels, also on a label whose top
+// lines its cell cuts off). clipTop: the clip's top in the same coordinates
+// as y; muos: false gives upstream's rule.
+export function layoutLabel(font, text, x, y, W, { align = 'left', ls = 0, lineSpace = 0, wrap = true, muos = true, clipTop = -Infinity } = {}) {
   const cp = cps(text);
   const ls_ = wrap ? lines(font, cp, W, ls) : [{ start: 0, end: cp.length }];
   return ls_.map((l, k) => {
     let end = l.end;
     while (end > l.start && (cp[end - 1] === 10 || cp[end - 1] === 13)) end--;
-    const lw = widthOf(font, cp, l.start, end, ls);
+    let measured = end;
+    const top = y + k * (font.lineHeight + lineSpace);
+    const firstDrawn = top + font.lineHeight >= clipTop && (k === 0 || top - (font.lineHeight + lineSpace) + font.lineHeight < clipTop);
+    if (muos && firstDrawn && end === l.end && cp[l.end] !== 10 && cp[l.end] !== 13) {
+      while (measured > l.start && cp[measured - 1] === 32) measured--;
+    }
+    const lw = widthOf(font, cp, l.start, measured, ls);
     let px = x;
     if (align === 'center') px += Math.trunc((W - lw) / 2);
     else if (align === 'right') px += W - lw;

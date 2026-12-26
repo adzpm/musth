@@ -72,9 +72,11 @@ one of these:
   a content list scrolls and dims the rows cut off at its edges, how the
   counter reads its separator, the help window's layout, and how gradient
   backgrounds are drawn (opaque, rounded ones in parts; no capture shows a
-  gradient cell yet). Derived from the sources alone so far: the content
-  grid (its cells, where its pictures and labels go, the window of rows and
-  the carousel; no capture shows a content grid yet).
+  gradient cell yet), and the content grid: its cells, where its pictures,
+  labels and name bar go, how a long label wraps upwards (the frontend's
+  LVGL measures the first line it draws without its ending spaces, so that
+  line sits half a space further right), the window of rows and the
+  carousel.
 - **Fitted**: how the console's GPU rounds a blended pixel (fitted to screen
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
@@ -106,6 +108,16 @@ volume icon, all blanked in the captures) as numbers, and how many pixels
 differ, which the test asserts exactly; what those pixels are is described
 by kind of screen. `tools/reference.mjs` made the committed set
 from the captures and the exported archives, and wrote those numbers.
+
+`tests/reference-grid.test.mjs` does the same for the content grid: 18
+states of eight themes (Mustard, Frost and Noir as bundled, and five with
+their grid changed: the name bar under the header, a narrow name bar, 4 × 4
+and 6 × 5 tiles, two pictures of one's own), each a folder named Musth Grid
+Test holding the preview's sixteen folders, with the focus moved by the
+D-pad as recorded. `tests/reference/grid/states.json` records them with the
+boxes left out (the clock, the battery and the Bluetooth and Wi-Fi icons the
+console had on) and the counts the test asserts; `tools/reference-grid.mjs`
+made the set. No pixel differs by more than one level.
 
 ## The page
 
@@ -757,9 +769,10 @@ cell's picture is found, the D-pad and the window of rows) and
   characters, half a character, a name ending in `_focused`, or another
   spelling of a name you already have (the SD card compares names without
   regard to case, and accented letters written apart look the same). Your
-  picture replaces the built-in tile of the same name, and is written again
-  as `<name>_focused.png` so it shows on the focused cell too; the focused
-  fill and frame mark the focus around it.
+  picture replaces the built-in tile of the same name, and is written again,
+  byte for byte the same, as `<name>_focused.png` so the focused lookup
+  finds it too; the focus shows as the cell's own focused fill and frame
+  around it.
 - **Name bar.** The focused folder's name can show in a bar of its own,
   above the footer or under the header and counter (`CURRENT_ITEM_LABEL_*`,
   the frontend's bar for it, the same object as the main menu's name
@@ -772,9 +785,11 @@ cell's picture is found, the D-pad and the window of rows) and
 - **Sizes.** A tile is at least 48 px across and down, and its picture box at
   least 24 px: the space between tiles and the margin round the picture
   give way first. With labels under the pictures the box leaves room for
-  two lines of label, or one when two would leave it under 24 px (a longer
-  name wraps upwards over the picture, as on the console); when even one
-  line would, the labels are left out and the page says so.
+  two lines of label, or one when two would leave it under 24 px; when even
+  one line would, the labels are left out. A name longer than the lines left
+  for it still wraps upwards over the picture, as on the console (in 4 × 4
+  tiles, up to three lines). The page says so next to the controls when the
+  room is down to one line or none.
 - **The preview.** The Content list screen shows invented system folders at
   the top of Explore, with the picture each would get by the console's
   lookups, under the names Friendly Folder Names (on by default) gives them

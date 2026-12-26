@@ -31,7 +31,8 @@
 //   under the image type "grid", by two names: the folder's own name with
 //   everything from its last dot cut off (strip_ext, so "Dr. Who" is looked
 //   up as "Dr"), and, on Explore only, the catalogue name of the system the
-//   folder is assigned to (the third line of its core.cfg, which muOS's
+//   folder is assigned to (the third line of its core.cfg under the
+//   console's info/content/<path of the folder>/, which muOS's
 //   automatic assignment writes from its core manifest: a folder named
 //   "Game Boy", "gb" or "GameBoy" becomes "Nintendo Game Boy"; see
 //   PREVIEW_FOLDERS for where that rule is). Then
@@ -357,8 +358,8 @@ export const BLANK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" heig
 // "_focused" picture, since the focused lookup falls back to the normal
 // picture only when it finds no focused one at all, default_focused
 // included. A drawn tile's focused picture is drawn in the focused ink; one's
-// own picture's is the same picture again (the cell's focused fill and frame
-// mark the focus around it).
+// own picture's is the same picture again, byte for byte (the focus shows as
+// the cell's own focused fill and frame around it; seen so on the console).
 //
 // Labels: a transparent default_focused under Folder and Collection (and
 // Application with labels on Applications). The focused picture object is
@@ -549,7 +550,10 @@ export function drawOwnTile(ctx, w, h, img) {
 // up in assign.json, which MustardOS/internal script/system/assign.sh
 // builds from the "friendly" names of each system in the core manifest
 // (share/info/manifest/core.json, both at 2606.0_Andromeda); the system's
-// "catalogue" is then written into the folder's core.cfg.
+// "catalogue" is then written into the folder's core.cfg, with core.con,
+// core.gov and core.rac beside it, under the console's info/content/<path
+// of the folder>/ (seen so on the console: the folder Homebrew, which no
+// system claims, got none).
 //
 // The name shown follows Friendly Folder Names (Interface Options, config
 // visual/friendlyfolder, on by default): module/muxshare.c
