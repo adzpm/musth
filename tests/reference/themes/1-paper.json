@@ -1,0 +1,414 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Paper",
+  "colors": [
+    {
+      "id": "paper",
+      "name": "Paper",
+      "value": "#f4f0e6"
+    },
+    {
+      "id": "card",
+      "name": "Card",
+      "value": "#fdfaf4"
+    },
+    {
+      "id": "pressed",
+      "name": "Paper, pressed",
+      "value": "#e4dbcd"
+    },
+    {
+      "id": "rule",
+      "name": "Ruled line",
+      "value": "#cbc3b6"
+    },
+    {
+      "id": "pencil",
+      "name": "Pencil",
+      "value": "#6a6257"
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "value": "#4d473e"
+    },
+    {
+      "id": "ink",
+      "name": "Ink",
+      "value": "#231f19"
+    },
+    {
+      "id": "brick",
+      "name": "Brick red",
+      "value": "#a8462e"
+    },
+    {
+      "id": "ink-deep",
+      "name": "Ink, deep",
+      "value": "#080503"
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "value": "#4c7643"
+    },
+    {
+      "id": "ochre",
+      "name": "Ochre",
+      "value": "#bd8630"
+    }
+  ],
+  "wallpaper": {
+    "mode": "flat"
+  },
+  "font": {
+    "id": "crimson",
+    "list": 25,
+    "header": 20,
+    "footer": 20,
+    "panel": 25
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 22,
+    "radius": 4,
+    "focusFill": 255,
+    "mark": "left",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": true,
+    "margin": 15
+  },
+  "launcher": {
+    "layout": "list"
+  },
+  "header": {
+    "height": 48,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 44,
+    "barAlpha": 0,
+    "hints": "left"
+  },
+  "icons": {
+    "stroke": 1.5,
+    "set": "bootstrap",
+    "buttons": "disc"
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "links": {
+    "screen.background": "paper",
+    "screen.gradient": "pressed",
+    "motion.colour": "pressed",
+    "motion.light": "rule",
+    "header.bar": "paper",
+    "header.title": "ink",
+    "clock.text": "ink",
+    "battery.normal": "ink",
+    "battery.charging": "brick",
+    "battery.low": "brick",
+    "status.active": "ink",
+    "status.normal": "pencil",
+    "footer.bar": "paper",
+    "hint.glyph": "ink",
+    "hint.text": "ink",
+    "item.text": "ink",
+    "item.fill": "pressed",
+    "item.disabled": "pencil",
+    "item.mark": "brick",
+    "focusItem.fill": "pressed",
+    "focusItem.text": "ink",
+    "focusItem.mark": "brick",
+    "listIcon.normal": "graphite",
+    "listIcon.focus": "brick",
+    "counter.text": "pencil",
+    "counter.fill": "pressed",
+    "counter.border": "brick",
+    "boxart.tint": "ink",
+    "cell.fill": "pressed",
+    "cell.fillEnd": "pressed",
+    "cell.text": "ink",
+    "cell.mark": "rule",
+    "cellFocus.fill": "pressed",
+    "cellFocus.fillEnd": "pressed",
+    "cellFocus.mark": "brick",
+    "cellFocus.text": "ink",
+    "menuIcon.normal": "graphite",
+    "menuIcon.focus": "brick",
+    "label.text": "ink",
+    "label.fill": "pressed",
+    "label.fillEnd": "pressed",
+    "label.border": "brick",
+    "msg.fill": "card",
+    "msg.border": "ink",
+    "msg.text": "ink",
+    "msg.success": "moss",
+    "msg.warning": "ochre",
+    "msg.error": "brick",
+    "help.fill": "card",
+    "help.border": "rule",
+    "help.title": "brick",
+    "help.text": "ink",
+    "dlg.fill": "card",
+    "dlg.border": "rule",
+    "dlg.title": "brick",
+    "dlg.text": "ink",
+    "dlg.option": "card",
+    "dlg.selection": "brick",
+    "bar.fill": "card",
+    "bar.border": "rule",
+    "bar.icon": "ink",
+    "bar.track": "rule",
+    "bar.value": "brick",
+    "osk.fill": "paper",
+    "osk.border": "rule",
+    "osk.text": "ink-deep",
+    "osk.textFocus": "ink",
+    "osk.key": "card",
+    "osk.keyFocus": "pressed",
+    "osk.keyBorder": "rule",
+    "osk.keyBorderFocus": "brick",
+    "load.fill": "paper",
+    "load.text": "ink",
+    "charge.fill": "paper",
+    "charge.text": "ink",
+    "roll.text": "pencil",
+    "roll.selectText": "ink",
+    "roll.fill": "pressed",
+    "roll.selectFill": "pressed",
+    "roll.border": "brick",
+    "terminal.text": "ink",
+    "terminal.background": "paper",
+    "footer.text": "card",
+    "pic.backdrop": "paper",
+    "pic.backdropEnd": "pressed",
+    "pic.caption": "brick",
+    "pic.title": "ink",
+    "pic.desc": "pencil",
+    "pic.line": "brick",
+    "pic.panel.fill": "card",
+    "pic.panel.border": "rule",
+    "pic.tile.fill": "pressed",
+    "pic.tile.border": "rule",
+    "pic.tile.icon": "graphite",
+    "pic.tile.label": "ink",
+    "pic.tileFocus.fill": "pressed",
+    "pic.tileFocus.border": "brick",
+    "pic.tileFocus.icon": "brick",
+    "pic.tileFocus.label": "ink",
+    "pic.dot": "rule",
+    "pic.dotFocus": "brick",
+    "wall.main.background": "paper",
+    "wall.main.gradient": "pressed",
+    "wall.content.background": "paper",
+    "wall.content.gradient": "pressed",
+    "wall.apps.background": "paper",
+    "wall.apps.gradient": "pressed",
+    "wall.settings.background": "paper",
+    "wall.settings.gradient": "pressed",
+    "wall.info.background": "paper",
+    "wall.info.gradient": "pressed",
+    "wall.charge.background": "paper",
+    "wall.charge.gradient": "pressed",
+    "deco.headerLine": "rule",
+    "deco.footerLine": "rule",
+    "deco.pill": "pressed",
+    "deco.pillBorder": "rule",
+    "deco.panel": "card",
+    "deco.panelBorder": "rule",
+    "deco.frame": "rule",
+    "deco.text": "pencil",
+    "boot.background": "paper",
+    "boot.gradient": "paper",
+    "boot.title": "ink",
+    "boot.line": "brick",
+    "boot.caption": "pencil",
+    "hint.lr.glyph": "ink",
+    "hint.lr.text": "ink",
+    "hint.ud.glyph": "ink",
+    "hint.ud.text": "ink",
+    "hint.a.glyph": "ink",
+    "hint.a.text": "ink",
+    "hint.b.glyph": "ink",
+    "hint.b.text": "ink",
+    "hint.c.glyph": "ink",
+    "hint.c.text": "ink",
+    "hint.x.glyph": "ink",
+    "hint.x.text": "ink",
+    "hint.y.glyph": "ink",
+    "hint.y.text": "ink",
+    "hint.z.glyph": "ink",
+    "hint.z.text": "ink",
+    "hint.menu.glyph": "ink",
+    "hint.menu.text": "ink"
+  },
+  "overrides": {
+    "dlg.dim": 112,
+    "bar.borderAlpha": 255,
+    "osk.keyBorderAlpha": 255,
+    "counter.fillAlpha": 0
+  },
+  "geo": {
+    "msgRadius": 2,
+    "helpRadius": 4,
+    "dlgRadius": 4,
+    "dlgSelRadius": 2,
+    "barRadius": 4,
+    "barProgressHeight": 4,
+    "barProgressRadius": 0,
+    "oskRadius": 4,
+    "oskKeyRadius": 2,
+    "listTextPadTop": 1,
+    "headerTextPadTop": 2,
+    "footerTextPadTop": 2,
+    "glyphGap": 12,
+    "counterSide": 15,
+    "counterPad": 0,
+    "clockPadLeft": 20,
+    "clockPadRight": 20,
+    "statusPadLeft": 20,
+    "statusPadRight": 20,
+    "titlePadLeft": 20,
+    "titlePadRight": 20,
+    "hintSpacing": 8,
+    "barWidth": 610,
+    "barHeight": 40,
+    "barY": 388,
+    "barProgressWidth": 518,
+    "counterTop": 58,
+    "listIconSize": 32,
+    "hintIconSize": 24,
+    "headerIconSize": 32
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 197
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 265
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 50,
+          "y": 183
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 40,
+          "thick": 2,
+          "y": 251
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 20,
+          "y": 263,
+          "text": "Switching off"
+        }
+      }
+    }
+  },
+  "sound": {
+    "on": true,
+    "set": "air",
+    "tune": "breath",
+    "level": -5,
+    "pitch": 0,
+    "length": 90,
+    "bright": 35,
+    "space": 10,
+    "silent": []
+  }
+}

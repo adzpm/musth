@@ -1,0 +1,639 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Frost",
+  "author": "",
+  "colors": [
+    {
+      "id": "haze",
+      "name": "Haze",
+      "value": "#b7cad9"
+    },
+    {
+      "id": "mist",
+      "name": "Mist",
+      "value": "#dbe6ee"
+    },
+    {
+      "id": "frost",
+      "name": "Frost",
+      "value": "#eaf1f6"
+    },
+    {
+      "id": "snow",
+      "name": "Snow",
+      "value": "#f9fcfe"
+    },
+    {
+      "id": "frame",
+      "name": "Frame",
+      "value": "#acbdca"
+    },
+    {
+      "id": "pewter",
+      "name": "Pewter",
+      "value": "#5b6b79"
+    },
+    {
+      "id": "slate",
+      "name": "Slate",
+      "value": "#1a2b39"
+    },
+    {
+      "id": "deep-slate",
+      "name": "Deep slate",
+      "value": "#06131e"
+    },
+    {
+      "id": "cobalt",
+      "name": "Cobalt",
+      "value": "#0b52ad"
+    },
+    {
+      "id": "pine",
+      "name": "Pine",
+      "value": "#25855b"
+    },
+    {
+      "id": "amber",
+      "name": "Amber",
+      "value": "#dc932e"
+    },
+    {
+      "id": "alarm",
+      "name": "Alarm red",
+      "value": "#c13c3b"
+    }
+  ],
+  "wallpaper": {
+    "mode": "gradient",
+    "direction": "vertical",
+    "image": "",
+    "darken": 0,
+    "motion": {
+      "kind": "none",
+      "scope": "main",
+      "seconds": 10,
+      "saver": false,
+      "video": ""
+    }
+  },
+  "font": {
+    "id": "lato",
+    "list": 22,
+    "header": 18,
+    "footer": 18,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 9,
+    "radius": 12,
+    "focusFill": 255,
+    "mark": "none",
+    "markWidth": 3,
+    "panelAlpha": 150,
+    "glyphs": true,
+    "margin": 15,
+    "longNames": "scroll",
+    "counterHide": 0
+  },
+  "launcher": {
+    "layout": "pictures",
+    "columns": 3,
+    "labels": "current",
+    "cellRadius": 14,
+    "iconSize": 64,
+    "cellAlpha": 0
+  },
+  "menu": {
+    "template": "grid",
+    "nav": "grid",
+    "hints": true,
+    "title": false,
+    "footerText": true,
+    "items": {
+      "explore": {
+        "title": "Explore Content",
+        "short": "Explore",
+        "desc": "Browse your games by system and folder"
+      },
+      "collection": {
+        "title": "Collection",
+        "short": "Collection",
+        "desc": "The games you gathered into collections"
+      },
+      "history": {
+        "title": "History",
+        "short": "History",
+        "desc": "Pick up where you left off"
+      },
+      "apps": {
+        "title": "Applications",
+        "short": "Apps",
+        "desc": "Tools and apps on the console"
+      },
+      "info": {
+        "title": "Information",
+        "short": "Info",
+        "desc": "System details, activity and tests"
+      },
+      "config": {
+        "title": "Configuration",
+        "short": "Settings",
+        "desc": "Settings for the console and its menus"
+      },
+      "reboot": {
+        "title": "Reboot",
+        "short": "Reboot",
+        "desc": "Restart the console"
+      },
+      "shutdown": {
+        "title": "Shutdown",
+        "short": "Power off",
+        "desc": "Switch the console off"
+      }
+    },
+    "own": {},
+    "backdrop": "",
+    "layers": {
+      "strip": {
+        "image": {
+          "opacity": 255
+        },
+        "caption": {
+          "text": "MAIN MENU",
+          "size": 15,
+          "x": 48,
+          "y": 100,
+          "w": 544,
+          "align": "left"
+        },
+        "title": {
+          "text": "",
+          "size": 56,
+          "x": 48,
+          "y": 120,
+          "w": 544,
+          "align": "left"
+        },
+        "line": {
+          "x": 50,
+          "y": 202,
+          "w": 96,
+          "thick": 4
+        },
+        "desc": {
+          "text": "",
+          "size": 20,
+          "x": 48,
+          "y": 218,
+          "w": 544,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "row",
+          "size": 54,
+          "gap": 14,
+          "radius": 16,
+          "border": 0,
+          "icon": 28,
+          "x": 0,
+          "y": 314,
+          "fillAlpha": 255,
+          "labels": false,
+          "labelSize": 13
+        },
+        "tileFocus": {
+          "grow": 14,
+          "border": 3,
+          "fillAlpha": 255
+        },
+        "dots": {
+          "y": 404,
+          "size": 7,
+          "gap": 10
+        }
+      },
+      "grid": {
+        "image": {
+          "opacity": 255
+        },
+        "panel": {
+          "x": 24,
+          "y": 56,
+          "w": 592,
+          "h": 372,
+          "radius": 24,
+          "border": 1,
+          "fillAlpha": 220
+        },
+        "title": {
+          "text": "",
+          "size": 26,
+          "x": 50,
+          "y": 70,
+          "w": 538,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "grid",
+          "size": 116,
+          "gap": 24,
+          "radius": 16,
+          "border": 1,
+          "icon": 48,
+          "x": 0,
+          "y": 112,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 14
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 0,
+          "fillAlpha": 255
+        },
+        "line": {
+          "x": 52,
+          "y": 380,
+          "w": 536,
+          "thick": 1
+        },
+        "desc": {
+          "text": "",
+          "size": 18,
+          "x": 51,
+          "y": 388,
+          "w": 537,
+          "align": "left"
+        }
+      }
+    }
+  },
+  "header": {
+    "height": 48,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 44,
+    "barAlpha": 0,
+    "hints": "right"
+  },
+  "icons": {
+    "stroke": 1.75,
+    "tint": true,
+    "custom": {},
+    "set": "bootstrap",
+    "buttons": "disc"
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "links": {
+    "screen.background": "mist",
+    "screen.gradient": "haze",
+    "motion.colour": "frost",
+    "motion.light": "frame",
+    "header.bar": "mist",
+    "header.title": "slate",
+    "clock.text": "slate",
+    "battery.normal": "slate",
+    "battery.charging": "cobalt",
+    "battery.low": "alarm",
+    "status.active": "slate",
+    "status.normal": "pewter",
+    "footer.bar": "mist",
+    "hint.glyph": "deep-slate",
+    "hint.text": "slate",
+    "item.text": "slate",
+    "item.fill": "snow",
+    "item.disabled": "pewter",
+    "item.mark": "cobalt",
+    "focusItem.fill": "cobalt",
+    "focusItem.text": "snow",
+    "focusItem.mark": "cobalt",
+    "listIcon.normal": "cobalt",
+    "listIcon.focus": "snow",
+    "counter.text": "slate",
+    "counter.fill": "snow",
+    "counter.border": "cobalt",
+    "boxart.tint": "slate",
+    "cell.fill": "frost",
+    "cell.fillEnd": "frost",
+    "cell.text": "slate",
+    "cell.mark": "frame",
+    "cellFocus.fill": "cobalt",
+    "cellFocus.fillEnd": "cobalt",
+    "cellFocus.mark": "cobalt",
+    "cellFocus.text": "snow",
+    "menuIcon.normal": "pewter",
+    "menuIcon.focus": "snow",
+    "label.text": "slate",
+    "label.fill": "frost",
+    "label.fillEnd": "frost",
+    "label.border": "cobalt",
+    "msg.fill": "snow",
+    "msg.border": "cobalt",
+    "msg.text": "slate",
+    "msg.success": "pine",
+    "msg.warning": "amber",
+    "msg.error": "alarm",
+    "help.fill": "snow",
+    "help.border": "frame",
+    "help.title": "cobalt",
+    "help.text": "slate",
+    "dlg.fill": "snow",
+    "dlg.border": "frame",
+    "dlg.title": "cobalt",
+    "dlg.text": "slate",
+    "dlg.option": "snow",
+    "dlg.selection": "cobalt",
+    "bar.fill": "snow",
+    "bar.border": "frame",
+    "bar.icon": "slate",
+    "bar.track": "frame",
+    "bar.value": "cobalt",
+    "osk.fill": "slate",
+    "osk.border": "slate",
+    "osk.text": "snow",
+    "osk.textFocus": "slate",
+    "osk.key": "pewter",
+    "osk.keyFocus": "snow",
+    "osk.keyBorder": "frame",
+    "osk.keyBorderFocus": "snow",
+    "load.fill": "mist",
+    "load.text": "slate",
+    "charge.fill": "mist",
+    "charge.text": "slate",
+    "roll.text": "pewter",
+    "roll.selectText": "slate",
+    "roll.fill": "frost",
+    "roll.selectFill": "frost",
+    "roll.border": "cobalt",
+    "terminal.text": "slate",
+    "terminal.background": "mist",
+    "footer.text": "snow",
+    "pic.backdrop": "mist",
+    "pic.backdropEnd": "haze",
+    "pic.caption": "cobalt",
+    "pic.title": "slate",
+    "pic.desc": "pewter",
+    "pic.line": "frame",
+    "pic.panel.fill": "snow",
+    "pic.panel.border": "frame",
+    "pic.tile.fill": "frost",
+    "pic.tile.border": "frame",
+    "pic.tile.icon": "slate",
+    "pic.tile.label": "pewter",
+    "pic.tileFocus.fill": "cobalt",
+    "pic.tileFocus.border": "cobalt",
+    "pic.tileFocus.icon": "snow",
+    "pic.tileFocus.label": "snow",
+    "pic.dot": "frame",
+    "pic.dotFocus": "cobalt",
+    "wall.main.background": "mist",
+    "wall.main.gradient": "haze",
+    "wall.content.background": "mist",
+    "wall.content.gradient": "haze",
+    "wall.apps.background": "mist",
+    "wall.apps.gradient": "haze",
+    "wall.settings.background": "mist",
+    "wall.settings.gradient": "haze",
+    "wall.info.background": "mist",
+    "wall.info.gradient": "haze",
+    "wall.charge.background": "mist",
+    "wall.charge.gradient": "haze",
+    "deco.headerLine": "frame",
+    "deco.footerLine": "frame",
+    "deco.pill": "frost",
+    "deco.pillBorder": "frame",
+    "deco.panel": "snow",
+    "deco.panelBorder": "frame",
+    "deco.frame": "frame",
+    "deco.text": "pewter",
+    "boot.background": "mist",
+    "boot.gradient": "snow",
+    "boot.title": "slate",
+    "boot.line": "cobalt",
+    "boot.caption": "snow",
+    "hint.lr.glyph": "deep-slate",
+    "hint.lr.text": "slate",
+    "hint.ud.glyph": "deep-slate",
+    "hint.ud.text": "slate",
+    "hint.a.glyph": "deep-slate",
+    "hint.a.text": "slate",
+    "hint.b.glyph": "deep-slate",
+    "hint.b.text": "slate",
+    "hint.c.glyph": "deep-slate",
+    "hint.c.text": "slate",
+    "hint.x.glyph": "deep-slate",
+    "hint.x.text": "slate",
+    "hint.y.glyph": "deep-slate",
+    "hint.y.text": "slate",
+    "hint.z.glyph": "deep-slate",
+    "hint.z.text": "slate",
+    "hint.menu.glyph": "deep-slate",
+    "hint.menu.text": "slate"
+  },
+  "overrides": {
+    "dlg.dim": 96
+  },
+  "geo": {
+    "counterRadius": null,
+    "counterPad": 4,
+    "counterAlign": "right",
+    "counterSide": 15,
+    "counterTop": null,
+    "counterBorder": 0,
+    "clockPadLeft": 24,
+    "clockPadRight": 24,
+    "statusPadLeft": 24,
+    "statusPadRight": 24,
+    "titleAlign": "center",
+    "titlePadLeft": 24,
+    "titlePadRight": 24,
+    "headerTextPadTop": 0,
+    "headerTextPadBottom": 0,
+    "hintSpacing": 12,
+    "hintIconSize": 24,
+    "footerTextPadTop": 0,
+    "footerTextPadBottom": 0,
+    "listTop": 0,
+    "listTextPadTop": 0,
+    "listTextPadRight": 8,
+    "listAlign": "left",
+    "glyphGap": 12,
+    "listIconSize": 32,
+    "itemMarkWidth": null,
+    "boxartRadius": null,
+    "cellSize": null,
+    "cellGap": null,
+    "cellBorder": null,
+    "gridOffsetX": 0,
+    "gridOffsetY": 0,
+    "cellIconTop": null,
+    "cellTextPadBottom": 8,
+    "cellTextPadSide": 4,
+    "labelWidth": null,
+    "labelHeight": null,
+    "labelOffsetX": 0,
+    "labelOffsetY": 0,
+    "labelRadius": null,
+    "labelBorder": 0,
+    "labelPadLeft": null,
+    "labelPadRight": 0,
+    "labelPadTop": 0,
+    "labelPadBottom": 0,
+    "labelTextAlign": null,
+    "msgRadius": 12,
+    "msgPadTop": 8,
+    "msgPadBottom": 8,
+    "helpRadius": 24,
+    "dlgRadius": 24,
+    "dlgSelRadius": 12,
+    "barWidth": 592,
+    "barHeight": 40,
+    "barY": 388,
+    "barRadius": 20,
+    "barProgressWidth": 500,
+    "barProgressHeight": 8,
+    "barProgressRadius": 4,
+    "oskRadius": 24,
+    "oskKeyRadius": 12,
+    "loadY": 165,
+    "chargeY": 165,
+    "rollRadius": 12,
+    "rollSelectRadius": 12,
+    "rollBorderRadius": 24,
+    "terminalSize": 15,
+    "headerIconSize": 32
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 10,
+          "size": 26,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 12,
+          "w": 536,
+          "thick": 40,
+          "y": 237
+        },
+        "caption": {
+          "align": "left",
+          "x": 27,
+          "size": 18,
+          "y": 245,
+          "text": "Starting"
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 10,
+          "size": 26,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 12,
+          "w": 536,
+          "thick": 40,
+          "y": 237
+        },
+        "caption": {
+          "align": "left",
+          "x": 27,
+          "size": 18,
+          "y": 245,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 10,
+          "size": 26,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 12,
+          "w": 536,
+          "thick": 40,
+          "y": 237
+        },
+        "caption": {
+          "align": "left",
+          "x": 27,
+          "size": 18,
+          "y": 245,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "left",
+          "x": 10,
+          "size": 26,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "left",
+          "x": 12,
+          "w": 536,
+          "thick": 40,
+          "y": 237
+        },
+        "caption": {
+          "align": "left",
+          "x": 27,
+          "size": 18,
+          "y": 245,
+          "text": "Switching off"
+        }
+      }
+    }
+  },
+  "sound": {
+    "on": true,
+    "set": "glass",
+    "tune": "chime",
+    "level": -5,
+    "pitch": 4,
+    "length": 105,
+    "bright": 80,
+    "space": 35,
+    "silent": []
+  }
+}

@@ -1,0 +1,2016 @@
+{
+ "comment": "What each capture in captures/ shows, as the console showed it (muOS 2606.0, 640x480, the session settings of the theme's own sizes and fonts, screen titles and the clock on, no status icons, transitions off), and what the comparison leaves out. The themes in themes/ are the nine variants as they were exported for the captures; pictures/ holds the pictures the console showed from those archives. tests/reference.test.mjs draws each state with the exact engine and compares it with its capture.",
+ "variants": {
+  "1-paper": {
+   "volume": 100
+  },
+  "2-mustard": {
+   "volume": 100
+  },
+  "3-noir": {
+   "volume": 100
+  },
+  "4-rail": {
+   "volume": 44
+  },
+  "5-marquee": {
+   "volume": 44
+  },
+  "6-frost": {
+   "volume": 44
+  },
+  "7-orbit": {
+   "volume": 44
+  },
+  "8-ledger": {
+   "volume": 44
+  },
+  "9-amber": {
+   "volume": 44
+  }
+ },
+ "variantsComment": "volume: the level the volume overlay shows. Paper, Mustard and Noir were captured at 100 (the bar full), the others one volume-up press after 36.",
+ "screens": {
+  "main-0": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 0
+  },
+  "main-1": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 1
+  },
+  "main-2": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 2
+  },
+  "main-3": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 3
+  },
+  "main-4": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 4
+  },
+  "main-5": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 5
+  },
+  "main-6": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 6
+  },
+  "main-7": {
+   "kind": "main",
+   "screen": "main",
+   "focus": 7
+  },
+  "config-0": {
+   "kind": "config",
+   "screen": "settings",
+   "focus": 0
+  },
+  "config-7": {
+   "kind": "config",
+   "screen": "settings",
+   "focus": 7
+  },
+  "explore-amber": {
+   "kind": "explore",
+   "screen": "content",
+   "focus": 0,
+   "title": "Musth Reference"
+  },
+  "explore-delta": {
+   "kind": "explore",
+   "screen": "content",
+   "focus": 4,
+   "title": "Musth Reference"
+  },
+  "explore-quarry": {
+   "kind": "explore",
+   "screen": "content",
+   "focus": 17,
+   "title": "Musth Reference"
+  },
+  "help": {
+   "kind": "help",
+   "screen": "main",
+   "focus": 0,
+   "overlay": "help",
+   "blank": [
+    "ovHelpText"
+   ]
+  },
+  "keyboard": {
+   "kind": "keyboard",
+   "screen": "search",
+   "focus": 0,
+   "overlay": "keyboard",
+   "oskText": "",
+   "blank": [
+    "searchRows"
+   ]
+  },
+  "volume-single": {
+   "kind": "volume",
+   "screen": "main",
+   "focus": 0,
+   "overlay": "volume",
+   "blank": [
+    "ovBarIcon"
+   ]
+  }
+ },
+ "screensComment": "main-N: the main menu with the focus on item N. config-0, config-7: Configuration, first and last row. explore-*: a folder named Musth Reference holding the preview's invented titles, the focus on Amber Harbour, on Delta Orchard and the Long Road to the Lighthouse (the long, dotted name) and on Quarry Lights. help: the help window over the main menu. keyboard: the on-screen keyboard over the content Search screen it opens from, nothing typed. volume-single: the volume overlay over the main menu, captured once right after the press.",
+ "masks": {
+  "clock": "the console's clock, the time of the capture",
+  "battery": "the console's battery reading (between 95 and 100 %, charging or not)",
+  "ovHelpText": "the help window's text, which is the console's own writing; the preview shows a sample of the same length",
+  "ovBarIcon": "the console's own volume icon, which the preview draws only with a connected console",
+  "searchRows": "the Search screen's rows behind the keyboard, which hold the console's own text and icons; the preview leaves them empty"
+ },
+ "masksComment": "Every box is worked out from the engine's parts by tools/reference.mjs and pinned below as numbers (id, x, y, width, height); the test uses those numbers, never the engine's. Each box is blanked with one flat colour in the committed capture and left out of the comparison.",
+ "remainders": {
+  "main": "Pixels one level off at a few text and icon edges (the console rounds a blend one level differently there); on Mustard the four corners of the focused cell's rounded border, up to three levels off (60 pixels in all).",
+  "config": "Pixels one level off at text and icon edges (most on Mustard's icons, 50); on Marquee a few pixels of row text blended over its dithered background gradient, up to 48 levels off (11).",
+  "explore": "Pixels one level off at text and icon edges (most on Mustard's icons, 77); on Marquee the text of the row peeking at the top, blended over the dithered gradient (22 pixels more than two levels off); on Paper the hook of the J of Juniper Line, which the console cuts off at the start of its label and the preview draws (8).",
+  "help": "Pixels one level off at text and icon edges.",
+  "keyboard": "Pixels one level off at the edges of the key labels and hints.",
+  "volume": "The progress bar sits a pixel or two from where the console puts it, at its ends (up to 88 pixels), and on Amber the whole bar one pixel higher (1085): the console lays the bar out in a row with its own volume icon, whose size the preview knows only from a connected console."
+ },
+ "remaindersComment": "What the pixels each state may differ by are, by kind of screen.",
+ "countsComment": "For each state, any is the number of pixels that differ from the capture, and over the number that differ by more than two levels in a channel, as measured; the test asserts both exactly, so a regression fails and an improvement has to be written down here too.",
+ "states": {
+  "1-paper": {
+   "main-0": {
+    "any": 9,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-1": {
+    "any": 11,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-2": {
+    "any": 8,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-3": {
+    "any": 10,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-4": {
+    "any": 10,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-5": {
+    "any": 10,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-6": {
+    "any": 7,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "main-7": {
+    "any": 7,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "config-0": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "config-7": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "explore-amber": {
+    "any": 2,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "explore-delta": {
+    "any": 7,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "explore-quarry": {
+    "any": 10,
+    "over": 8,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48]
+    ]
+   },
+   "help": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 24],
+     ["clock", 17, 24, 15, 24],
+     ["clock", 32, 24, 4, 4],
+     ["battery", 537, 0, 86, 24],
+     ["battery", 608, 24, 15, 24],
+     ["battery", 604, 24, 4, 4],
+     ["ovHelpText", 50, 90, 540, 296]
+    ]
+   },
+   "keyboard": {
+    "any": 10,
+    "over": 0,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48],
+     ["searchRows", 0, 50, 640, 11],
+     ["searchRows", 0, 109, 640, 5],
+     ["searchRows", 0, 114, 53, 80],
+     ["searchRows", 586, 114, 54, 80],
+     ["searchRows", 0, 61, 53, 48],
+     ["searchRows", 586, 61, 54, 48],
+     ["searchRows", 53, 61, 4, 1],
+     ["searchRows", 582, 61, 4, 1],
+     ["searchRows", 53, 108, 4, 1],
+     ["searchRows", 582, 108, 4, 1],
+     ["searchRows", 53, 62, 2, 1],
+     ["searchRows", 584, 62, 2, 1],
+     ["searchRows", 53, 107, 2, 1],
+     ["searchRows", 584, 107, 2, 1],
+     ["searchRows", 53, 63, 2, 1],
+     ["searchRows", 584, 63, 2, 1],
+     ["searchRows", 53, 106, 2, 1],
+     ["searchRows", 584, 106, 2, 1],
+     ["searchRows", 53, 64, 2, 1],
+     ["searchRows", 584, 64, 2, 1],
+     ["searchRows", 53, 105, 2, 1],
+     ["searchRows", 584, 105, 2, 1],
+     ["searchRows", 53, 114, 4, 1],
+     ["searchRows", 582, 114, 4, 1],
+     ["searchRows", 53, 115, 2, 1],
+     ["searchRows", 584, 115, 2, 1],
+     ["searchRows", 53, 116, 2, 1],
+     ["searchRows", 584, 116, 2, 1],
+     ["searchRows", 53, 117, 2, 1],
+     ["searchRows", 584, 117, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 24,
+    "over": 16,
+    "blank": [
+     ["clock", 17, 0, 86, 48],
+     ["battery", 537, 0, 86, 48],
+     ["ovBarIcon", 35, 388, 32, 40]
+    ]
+   }
+  },
+  "2-mustard": {
+   "main-0": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-1": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-2": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-3": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-4": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-5": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-6": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "main-7": {
+    "any": 60,
+    "over": 8,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "config-0": {
+    "any": 50,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "config-7": {
+    "any": 48,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "explore-amber": {
+    "any": 77,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "explore-delta": {
+    "any": 75,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "explore-quarry": {
+    "any": 75,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40]
+    ]
+   },
+   "help": {
+    "any": 22,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 24],
+     ["clock", 21, 24, 11, 16],
+     ["clock", 32, 24, 12, 12],
+     ["battery", 529, 0, 90, 24],
+     ["battery", 608, 24, 11, 16],
+     ["battery", 596, 24, 12, 12],
+     ["ovHelpText", 50, 84, 540, 312]
+    ]
+   },
+   "keyboard": {
+    "any": 5,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40],
+     ["searchRows", 0, 42, 640, 23],
+     ["searchRows", 0, 107, 640, 5],
+     ["searchRows", 0, 112, 53, 62],
+     ["searchRows", 586, 112, 54, 62],
+     ["searchRows", 0, 65, 53, 42],
+     ["searchRows", 586, 65, 54, 42],
+     ["searchRows", 53, 65, 10, 1],
+     ["searchRows", 576, 65, 10, 1],
+     ["searchRows", 53, 106, 10, 1],
+     ["searchRows", 576, 106, 10, 1],
+     ["searchRows", 53, 66, 8, 1],
+     ["searchRows", 578, 66, 8, 1],
+     ["searchRows", 53, 105, 8, 1],
+     ["searchRows", 578, 105, 8, 1],
+     ["searchRows", 53, 67, 6, 1],
+     ["searchRows", 580, 67, 6, 1],
+     ["searchRows", 53, 104, 6, 1],
+     ["searchRows", 580, 104, 6, 1],
+     ["searchRows", 53, 68, 5, 1],
+     ["searchRows", 581, 68, 5, 1],
+     ["searchRows", 53, 103, 5, 1],
+     ["searchRows", 581, 103, 5, 1],
+     ["searchRows", 53, 69, 4, 1],
+     ["searchRows", 582, 69, 4, 1],
+     ["searchRows", 53, 102, 4, 1],
+     ["searchRows", 582, 102, 4, 1],
+     ["searchRows", 53, 70, 3, 1],
+     ["searchRows", 583, 70, 3, 1],
+     ["searchRows", 53, 101, 3, 1],
+     ["searchRows", 583, 101, 3, 1],
+     ["searchRows", 53, 71, 3, 1],
+     ["searchRows", 583, 71, 3, 1],
+     ["searchRows", 53, 100, 3, 1],
+     ["searchRows", 583, 100, 3, 1],
+     ["searchRows", 53, 72, 2, 1],
+     ["searchRows", 584, 72, 2, 1],
+     ["searchRows", 53, 99, 2, 1],
+     ["searchRows", 584, 99, 2, 1],
+     ["searchRows", 53, 73, 2, 1],
+     ["searchRows", 584, 73, 2, 1],
+     ["searchRows", 53, 98, 2, 1],
+     ["searchRows", 584, 98, 2, 1],
+     ["searchRows", 53, 74, 2, 1],
+     ["searchRows", 584, 74, 2, 1],
+     ["searchRows", 53, 97, 2, 1],
+     ["searchRows", 584, 97, 2, 1],
+     ["searchRows", 53, 75, 2, 1],
+     ["searchRows", 584, 75, 2, 1],
+     ["searchRows", 53, 96, 2, 1],
+     ["searchRows", 584, 96, 2, 1],
+     ["searchRows", 53, 76, 2, 1],
+     ["searchRows", 584, 76, 2, 1],
+     ["searchRows", 53, 95, 2, 1],
+     ["searchRows", 584, 95, 2, 1],
+     ["searchRows", 53, 112, 10, 1],
+     ["searchRows", 576, 112, 10, 1],
+     ["searchRows", 53, 113, 8, 1],
+     ["searchRows", 578, 113, 8, 1],
+     ["searchRows", 53, 114, 6, 1],
+     ["searchRows", 580, 114, 6, 1],
+     ["searchRows", 53, 115, 5, 1],
+     ["searchRows", 581, 115, 5, 1],
+     ["searchRows", 53, 116, 4, 1],
+     ["searchRows", 582, 116, 4, 1],
+     ["searchRows", 53, 117, 3, 1],
+     ["searchRows", 583, 117, 3, 1],
+     ["searchRows", 53, 118, 3, 1],
+     ["searchRows", 583, 118, 3, 1],
+     ["searchRows", 53, 119, 2, 1],
+     ["searchRows", 584, 119, 2, 1],
+     ["searchRows", 53, 120, 2, 1],
+     ["searchRows", 584, 120, 2, 1],
+     ["searchRows", 53, 121, 2, 1],
+     ["searchRows", 584, 121, 2, 1],
+     ["searchRows", 53, 122, 2, 1],
+     ["searchRows", 584, 122, 2, 1],
+     ["searchRows", 53, 123, 2, 1],
+     ["searchRows", 584, 123, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 88,
+    "over": 36,
+    "blank": [
+     ["clock", 21, 0, 85, 40],
+     ["battery", 529, 0, 90, 40],
+     ["ovBarIcon", 128, 392, 32, 40]
+    ]
+   }
+  },
+  "3-noir": {
+   "main-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-1": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-2": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-3": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-4": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-5": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-6": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "main-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "config-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "config-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "explore-amber": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "explore-delta": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "explore-quarry": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44]
+    ]
+   },
+   "help": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 24],
+     ["clock", 608, 24, 7, 20],
+     ["ovHelpText", 50, 87, 540, 159]
+    ]
+   },
+   "keyboard": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 529, 0, 86, 44],
+     ["searchRows", 0, 46, 640, 19],
+     ["searchRows", 0, 110, 640, 5],
+     ["searchRows", 0, 115, 53, 75],
+     ["searchRows", 586, 115, 54, 75],
+     ["searchRows", 0, 65, 53, 45],
+     ["searchRows", 586, 65, 54, 45]
+    ]
+   },
+   "volume-single": {
+    "any": 8,
+    "over": 8,
+    "blank": [
+     ["clock", 529, 0, 86, 44],
+     ["ovBarIcon", 48, 440, 28, 32]
+    ]
+   }
+  },
+  "4-rail": {
+   "main-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-1": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-2": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-3": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-4": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-5": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-6": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "config-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "config-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-amber": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-delta": {
+    "any": 12,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-quarry": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "help": {
+    "any": 16,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 24],
+     ["clock", 21, 24, 11, 24],
+     ["clock", 32, 24, 20, 20],
+     ["battery", 525, 0, 94, 24],
+     ["battery", 608, 24, 11, 24],
+     ["battery", 588, 24, 20, 20],
+     ["ovHelpText", 50, 84, 540, 308]
+    ]
+   },
+   "keyboard": {
+    "any": 3,
+    "over": 2,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48],
+     ["searchRows", 0, 50, 640, 14],
+     ["searchRows", 0, 106, 640, 5],
+     ["searchRows", 0, 111, 53, 83],
+     ["searchRows", 586, 111, 54, 83],
+     ["searchRows", 0, 64, 53, 42],
+     ["searchRows", 586, 64, 54, 42],
+     ["searchRows", 53, 64, 17, 1],
+     ["searchRows", 569, 64, 17, 1],
+     ["searchRows", 53, 105, 17, 1],
+     ["searchRows", 569, 105, 17, 1],
+     ["searchRows", 53, 65, 14, 1],
+     ["searchRows", 572, 65, 14, 1],
+     ["searchRows", 53, 104, 14, 1],
+     ["searchRows", 572, 104, 14, 1],
+     ["searchRows", 53, 66, 12, 1],
+     ["searchRows", 574, 66, 12, 1],
+     ["searchRows", 53, 103, 12, 1],
+     ["searchRows", 574, 103, 12, 1],
+     ["searchRows", 53, 67, 10, 1],
+     ["searchRows", 576, 67, 10, 1],
+     ["searchRows", 53, 102, 10, 1],
+     ["searchRows", 576, 102, 10, 1],
+     ["searchRows", 53, 68, 9, 1],
+     ["searchRows", 577, 68, 9, 1],
+     ["searchRows", 53, 101, 9, 1],
+     ["searchRows", 577, 101, 9, 1],
+     ["searchRows", 53, 69, 8, 1],
+     ["searchRows", 578, 69, 8, 1],
+     ["searchRows", 53, 100, 8, 1],
+     ["searchRows", 578, 100, 8, 1],
+     ["searchRows", 53, 70, 7, 1],
+     ["searchRows", 579, 70, 7, 1],
+     ["searchRows", 53, 99, 7, 1],
+     ["searchRows", 579, 99, 7, 1],
+     ["searchRows", 53, 71, 6, 1],
+     ["searchRows", 580, 71, 6, 1],
+     ["searchRows", 53, 98, 6, 1],
+     ["searchRows", 580, 98, 6, 1],
+     ["searchRows", 53, 72, 5, 1],
+     ["searchRows", 581, 72, 5, 1],
+     ["searchRows", 53, 97, 5, 1],
+     ["searchRows", 581, 97, 5, 1],
+     ["searchRows", 53, 73, 4, 1],
+     ["searchRows", 582, 73, 4, 1],
+     ["searchRows", 53, 96, 4, 1],
+     ["searchRows", 582, 96, 4, 1],
+     ["searchRows", 53, 74, 4, 1],
+     ["searchRows", 582, 74, 4, 1],
+     ["searchRows", 53, 95, 4, 1],
+     ["searchRows", 582, 95, 4, 1],
+     ["searchRows", 53, 75, 3, 1],
+     ["searchRows", 583, 75, 3, 1],
+     ["searchRows", 53, 94, 3, 1],
+     ["searchRows", 583, 94, 3, 1],
+     ["searchRows", 53, 76, 3, 1],
+     ["searchRows", 583, 76, 3, 1],
+     ["searchRows", 53, 93, 3, 1],
+     ["searchRows", 583, 93, 3, 1],
+     ["searchRows", 53, 77, 3, 1],
+     ["searchRows", 583, 77, 3, 1],
+     ["searchRows", 53, 92, 3, 1],
+     ["searchRows", 583, 92, 3, 1],
+     ["searchRows", 53, 78, 2, 1],
+     ["searchRows", 584, 78, 2, 1],
+     ["searchRows", 53, 91, 2, 1],
+     ["searchRows", 584, 91, 2, 1],
+     ["searchRows", 53, 79, 2, 1],
+     ["searchRows", 584, 79, 2, 1],
+     ["searchRows", 53, 90, 2, 1],
+     ["searchRows", 584, 90, 2, 1],
+     ["searchRows", 53, 80, 2, 1],
+     ["searchRows", 584, 80, 2, 1],
+     ["searchRows", 53, 89, 2, 1],
+     ["searchRows", 584, 89, 2, 1],
+     ["searchRows", 53, 81, 2, 1],
+     ["searchRows", 584, 81, 2, 1],
+     ["searchRows", 53, 88, 2, 1],
+     ["searchRows", 584, 88, 2, 1],
+     ["searchRows", 53, 82, 2, 1],
+     ["searchRows", 584, 82, 2, 1],
+     ["searchRows", 53, 87, 2, 1],
+     ["searchRows", 584, 87, 2, 1],
+     ["searchRows", 53, 83, 2, 1],
+     ["searchRows", 584, 83, 2, 1],
+     ["searchRows", 53, 86, 2, 1],
+     ["searchRows", 584, 86, 2, 1],
+     ["searchRows", 53, 111, 17, 1],
+     ["searchRows", 569, 111, 17, 1],
+     ["searchRows", 53, 112, 14, 1],
+     ["searchRows", 572, 112, 14, 1],
+     ["searchRows", 53, 113, 12, 1],
+     ["searchRows", 574, 113, 12, 1],
+     ["searchRows", 53, 114, 10, 1],
+     ["searchRows", 576, 114, 10, 1],
+     ["searchRows", 53, 115, 9, 1],
+     ["searchRows", 577, 115, 9, 1],
+     ["searchRows", 53, 116, 8, 1],
+     ["searchRows", 578, 116, 8, 1],
+     ["searchRows", 53, 117, 7, 1],
+     ["searchRows", 579, 117, 7, 1],
+     ["searchRows", 53, 118, 6, 1],
+     ["searchRows", 580, 118, 6, 1],
+     ["searchRows", 53, 119, 5, 1],
+     ["searchRows", 581, 119, 5, 1],
+     ["searchRows", 53, 120, 4, 1],
+     ["searchRows", 582, 120, 4, 1],
+     ["searchRows", 53, 121, 4, 1],
+     ["searchRows", 582, 121, 4, 1],
+     ["searchRows", 53, 122, 3, 1],
+     ["searchRows", 583, 122, 3, 1],
+     ["searchRows", 53, 123, 3, 1],
+     ["searchRows", 583, 123, 3, 1],
+     ["searchRows", 53, 124, 3, 1],
+     ["searchRows", 583, 124, 3, 1],
+     ["searchRows", 53, 125, 2, 1],
+     ["searchRows", 584, 125, 2, 1],
+     ["searchRows", 53, 126, 2, 1],
+     ["searchRows", 584, 126, 2, 1],
+     ["searchRows", 53, 127, 2, 1],
+     ["searchRows", 584, 127, 2, 1],
+     ["searchRows", 53, 128, 2, 1],
+     ["searchRows", 584, 128, 2, 1],
+     ["searchRows", 53, 129, 2, 1],
+     ["searchRows", 584, 129, 2, 1],
+     ["searchRows", 53, 130, 2, 1],
+     ["searchRows", 584, 130, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 66,
+    "over": 66,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48],
+     ["ovBarIcon", 236, 8, 28, 32]
+    ]
+   }
+  },
+  "5-marquee": {
+   "main-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-1": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-2": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-3": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-4": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-5": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-6": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "main-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "config-0": {
+    "any": 26,
+    "over": 11,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "config-7": {
+    "any": 26,
+    "over": 11,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "explore-amber": {
+    "any": 22,
+    "over": 3,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "explore-delta": {
+    "any": 68,
+    "over": 3,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "explore-quarry": {
+    "any": 47,
+    "over": 22,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48]
+    ]
+   },
+   "help": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 24],
+     ["clock", 608, 24, 11, 24],
+     ["clock", 592, 24, 16, 16],
+     ["battery", 25, 0, 95, 24],
+     ["battery", 25, 24, 7, 24],
+     ["battery", 32, 24, 16, 16],
+     ["ovHelpText", 50, 79, 540, 234]
+    ]
+   },
+   "keyboard": {
+    "any": 46,
+    "over": 0,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48],
+     ["searchRows", 0, 50, 640, 16],
+     ["searchRows", 0, 103, 640, 5],
+     ["searchRows", 0, 108, 53, 86],
+     ["searchRows", 586, 108, 54, 86],
+     ["searchRows", 0, 66, 53, 37],
+     ["searchRows", 586, 66, 54, 37],
+     ["searchRows", 53, 66, 14, 1],
+     ["searchRows", 572, 66, 14, 1],
+     ["searchRows", 53, 102, 14, 1],
+     ["searchRows", 572, 102, 14, 1],
+     ["searchRows", 53, 67, 11, 1],
+     ["searchRows", 575, 67, 11, 1],
+     ["searchRows", 53, 101, 11, 1],
+     ["searchRows", 575, 101, 11, 1],
+     ["searchRows", 53, 68, 9, 1],
+     ["searchRows", 577, 68, 9, 1],
+     ["searchRows", 53, 100, 9, 1],
+     ["searchRows", 577, 100, 9, 1],
+     ["searchRows", 53, 69, 8, 1],
+     ["searchRows", 578, 69, 8, 1],
+     ["searchRows", 53, 99, 8, 1],
+     ["searchRows", 578, 99, 8, 1],
+     ["searchRows", 53, 70, 6, 1],
+     ["searchRows", 580, 70, 6, 1],
+     ["searchRows", 53, 98, 6, 1],
+     ["searchRows", 580, 98, 6, 1],
+     ["searchRows", 53, 71, 5, 1],
+     ["searchRows", 581, 71, 5, 1],
+     ["searchRows", 53, 97, 5, 1],
+     ["searchRows", 581, 97, 5, 1],
+     ["searchRows", 53, 72, 5, 1],
+     ["searchRows", 581, 72, 5, 1],
+     ["searchRows", 53, 96, 5, 1],
+     ["searchRows", 581, 96, 5, 1],
+     ["searchRows", 53, 73, 4, 1],
+     ["searchRows", 582, 73, 4, 1],
+     ["searchRows", 53, 95, 4, 1],
+     ["searchRows", 582, 95, 4, 1],
+     ["searchRows", 53, 74, 3, 1],
+     ["searchRows", 583, 74, 3, 1],
+     ["searchRows", 53, 94, 3, 1],
+     ["searchRows", 583, 94, 3, 1],
+     ["searchRows", 53, 75, 3, 1],
+     ["searchRows", 583, 75, 3, 1],
+     ["searchRows", 53, 93, 3, 1],
+     ["searchRows", 583, 93, 3, 1],
+     ["searchRows", 53, 76, 2, 1],
+     ["searchRows", 584, 76, 2, 1],
+     ["searchRows", 53, 92, 2, 1],
+     ["searchRows", 584, 92, 2, 1],
+     ["searchRows", 53, 77, 2, 1],
+     ["searchRows", 584, 77, 2, 1],
+     ["searchRows", 53, 91, 2, 1],
+     ["searchRows", 584, 91, 2, 1],
+     ["searchRows", 53, 78, 2, 1],
+     ["searchRows", 584, 78, 2, 1],
+     ["searchRows", 53, 90, 2, 1],
+     ["searchRows", 584, 90, 2, 1],
+     ["searchRows", 53, 79, 2, 1],
+     ["searchRows", 584, 79, 2, 1],
+     ["searchRows", 53, 89, 2, 1],
+     ["searchRows", 584, 89, 2, 1],
+     ["searchRows", 53, 80, 2, 1],
+     ["searchRows", 584, 80, 2, 1],
+     ["searchRows", 53, 88, 2, 1],
+     ["searchRows", 584, 88, 2, 1],
+     ["searchRows", 53, 81, 2, 1],
+     ["searchRows", 584, 81, 2, 1],
+     ["searchRows", 53, 87, 2, 1],
+     ["searchRows", 584, 87, 2, 1],
+     ["searchRows", 53, 108, 14, 1],
+     ["searchRows", 572, 108, 14, 1],
+     ["searchRows", 53, 109, 11, 1],
+     ["searchRows", 575, 109, 11, 1],
+     ["searchRows", 53, 110, 9, 1],
+     ["searchRows", 577, 110, 9, 1],
+     ["searchRows", 53, 111, 8, 1],
+     ["searchRows", 578, 111, 8, 1],
+     ["searchRows", 53, 112, 6, 1],
+     ["searchRows", 580, 112, 6, 1],
+     ["searchRows", 53, 113, 5, 1],
+     ["searchRows", 581, 113, 5, 1],
+     ["searchRows", 53, 114, 5, 1],
+     ["searchRows", 581, 114, 5, 1],
+     ["searchRows", 53, 115, 4, 1],
+     ["searchRows", 582, 115, 4, 1],
+     ["searchRows", 53, 116, 3, 1],
+     ["searchRows", 583, 116, 3, 1],
+     ["searchRows", 53, 117, 3, 1],
+     ["searchRows", 583, 117, 3, 1],
+     ["searchRows", 53, 118, 2, 1],
+     ["searchRows", 584, 118, 2, 1],
+     ["searchRows", 53, 119, 2, 1],
+     ["searchRows", 584, 119, 2, 1],
+     ["searchRows", 53, 120, 2, 1],
+     ["searchRows", 584, 120, 2, 1],
+     ["searchRows", 53, 121, 2, 1],
+     ["searchRows", 584, 121, 2, 1],
+     ["searchRows", 53, 122, 2, 1],
+     ["searchRows", 584, 122, 2, 1],
+     ["searchRows", 53, 123, 2, 1],
+     ["searchRows", 584, 123, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 66,
+    "over": 64,
+    "blank": [
+     ["clock", 532, 0, 87, 48],
+     ["battery", 25, 0, 95, 48],
+     ["ovBarIcon", 35, 388, 32, 40]
+    ]
+   }
+  },
+  "6-frost": {
+   "main-0": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-1": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-2": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-3": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-4": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-5": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-6": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "main-7": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "config-0": {
+    "any": 23,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "config-7": {
+    "any": 22,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "explore-amber": {
+    "any": 74,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "explore-delta": {
+    "any": 65,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "explore-quarry": {
+    "any": 62,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48]
+    ]
+   },
+   "help": {
+    "any": 11,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 24],
+     ["clock", 21, 24, 11, 24],
+     ["clock", 32, 24, 24, 24],
+     ["battery", 529, 0, 90, 24],
+     ["battery", 608, 24, 11, 24],
+     ["battery", 584, 24, 24, 24],
+     ["ovHelpText", 50, 84, 540, 312]
+    ]
+   },
+   "keyboard": {
+    "any": 12,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48],
+     ["searchRows", 0, 50, 640, 14],
+     ["searchRows", 0, 106, 640, 5],
+     ["searchRows", 0, 111, 53, 83],
+     ["searchRows", 586, 111, 54, 83],
+     ["searchRows", 0, 64, 53, 42],
+     ["searchRows", 586, 64, 54, 42],
+     ["searchRows", 53, 64, 21, 1],
+     ["searchRows", 565, 64, 21, 1],
+     ["searchRows", 53, 105, 21, 1],
+     ["searchRows", 565, 105, 21, 1],
+     ["searchRows", 53, 65, 17, 1],
+     ["searchRows", 569, 65, 17, 1],
+     ["searchRows", 53, 104, 17, 1],
+     ["searchRows", 569, 104, 17, 1],
+     ["searchRows", 53, 66, 15, 1],
+     ["searchRows", 571, 66, 15, 1],
+     ["searchRows", 53, 103, 15, 1],
+     ["searchRows", 571, 103, 15, 1],
+     ["searchRows", 53, 67, 13, 1],
+     ["searchRows", 573, 67, 13, 1],
+     ["searchRows", 53, 102, 13, 1],
+     ["searchRows", 573, 102, 13, 1],
+     ["searchRows", 53, 68, 12, 1],
+     ["searchRows", 574, 68, 12, 1],
+     ["searchRows", 53, 101, 12, 1],
+     ["searchRows", 574, 101, 12, 1],
+     ["searchRows", 53, 69, 10, 1],
+     ["searchRows", 576, 69, 10, 1],
+     ["searchRows", 53, 100, 10, 1],
+     ["searchRows", 576, 100, 10, 1],
+     ["searchRows", 53, 70, 9, 1],
+     ["searchRows", 577, 70, 9, 1],
+     ["searchRows", 53, 99, 9, 1],
+     ["searchRows", 577, 99, 9, 1],
+     ["searchRows", 53, 71, 8, 1],
+     ["searchRows", 578, 71, 8, 1],
+     ["searchRows", 53, 98, 8, 1],
+     ["searchRows", 578, 98, 8, 1],
+     ["searchRows", 53, 72, 7, 1],
+     ["searchRows", 579, 72, 7, 1],
+     ["searchRows", 53, 97, 7, 1],
+     ["searchRows", 579, 97, 7, 1],
+     ["searchRows", 53, 73, 6, 1],
+     ["searchRows", 580, 73, 6, 1],
+     ["searchRows", 53, 96, 6, 1],
+     ["searchRows", 580, 96, 6, 1],
+     ["searchRows", 53, 74, 6, 1],
+     ["searchRows", 580, 74, 6, 1],
+     ["searchRows", 53, 95, 6, 1],
+     ["searchRows", 580, 95, 6, 1],
+     ["searchRows", 53, 75, 5, 1],
+     ["searchRows", 581, 75, 5, 1],
+     ["searchRows", 53, 94, 5, 1],
+     ["searchRows", 581, 94, 5, 1],
+     ["searchRows", 53, 76, 4, 1],
+     ["searchRows", 582, 76, 4, 1],
+     ["searchRows", 53, 93, 4, 1],
+     ["searchRows", 582, 93, 4, 1],
+     ["searchRows", 53, 77, 4, 1],
+     ["searchRows", 582, 77, 4, 1],
+     ["searchRows", 53, 92, 4, 1],
+     ["searchRows", 582, 92, 4, 1],
+     ["searchRows", 53, 78, 3, 1],
+     ["searchRows", 583, 78, 3, 1],
+     ["searchRows", 53, 91, 3, 1],
+     ["searchRows", 583, 91, 3, 1],
+     ["searchRows", 53, 79, 3, 1],
+     ["searchRows", 583, 79, 3, 1],
+     ["searchRows", 53, 90, 3, 1],
+     ["searchRows", 583, 90, 3, 1],
+     ["searchRows", 53, 80, 3, 1],
+     ["searchRows", 583, 80, 3, 1],
+     ["searchRows", 53, 89, 3, 1],
+     ["searchRows", 583, 89, 3, 1],
+     ["searchRows", 53, 81, 2, 1],
+     ["searchRows", 584, 81, 2, 1],
+     ["searchRows", 53, 88, 2, 1],
+     ["searchRows", 584, 88, 2, 1],
+     ["searchRows", 53, 82, 2, 1],
+     ["searchRows", 584, 82, 2, 1],
+     ["searchRows", 53, 87, 2, 1],
+     ["searchRows", 584, 87, 2, 1],
+     ["searchRows", 53, 83, 2, 1],
+     ["searchRows", 584, 83, 2, 1],
+     ["searchRows", 53, 86, 2, 1],
+     ["searchRows", 584, 86, 2, 1],
+     ["searchRows", 53, 84, 2, 1],
+     ["searchRows", 584, 84, 2, 1],
+     ["searchRows", 53, 85, 2, 1],
+     ["searchRows", 584, 85, 2, 1],
+     ["searchRows", 53, 85, 2, 1],
+     ["searchRows", 584, 85, 2, 1],
+     ["searchRows", 53, 84, 2, 1],
+     ["searchRows", 584, 84, 2, 1],
+     ["searchRows", 53, 86, 2, 1],
+     ["searchRows", 584, 86, 2, 1],
+     ["searchRows", 53, 83, 2, 1],
+     ["searchRows", 584, 83, 2, 1],
+     ["searchRows", 53, 87, 2, 1],
+     ["searchRows", 584, 87, 2, 1],
+     ["searchRows", 53, 82, 2, 1],
+     ["searchRows", 584, 82, 2, 1],
+     ["searchRows", 53, 111, 21, 1],
+     ["searchRows", 565, 111, 21, 1],
+     ["searchRows", 53, 112, 17, 1],
+     ["searchRows", 569, 112, 17, 1],
+     ["searchRows", 53, 113, 15, 1],
+     ["searchRows", 571, 113, 15, 1],
+     ["searchRows", 53, 114, 13, 1],
+     ["searchRows", 573, 114, 13, 1],
+     ["searchRows", 53, 115, 12, 1],
+     ["searchRows", 574, 115, 12, 1],
+     ["searchRows", 53, 116, 10, 1],
+     ["searchRows", 576, 116, 10, 1],
+     ["searchRows", 53, 117, 9, 1],
+     ["searchRows", 577, 117, 9, 1],
+     ["searchRows", 53, 118, 8, 1],
+     ["searchRows", 578, 118, 8, 1],
+     ["searchRows", 53, 119, 7, 1],
+     ["searchRows", 579, 119, 7, 1],
+     ["searchRows", 53, 120, 6, 1],
+     ["searchRows", 580, 120, 6, 1],
+     ["searchRows", 53, 121, 6, 1],
+     ["searchRows", 580, 121, 6, 1],
+     ["searchRows", 53, 122, 5, 1],
+     ["searchRows", 581, 122, 5, 1],
+     ["searchRows", 53, 123, 4, 1],
+     ["searchRows", 582, 123, 4, 1],
+     ["searchRows", 53, 124, 4, 1],
+     ["searchRows", 582, 124, 4, 1],
+     ["searchRows", 53, 125, 3, 1],
+     ["searchRows", 583, 125, 3, 1],
+     ["searchRows", 53, 126, 3, 1],
+     ["searchRows", 583, 126, 3, 1],
+     ["searchRows", 53, 127, 3, 1],
+     ["searchRows", 583, 127, 3, 1],
+     ["searchRows", 53, 128, 2, 1],
+     ["searchRows", 584, 128, 2, 1],
+     ["searchRows", 53, 129, 2, 1],
+     ["searchRows", 584, 129, 2, 1],
+     ["searchRows", 53, 130, 2, 1],
+     ["searchRows", 584, 130, 2, 1],
+     ["searchRows", 53, 131, 2, 1],
+     ["searchRows", 584, 131, 2, 1],
+     ["searchRows", 53, 132, 2, 1],
+     ["searchRows", 584, 132, 2, 1],
+     ["searchRows", 53, 133, 2, 1],
+     ["searchRows", 584, 133, 2, 1],
+     ["searchRows", 53, 134, 2, 1],
+     ["searchRows", 584, 134, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 70,
+    "over": 66,
+    "blank": [
+     ["clock", 21, 0, 85, 48],
+     ["battery", 529, 0, 90, 48],
+     ["ovBarIcon", 44, 388, 32, 40]
+    ]
+   }
+  },
+  "7-orbit": {
+   "main-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-1": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-2": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-3": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-4": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-5": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-6": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "main-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "config-0": {
+    "any": 8,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "config-7": {
+    "any": 8,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-amber": {
+    "any": 10,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-delta": {
+    "any": 20,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "explore-quarry": {
+    "any": 7,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48]
+    ]
+   },
+   "help": {
+    "any": 12,
+    "over": 0,
+    "blank": [
+     ["clock", 21, 0, 90, 24],
+     ["clock", 21, 24, 11, 24],
+     ["clock", 32, 24, 20, 20],
+     ["battery", 525, 0, 94, 24],
+     ["battery", 608, 24, 11, 24],
+     ["battery", 588, 24, 20, 20],
+     ["ovHelpText", 50, 84, 540, 308]
+    ]
+   },
+   "keyboard": {
+    "any": 13,
+    "over": 2,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48],
+     ["searchRows", 0, 50, 640, 14],
+     ["searchRows", 0, 106, 640, 5],
+     ["searchRows", 0, 111, 53, 83],
+     ["searchRows", 586, 111, 54, 83],
+     ["searchRows", 0, 64, 53, 42],
+     ["searchRows", 586, 64, 54, 42],
+     ["searchRows", 53, 64, 17, 1],
+     ["searchRows", 569, 64, 17, 1],
+     ["searchRows", 53, 105, 17, 1],
+     ["searchRows", 569, 105, 17, 1],
+     ["searchRows", 53, 65, 14, 1],
+     ["searchRows", 572, 65, 14, 1],
+     ["searchRows", 53, 104, 14, 1],
+     ["searchRows", 572, 104, 14, 1],
+     ["searchRows", 53, 66, 12, 1],
+     ["searchRows", 574, 66, 12, 1],
+     ["searchRows", 53, 103, 12, 1],
+     ["searchRows", 574, 103, 12, 1],
+     ["searchRows", 53, 67, 10, 1],
+     ["searchRows", 576, 67, 10, 1],
+     ["searchRows", 53, 102, 10, 1],
+     ["searchRows", 576, 102, 10, 1],
+     ["searchRows", 53, 68, 9, 1],
+     ["searchRows", 577, 68, 9, 1],
+     ["searchRows", 53, 101, 9, 1],
+     ["searchRows", 577, 101, 9, 1],
+     ["searchRows", 53, 69, 8, 1],
+     ["searchRows", 578, 69, 8, 1],
+     ["searchRows", 53, 100, 8, 1],
+     ["searchRows", 578, 100, 8, 1],
+     ["searchRows", 53, 70, 7, 1],
+     ["searchRows", 579, 70, 7, 1],
+     ["searchRows", 53, 99, 7, 1],
+     ["searchRows", 579, 99, 7, 1],
+     ["searchRows", 53, 71, 6, 1],
+     ["searchRows", 580, 71, 6, 1],
+     ["searchRows", 53, 98, 6, 1],
+     ["searchRows", 580, 98, 6, 1],
+     ["searchRows", 53, 72, 5, 1],
+     ["searchRows", 581, 72, 5, 1],
+     ["searchRows", 53, 97, 5, 1],
+     ["searchRows", 581, 97, 5, 1],
+     ["searchRows", 53, 73, 4, 1],
+     ["searchRows", 582, 73, 4, 1],
+     ["searchRows", 53, 96, 4, 1],
+     ["searchRows", 582, 96, 4, 1],
+     ["searchRows", 53, 74, 4, 1],
+     ["searchRows", 582, 74, 4, 1],
+     ["searchRows", 53, 95, 4, 1],
+     ["searchRows", 582, 95, 4, 1],
+     ["searchRows", 53, 75, 3, 1],
+     ["searchRows", 583, 75, 3, 1],
+     ["searchRows", 53, 94, 3, 1],
+     ["searchRows", 583, 94, 3, 1],
+     ["searchRows", 53, 76, 3, 1],
+     ["searchRows", 583, 76, 3, 1],
+     ["searchRows", 53, 93, 3, 1],
+     ["searchRows", 583, 93, 3, 1],
+     ["searchRows", 53, 77, 3, 1],
+     ["searchRows", 583, 77, 3, 1],
+     ["searchRows", 53, 92, 3, 1],
+     ["searchRows", 583, 92, 3, 1],
+     ["searchRows", 53, 78, 2, 1],
+     ["searchRows", 584, 78, 2, 1],
+     ["searchRows", 53, 91, 2, 1],
+     ["searchRows", 584, 91, 2, 1],
+     ["searchRows", 53, 79, 2, 1],
+     ["searchRows", 584, 79, 2, 1],
+     ["searchRows", 53, 90, 2, 1],
+     ["searchRows", 584, 90, 2, 1],
+     ["searchRows", 53, 80, 2, 1],
+     ["searchRows", 584, 80, 2, 1],
+     ["searchRows", 53, 89, 2, 1],
+     ["searchRows", 584, 89, 2, 1],
+     ["searchRows", 53, 81, 2, 1],
+     ["searchRows", 584, 81, 2, 1],
+     ["searchRows", 53, 88, 2, 1],
+     ["searchRows", 584, 88, 2, 1],
+     ["searchRows", 53, 82, 2, 1],
+     ["searchRows", 584, 82, 2, 1],
+     ["searchRows", 53, 87, 2, 1],
+     ["searchRows", 584, 87, 2, 1],
+     ["searchRows", 53, 83, 2, 1],
+     ["searchRows", 584, 83, 2, 1],
+     ["searchRows", 53, 86, 2, 1],
+     ["searchRows", 584, 86, 2, 1],
+     ["searchRows", 53, 111, 17, 1],
+     ["searchRows", 569, 111, 17, 1],
+     ["searchRows", 53, 112, 14, 1],
+     ["searchRows", 572, 112, 14, 1],
+     ["searchRows", 53, 113, 12, 1],
+     ["searchRows", 574, 113, 12, 1],
+     ["searchRows", 53, 114, 10, 1],
+     ["searchRows", 576, 114, 10, 1],
+     ["searchRows", 53, 115, 9, 1],
+     ["searchRows", 577, 115, 9, 1],
+     ["searchRows", 53, 116, 8, 1],
+     ["searchRows", 578, 116, 8, 1],
+     ["searchRows", 53, 117, 7, 1],
+     ["searchRows", 579, 117, 7, 1],
+     ["searchRows", 53, 118, 6, 1],
+     ["searchRows", 580, 118, 6, 1],
+     ["searchRows", 53, 119, 5, 1],
+     ["searchRows", 581, 119, 5, 1],
+     ["searchRows", 53, 120, 4, 1],
+     ["searchRows", 582, 120, 4, 1],
+     ["searchRows", 53, 121, 4, 1],
+     ["searchRows", 582, 121, 4, 1],
+     ["searchRows", 53, 122, 3, 1],
+     ["searchRows", 583, 122, 3, 1],
+     ["searchRows", 53, 123, 3, 1],
+     ["searchRows", 583, 123, 3, 1],
+     ["searchRows", 53, 124, 3, 1],
+     ["searchRows", 583, 124, 3, 1],
+     ["searchRows", 53, 125, 2, 1],
+     ["searchRows", 584, 125, 2, 1],
+     ["searchRows", 53, 126, 2, 1],
+     ["searchRows", 584, 126, 2, 1],
+     ["searchRows", 53, 127, 2, 1],
+     ["searchRows", 584, 127, 2, 1],
+     ["searchRows", 53, 128, 2, 1],
+     ["searchRows", 584, 128, 2, 1],
+     ["searchRows", 53, 129, 2, 1],
+     ["searchRows", 584, 129, 2, 1],
+     ["searchRows", 53, 130, 2, 1],
+     ["searchRows", 584, 130, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 66,
+    "over": 64,
+    "blank": [
+     ["clock", 21, 0, 90, 48],
+     ["battery", 525, 0, 94, 48],
+     ["ovBarIcon", 44, 388, 32, 40]
+    ]
+   }
+  },
+  "8-ledger": {
+   "main-0": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-1": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-2": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-3": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-4": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-5": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-6": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "main-7": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "config-0": {
+    "any": 11,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "config-7": {
+    "any": 11,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "explore-amber": {
+    "any": 15,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "explore-delta": {
+    "any": 21,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "explore-quarry": {
+    "any": 17,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44]
+    ]
+   },
+   "help": {
+    "any": 4,
+    "over": 0,
+    "blank": [
+     ["clock", 540, 0, 79, 24],
+     ["clock", 608, 24, 11, 20],
+     ["clock", 600, 24, 8, 8],
+     ["battery", 25, 0, 89, 24],
+     ["battery", 25, 24, 7, 20],
+     ["battery", 32, 24, 8, 8],
+     ["ovHelpText", 50, 82, 540, 314]
+    ]
+   },
+   "keyboard": {
+    "any": 12,
+    "over": 3,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44],
+     ["searchRows", 0, 46, 640, 19],
+     ["searchRows", 0, 105, 640, 5],
+     ["searchRows", 0, 110, 53, 80],
+     ["searchRows", 586, 110, 54, 80],
+     ["searchRows", 0, 65, 53, 40],
+     ["searchRows", 586, 65, 54, 40],
+     ["searchRows", 53, 65, 7, 1],
+     ["searchRows", 579, 65, 7, 1],
+     ["searchRows", 53, 104, 7, 1],
+     ["searchRows", 579, 104, 7, 1],
+     ["searchRows", 53, 66, 5, 1],
+     ["searchRows", 581, 66, 5, 1],
+     ["searchRows", 53, 103, 5, 1],
+     ["searchRows", 581, 103, 5, 1],
+     ["searchRows", 53, 67, 4, 1],
+     ["searchRows", 582, 67, 4, 1],
+     ["searchRows", 53, 102, 4, 1],
+     ["searchRows", 582, 102, 4, 1],
+     ["searchRows", 53, 68, 3, 1],
+     ["searchRows", 583, 68, 3, 1],
+     ["searchRows", 53, 101, 3, 1],
+     ["searchRows", 583, 101, 3, 1],
+     ["searchRows", 53, 69, 2, 1],
+     ["searchRows", 584, 69, 2, 1],
+     ["searchRows", 53, 100, 2, 1],
+     ["searchRows", 584, 100, 2, 1],
+     ["searchRows", 53, 70, 2, 1],
+     ["searchRows", 584, 70, 2, 1],
+     ["searchRows", 53, 99, 2, 1],
+     ["searchRows", 584, 99, 2, 1],
+     ["searchRows", 53, 71, 2, 1],
+     ["searchRows", 584, 71, 2, 1],
+     ["searchRows", 53, 98, 2, 1],
+     ["searchRows", 584, 98, 2, 1],
+     ["searchRows", 53, 72, 2, 1],
+     ["searchRows", 584, 72, 2, 1],
+     ["searchRows", 53, 97, 2, 1],
+     ["searchRows", 584, 97, 2, 1],
+     ["searchRows", 53, 110, 7, 1],
+     ["searchRows", 579, 110, 7, 1],
+     ["searchRows", 53, 111, 5, 1],
+     ["searchRows", 581, 111, 5, 1],
+     ["searchRows", 53, 112, 4, 1],
+     ["searchRows", 582, 112, 4, 1],
+     ["searchRows", 53, 113, 3, 1],
+     ["searchRows", 583, 113, 3, 1],
+     ["searchRows", 53, 114, 2, 1],
+     ["searchRows", 584, 114, 2, 1],
+     ["searchRows", 53, 115, 2, 1],
+     ["searchRows", 584, 115, 2, 1],
+     ["searchRows", 53, 116, 2, 1],
+     ["searchRows", 584, 116, 2, 1],
+     ["searchRows", 53, 117, 2, 1],
+     ["searchRows", 584, 117, 2, 1]
+    ]
+   },
+   "volume-single": {
+    "any": 49,
+    "over": 48,
+    "blank": [
+     ["clock", 540, 0, 79, 44],
+     ["battery", 25, 0, 89, 44],
+     ["ovBarIcon", 44, 384, 32, 40]
+    ]
+   }
+  },
+  "9-amber": {
+   "main-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-1": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-2": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-3": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-4": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-5": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-6": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "main-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "config-0": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "config-7": {
+    "any": 0,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "explore-amber": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "explore-delta": {
+    "any": 1,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "explore-quarry": {
+    "any": 2,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40]
+    ]
+   },
+   "help": {
+    "any": 5,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 24],
+     ["clock", 608, 24, 19, 16],
+     ["ovHelpText", 50, 87, 540, 304]
+    ]
+   },
+   "keyboard": {
+    "any": 9,
+    "over": 0,
+    "blank": [
+     ["clock", 541, 0, 86, 40],
+     ["searchRows", 0, 42, 640, 22],
+     ["searchRows", 0, 109, 640, 5],
+     ["searchRows", 0, 114, 53, 60],
+     ["searchRows", 586, 114, 54, 60],
+     ["searchRows", 0, 64, 53, 45],
+     ["searchRows", 586, 64, 54, 45]
+    ]
+   },
+   "volume-single": {
+    "any": 1085,
+    "over": 1085,
+    "blank": [
+     ["clock", 541, 0, 86, 40],
+     ["ovBarIcon", 32, 396, 28, 32]
+    ]
+   }
+  }
+ }
+}

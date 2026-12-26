@@ -104,11 +104,12 @@ const HINTS = {
   apps: [['a', 'Launch'], ['b', 'Back']],
   info: [['a', 'Select'], ['b', 'Back']],
   passcode: [['a', 'Check'], ['b', 'Back']],
+  search: [['a', 'Select'], ['b', 'Back'], ['x', 'Clear']],
 };
 
 // Header titles: the frontend's module titles (common/display/language.c);
 // Explore's is "Explore" (muxplore.title), not the main menu item's text.
-export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
+export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode', search: 'Search Content' };
 
 export function itemCount(screen) {
   if (screen === 'passcode') return 6;
@@ -402,6 +403,14 @@ function consoleFont(env, size, panel = false) {
 
 // The line height LVGL lays a label out with (the browser's metrics for a
 // font the port does not read).
+// Where LVGL's flex layout puts an item centred on the cross axis of its
+// track (lv_flex.c): the track's size rounded up to even, less the item's,
+// halved toward zero. An odd track puts an even item half a pixel lower
+// than plain halving would.
+function flexCentre(track, item) {
+  return Math.trunc((((track + 1) & ~1) - item) / 2);
+}
+
 function lineHeightOf(env, size, panel = false) {
   const f = consoleFont(env, size, panel);
   return f ? f.lineHeight : lineBox(env.metrics, size).height;
@@ -623,7 +632,8 @@ function drawHeader(ctx, t, L, env, screen) {
     // A full-width label: HEADER_TEXT_ALIGN inside [header] PADDING_LEFT/RIGHT.
     const a = t.geo.titleAlign;
     const tx = a === 'left' ? t.geo.titlePadLeft : a === 'right' ? W - t.geo.titlePadRight : W / 2 + (t.geo.titlePadLeft - t.geo.titlePadRight) / 2;
-    label(ctx, env, TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
+    // env.title: the title the console shows instead (a folder's name).
+    label(ctx, env, env.title ?? TITLES[screen], size, tx, L.headerText.shift, hh, col(t, 'header.title'), a);
   }
   if (t.header.battery) {
     const px = L.header.glyph;
@@ -667,6 +677,37 @@ export function statusPositions(t, L, tw, status = {}) {
   const left = L.headerText.statusLeft;
   const textX = left + run + 4;
   return { textX, iconX: textX + tw + 8, size: s, icons: icons.map((name, i) => ({ name, x: left + 6 + i * (6 + s) })) };
+}
+
+// Where the console's own live state shows in the header, as boxes the
+// header high: the clock at any time of day and the battery at any
+// reading, charging or not. The reference tests (tests/reference.test.mjs)
+// leave them out of the comparison and blank them in the captures.
+export function liveBoxes(t, env) {
+  const L = layout(t);
+  const hh = L.header.h;
+  const size = t.font.header;
+  const w = (s) => textWidth(null, env, s, size);
+  const boxes = [];
+  if (t.header.clock !== 'hidden') {
+    const d = [...'0123456789'].reduce((a, b) => (w(b) > w(a) ? b : a));
+    const m = w('PM') > w('AM') ? 'PM' : 'AM';
+    const cw = Math.ceil(w(`${d}${d}:${d}${d} ${m}`));
+    const ht = L.headerText;
+    const align = t.header.clock;
+    const x = align === 'left' ? ht.clockLeft : align === 'right' ? SCREEN.w - ht.clockRight : SCREEN.w / 2 + (ht.clockLeft - ht.clockRight) / 2;
+    const x0 = Math.floor(align === 'left' ? x : align === 'right' ? x - cw : x - cw / 2);
+    boxes.push({ id: 'clock', x: x0 - 3, y: 0, w: cw + 6, h: hh });
+  }
+  if (t.header.battery) {
+    const px = L.header.glyph;
+    const tw = Math.ceil(w('100%'));
+    const p = statusPositions(t, L, tw, env.status);
+    const x0 = Math.min(p.textX, p.iconX);
+    const x1 = Math.max(p.textX + tw, p.iconX + px);
+    boxes.push({ id: 'battery', x: x0 - 3, y: 0, w: x1 - x0 + 6, h: hh });
+  }
+  return boxes;
 }
 
 function drawFooter(ctx, t, L, env, screen, focus) {
@@ -1188,7 +1229,7 @@ function hintRow(ctx, t, env, items, x, y, w, h, textY = null) {
       continue;
     }
     cx += sp;
-    drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
+    drawGlyph(ctx, t, 'footer', p.g, cx, y + flexCentre(h, px), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
     cx += px + 6;
     if (textY === null) label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
     else label(ctx, env, p.text, size, cx, textY, lineHeightOf(env, size), col(t, `hint.${p.g}.text`), 'left');
@@ -1270,7 +1311,9 @@ function drawHelp(ctx, t, L, env, screen) {
   // labels are 0 px wide, so each wraps one letter to a line.
   const lh = lineHeightOf(env, size);
   const textPad = 2 * (t.geo.footerTextPadTop + t.geo.footerTextPadBottom);
-  const hidden = t.footer.hints === 'hidden';
+  // Over the picture main menu the hints follow its own screen file, which
+  // hides them unless the menu shows them (scheme.js picturesIni).
+  const hidden = t.footer.hints === 'hidden' || (screen === 'main' && t.launcher.layout === 'pictures' && !t.menu.hints);
   const place = (scroll) => {
     const texts = scroll ? ['Scroll', 'Close'] : ['Close'];
     const labelH = (hidden ? Math.max(...texts.map((s) => cps(s).length)) : 1) * lh + textPad;
@@ -1286,6 +1329,7 @@ function drawHelp(ctx, t, L, env, screen) {
   const first = place(true);
   const scroll = lines.length * lh + (lines.length - 1) * 5 > first.ch;
   const { labelH, hintH, ey, cy, ch } = scroll ? first : place(false);
+  hit('ovHelpText', ix, cy, inner, ch);
   ctx.save();
   ctx.clipRect(ix, cy, inner, ch);
   let ty = cy;
@@ -1300,7 +1344,7 @@ function drawHelp(ctx, t, L, env, screen) {
   // hint spacing, still takes room.
   const textY = ey + 1 + 8 + Math.trunc((hintH - labelH) / 2) + 2 * t.geo.footerTextPadTop;
   const items = [...(scroll ? [['ud', 'Scroll']] : []), t.geo.hintSpacing, ['b', 'Close']];
-  hintRow(ctx, t, env, items, ix, ey + 1 + 8, inner, hintH, textY);
+  if (!hidden) hintRow(ctx, t, env, items, ix, ey + 1 + 8, inner, hintH, textY);
   hit('ovHelp', x, y, w, h);
 }
 
@@ -1355,6 +1399,7 @@ function drawBar(ctx, t, L, env, kind) {
   const iconColour = col(t, 'bar.iconAlpha') > 0 ? col(t, 'bar.icon') : '#ffffff';
   note(ctx, 'The volume and brightness icons are the console’s own; a stand-in is shown.');
   const cy = y + h / 2;
+  hit('ovBarIcon', icx - 2, y, ip + 4, h);
   ctx.approx({ x: icx - 2, y: y, w: ip + 4, h }, (ctx) => {
     ctx.save();
     ctx.strokeStyle = iconColour;
@@ -1391,7 +1436,11 @@ function drawBar(ctx, t, L, env, kind) {
   const bh = o.barProgressHeight;
   const by = Math.round(cy - bh / 2);
   fillBox(ctx, bx, by, pw, bh, o.barProgressRadius, col(t, 'bar.track'), col(t, 'bar.trackAlpha'));
-  fillBox(ctx, bx, by, Math.round(pw * 0.6), bh, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
+  // The level (env.level, 0-100; 60 unless given) as the console fills
+  // the bar: one pixel more than the share of the width, never past the
+  // end (checked on captures at 44 and 100).
+  const level = Math.max(0, Math.min(100, env.level ?? 60));
+  fillBox(ctx, bx, by, level > 0 ? Math.min(pw, Math.floor((pw * level) / 100) + 1) : 0, bh, o.barProgressRadius, col(t, 'bar.value'), col(t, 'bar.valueAlpha'));
   hit('ovBar', x, y, w, h);
 }
 
@@ -1438,8 +1487,12 @@ function drawKeyboard(ctx, t, L, env) {
   // in a flex column, centred by the flex rule, not by alignment
   const x = Math.floor((SCREEN.w - w) / 2);
   const eh = box.height + 12 + 4; // line height + 12 + the 2 px border twice
-  const px = L.hint.iconPx;
-  const hh = Math.max(px, box.height + 2);
+  // The keyboard's hint glyphs are footer SVGs loaded with no size, so the
+  // SVG decoder fits them to 3/4 of the item height (common/ui/osk.c,
+  // common/display/svg.c svg_target_size), whatever [glyph] FOOTER says.
+  const px = Math.floor((L.content.itemH * 3) / 4);
+  const glyphs = t.footer.hints !== 'hidden';
+  const hh = Math.max(glyphs ? px : 0, box.height);
   const ey = 5 + Math.floor((SCREEN.h - 10 - (eh + 5 + h + 5 + hh)) / 2);
   const y = ey + eh + 5;
   // The field: typed text starts 6 px inside the border, top-left (fixed).
@@ -1474,16 +1527,22 @@ function drawKeyboard(ctx, t, L, env) {
   });
   // The keyboard's own hints: footer icons, 7 px to the text, 23 px between
   // pairs, in the key text colour.
+  // With the footer hints hidden their glyphs are hidden too, and a hidden
+  // glyph takes no room in the row (NAV_*_GLYPH_ALPHA 0, osk.c).
+  const gw = glyphs ? px + 7 : 0;
+  const lh = lineHeightOf(env, size);
   const hints = [['a', 'Type'], ['b', 'Backspace'], ['x', 'Cancel'], ['y', 'Space']].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
-  const rowW = hints.reduce((n, p) => n + px + 7 + p.w, 0) + 23 * (hints.length - 1);
+  const rowW = hints.reduce((n, p) => n + gw + p.w, 0) + 23 * (hints.length - 1);
   let hx = Math.floor((SCREEN.w - rowW) / 2);
   const hy = y + h + 5;
   for (const p of hints) {
     const gc = col(t, `hint.${p.g}.glyph`);
-    drawGlyph(ctx, t, 'footer', p.g, hx, hy + Math.floor((hh - px) / 2), px, gc, px, gc);
-    label(ctx, env, p.text, size, hx + px + 7, hy, hh, col(t, 'osk.text'), 'left');
-    hx += px + 7 + p.w + 23;
+    if (glyphs) drawGlyph(ctx, t, 'footer', p.g, hx, hy + flexCentre(hh, px), px, gc, px, gc);
+    label(ctx, env, p.text, size, hx + gw, hy + flexCentre(hh, lh), lh, col(t, 'osk.text'), 'left');
+    hx += gw + p.w + 23;
   }
+  hit('ovKeyField', x, ey, w, eh);
+  hit('ovKeyPanel', x, y, w, h);
   hit('ovKeyboard', x, ey, w, hy + hh - ey);
   hit('ovKeyHints', Math.floor((SCREEN.w - rowW) / 2), hy, rowW, hh);
 }
@@ -1717,6 +1776,10 @@ function drawScreenIn(ctx, theme, screen, env) {
     drawList(ctx, t, L, env, INFO_ITEMS, 'muxinfo', L.list.width, focus);
   } else if (screen === 'passcode') {
     drawPasscode(ctx, t, L, focus);
+  } else if (screen === 'search') {
+    // Content search (muxsearch), which the keyboard opens from: its frame
+    // only; its rows hold the console's own text, and are left empty here.
+    hit('searchRows', 0, L.content.y, SCREEN.w, 3 * L.content.panel);
   } else {
     // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
     // 0-2), so names that reach under it are hidden by the picture.

@@ -2645,7 +2645,8 @@ test('the counter separator reads as " / " on the console', () => {
 
 test('header titles are the frontend\'s module titles', () => {
   // common/display/language.c: muxplore.title is "Explore"; "Explore Content" is the main menu item.
-  assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' });
+  // The content search, which the keyboard opens from, is "Search Content".
+  assert.deepEqual(TITLES, { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode', search: 'Search Content' });
 });
 
 test('variant boot, charge, reboot and shutdown pictures: drawn, composed as designed, placed to the pixel, aligned by ink', async () => {

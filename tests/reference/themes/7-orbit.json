@@ -1,0 +1,1102 @@
+{
+  "format": "musth",
+  "version": 1,
+  "name": "Orbit",
+  "author": "",
+  "colors": [
+    {
+      "id": "abyss",
+      "name": "Abyss",
+      "value": "#011d1f"
+    },
+    {
+      "id": "deep",
+      "name": "Deep teal",
+      "value": "#0e3a3f"
+    },
+    {
+      "id": "reef",
+      "name": "Reef",
+      "value": "#1f5359"
+    },
+    {
+      "id": "current",
+      "name": "Current",
+      "value": "#457274"
+    },
+    {
+      "id": "kelp",
+      "name": "Kelp",
+      "value": "#86aea6"
+    },
+    {
+      "id": "foam",
+      "name": "Foam",
+      "value": "#c5ded4"
+    },
+    {
+      "id": "sand",
+      "name": "Sand",
+      "value": "#f1e5cc"
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "value": "#fca443"
+    },
+    {
+      "id": "coral",
+      "name": "Coral",
+      "value": "#f37e61"
+    }
+  ],
+  "wallpaper": {
+    "mode": "gradient",
+    "direction": "vertical",
+    "image": "",
+    "darken": 0,
+    "motion": {
+      "kind": "none",
+      "scope": "main",
+      "seconds": 10,
+      "saver": false,
+      "video": ""
+    },
+    "decor": false,
+    "layers": {
+      "panel": {
+        "on": false,
+        "inset": 8,
+        "gap": 6,
+        "radius": 12,
+        "border": 0,
+        "fillAlpha": 140
+      },
+      "frame": {
+        "on": false,
+        "inset": 6,
+        "radius": 14,
+        "border": 2
+      },
+      "headerLine": {
+        "on": true,
+        "gap": 0,
+        "inset": 0,
+        "thick": 2
+      },
+      "footerLine": {
+        "on": true,
+        "gap": 0,
+        "inset": 0,
+        "thick": 2
+      },
+      "pill": {
+        "on": false,
+        "inset": 10,
+        "pad": 5,
+        "radius": 20,
+        "border": 0,
+        "fillAlpha": 255
+      },
+      "text": {
+        "on": false,
+        "text": "musth",
+        "size": 16,
+        "corner": "br",
+        "margin": 14
+      }
+    },
+    "screens": {
+      "main": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "content": {
+        "kind": "gradient",
+        "direction": "vertical",
+        "image": "",
+        "decor": true,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 10,
+            "gap": 6,
+            "radius": 18,
+            "border": 0,
+            "fillAlpha": 150
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 1
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 1
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "apps": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "settings": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "info": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      },
+      "charge": {
+        "kind": "same",
+        "direction": "vertical",
+        "image": "",
+        "decor": false,
+        "layers": {
+          "panel": {
+            "on": false,
+            "inset": 8,
+            "gap": 6,
+            "radius": 12,
+            "border": 0,
+            "fillAlpha": 140
+          },
+          "frame": {
+            "on": false,
+            "inset": 6,
+            "radius": 14,
+            "border": 2
+          },
+          "headerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "footerLine": {
+            "on": true,
+            "gap": 0,
+            "inset": 0,
+            "thick": 2
+          },
+          "pill": {
+            "on": false,
+            "inset": 10,
+            "pad": 5,
+            "radius": 20,
+            "border": 0,
+            "fillAlpha": 255
+          },
+          "text": {
+            "on": false,
+            "text": "musth",
+            "size": 16,
+            "corner": "br",
+            "margin": 14
+          }
+        }
+      }
+    }
+  },
+  "font": {
+    "id": "varela-round",
+    "list": 22,
+    "header": 18,
+    "footer": 18,
+    "panel": 22
+  },
+  "list": {
+    "items": 8,
+    "padLeft": 21,
+    "radius": 12,
+    "focusFill": 255,
+    "mark": "none",
+    "markWidth": 3,
+    "panelAlpha": 0,
+    "glyphs": false,
+    "margin": 15,
+    "longNames": "scroll",
+    "counterHide": 0
+  },
+  "launcher": {
+    "layout": "pictures",
+    "columns": 3,
+    "labels": "current",
+    "cellRadius": 14,
+    "iconSize": 64,
+    "cellAlpha": 0
+  },
+  "menu": {
+    "template": "carousel",
+    "nav": "row",
+    "hints": true,
+    "title": false,
+    "footerText": true,
+    "items": {
+      "explore": {
+        "title": "Explore Content",
+        "short": "Explore",
+        "desc": "Browse your games by system and folder"
+      },
+      "collection": {
+        "title": "Collection",
+        "short": "Collection",
+        "desc": "The games you gathered into collections"
+      },
+      "history": {
+        "title": "History",
+        "short": "History",
+        "desc": "Pick up where you left off"
+      },
+      "apps": {
+        "title": "Applications",
+        "short": "Apps",
+        "desc": "Tools and apps on the console"
+      },
+      "info": {
+        "title": "Information",
+        "short": "Info",
+        "desc": "System details, activity and tests"
+      },
+      "config": {
+        "title": "Configuration",
+        "short": "Settings",
+        "desc": "Settings for the console and its menus"
+      },
+      "reboot": {
+        "title": "Reboot",
+        "short": "Reboot",
+        "desc": "Restart the console"
+      },
+      "shutdown": {
+        "title": "Shutdown",
+        "short": "Power off",
+        "desc": "Switch the console off"
+      }
+    },
+    "own": {},
+    "backdrop": "",
+    "layers": {
+      "strip": {
+        "image": {
+          "opacity": 255
+        },
+        "caption": {
+          "text": "MAIN MENU",
+          "size": 15,
+          "x": 48,
+          "y": 100,
+          "w": 544,
+          "align": "left"
+        },
+        "title": {
+          "text": "",
+          "size": 56,
+          "x": 48,
+          "y": 120,
+          "w": 544,
+          "align": "left"
+        },
+        "line": {
+          "x": 50,
+          "y": 202,
+          "w": 96,
+          "thick": 4
+        },
+        "desc": {
+          "text": "",
+          "size": 20,
+          "x": 48,
+          "y": 218,
+          "w": 544,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "row",
+          "size": 54,
+          "gap": 14,
+          "radius": 16,
+          "border": 0,
+          "icon": 28,
+          "x": 0,
+          "y": 314,
+          "fillAlpha": 255,
+          "labels": false,
+          "labelSize": 13
+        },
+        "tileFocus": {
+          "grow": 14,
+          "border": 3,
+          "fillAlpha": 255
+        },
+        "dots": {
+          "y": 404,
+          "size": 7,
+          "gap": 10
+        }
+      },
+      "grid": {
+        "image": {
+          "opacity": 255
+        },
+        "panel": {
+          "x": 36,
+          "y": 58,
+          "w": 568,
+          "h": 358,
+          "radius": 24,
+          "border": 1,
+          "fillAlpha": 220
+        },
+        "title": {
+          "text": "",
+          "size": 26,
+          "x": 66,
+          "y": 72,
+          "w": 508,
+          "align": "left"
+        },
+        "tiles": {
+          "rule": "grid",
+          "size": 112,
+          "gap": 18,
+          "radius": 20,
+          "border": 1,
+          "icon": 40,
+          "x": 0,
+          "y": 116,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 14
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 3,
+          "fillAlpha": 255
+        },
+        "line": {
+          "x": 66,
+          "y": 370,
+          "w": 508,
+          "thick": 1
+        },
+        "desc": {
+          "text": "",
+          "size": 18,
+          "x": 66,
+          "y": 378,
+          "w": 508,
+          "align": "left"
+        }
+      },
+      "carousel": {
+        "image": {
+          "opacity": 255
+        },
+        "title": {
+          "text": "",
+          "size": 34,
+          "x": 40,
+          "y": 72,
+          "w": 560,
+          "align": "center"
+        },
+        "tiles": {
+          "rule": "carousel",
+          "size": 208,
+          "w": 144,
+          "gap": 24,
+          "radius": 20,
+          "border": 0,
+          "icon": 64,
+          "x": 0,
+          "y": 144,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 18,
+          "names": "short"
+        },
+        "tileFocus": {
+          "grow": 32,
+          "border": 4,
+          "fillAlpha": 255,
+          "marker": ""
+        },
+        "desc": {
+          "text": "",
+          "size": 18,
+          "x": 40,
+          "y": 384,
+          "w": 560,
+          "align": "center"
+        }
+      },
+      "split": {
+        "image": {
+          "opacity": 255
+        },
+        "tiles": {
+          "rule": "split",
+          "size": 196,
+          "small": 70,
+          "w": 592,
+          "gap": 12,
+          "radius": 14,
+          "border": 1,
+          "icon": 60,
+          "x": 0,
+          "y": 64,
+          "fillAlpha": 255,
+          "labels": true,
+          "labelSize": 15,
+          "names": "short"
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 3,
+          "fillAlpha": 255,
+          "marker": ""
+        },
+        "line": {
+          "x": 24,
+          "y": 360,
+          "w": 4,
+          "thick": 30
+        },
+        "title": {
+          "text": "",
+          "size": 20,
+          "x": 38,
+          "y": 356,
+          "w": 560,
+          "align": "left"
+        },
+        "desc": {
+          "text": "",
+          "size": 16,
+          "x": 38,
+          "y": 384,
+          "w": 560,
+          "align": "left"
+        }
+      },
+      "prompt": {
+        "image": {
+          "opacity": 255
+        },
+        "caption": {
+          "text": "~/menu $ ls",
+          "size": 18,
+          "x": 40,
+          "y": 58,
+          "w": 560,
+          "align": "left"
+        },
+        "line": {
+          "x": 40,
+          "y": 88,
+          "w": 560,
+          "thick": 1
+        },
+        "tiles": {
+          "rule": "column",
+          "size": 32,
+          "w": 560,
+          "gap": 3,
+          "radius": 0,
+          "border": 0,
+          "icon": 12,
+          "x": 0,
+          "y": 98,
+          "fillAlpha": 0,
+          "labels": true,
+          "labelSize": 20,
+          "names": "title"
+        },
+        "tileFocus": {
+          "grow": 0,
+          "border": 0,
+          "fillAlpha": 255,
+          "marker": "> "
+        },
+        "desc": {
+          "text": "",
+          "size": 16,
+          "x": 40,
+          "y": 390,
+          "w": 560,
+          "align": "left"
+        }
+      }
+    }
+  },
+  "header": {
+    "height": 48,
+    "barAlpha": 0,
+    "clock": "left",
+    "battery": true
+  },
+  "footer": {
+    "height": 44,
+    "barAlpha": 0,
+    "hints": "right"
+  },
+  "icons": {
+    "stroke": 1.75,
+    "tint": true,
+    "custom": {},
+    "set": "bootstrap",
+    "buttons": "disc",
+    "focusFill": false
+  },
+  "boxart": {
+    "listWidth": 380
+  },
+  "links": {
+    "screen.background": "deep",
+    "screen.gradient": "abyss",
+    "motion.colour": "reef",
+    "motion.light": "current",
+    "header.bar": "deep",
+    "header.title": "sand",
+    "clock.text": "sand",
+    "battery.normal": "sand",
+    "battery.charging": "sun",
+    "battery.low": "coral",
+    "status.active": "sand",
+    "status.normal": "kelp",
+    "footer.bar": "deep",
+    "hint.glyph": "sun",
+    "hint.text": "sand",
+    "item.text": "sand",
+    "item.fill": "reef",
+    "item.disabled": "kelp",
+    "item.mark": "sun",
+    "focusItem.fill": "sand",
+    "focusItem.text": "deep",
+    "focusItem.mark": "sun",
+    "listIcon.normal": "foam",
+    "listIcon.focus": "deep",
+    "counter.text": "sand",
+    "counter.fill": "reef",
+    "counter.border": "sun",
+    "boxart.tint": "sand",
+    "cell.fill": "reef",
+    "cell.fillEnd": "reef",
+    "cell.text": "sand",
+    "cell.mark": "current",
+    "cellFocus.fill": "sand",
+    "cellFocus.fillEnd": "sand",
+    "cellFocus.mark": "sun",
+    "cellFocus.text": "deep",
+    "menuIcon.normal": "foam",
+    "menuIcon.focus": "deep",
+    "label.text": "sand",
+    "label.fill": "reef",
+    "label.fillEnd": "reef",
+    "label.border": "sun",
+    "msg.fill": "deep",
+    "msg.border": "sun",
+    "msg.text": "sand",
+    "msg.success": "sun",
+    "msg.warning": "sun",
+    "msg.error": "coral",
+    "help.fill": "deep",
+    "help.border": "current",
+    "help.title": "sun",
+    "help.text": "sand",
+    "dlg.fill": "deep",
+    "dlg.border": "current",
+    "dlg.title": "sun",
+    "dlg.text": "sand",
+    "dlg.option": "deep",
+    "dlg.selection": "sand",
+    "bar.fill": "deep",
+    "bar.border": "current",
+    "bar.icon": "sand",
+    "bar.track": "abyss",
+    "bar.value": "sun",
+    "osk.fill": "deep",
+    "osk.border": "current",
+    "osk.text": "sand",
+    "osk.textFocus": "deep",
+    "osk.key": "reef",
+    "osk.keyFocus": "sand",
+    "osk.keyBorder": "current",
+    "osk.keyBorderFocus": "sun",
+    "load.fill": "deep",
+    "load.text": "sand",
+    "charge.fill": "deep",
+    "charge.text": "sand",
+    "roll.text": "kelp",
+    "roll.selectText": "sand",
+    "roll.fill": "reef",
+    "roll.selectFill": "reef",
+    "roll.border": "sun",
+    "terminal.text": "sand",
+    "terminal.background": "deep",
+    "footer.text": "sand",
+    "pic.backdrop": "deep",
+    "pic.backdropEnd": "abyss",
+    "pic.caption": "sun",
+    "pic.title": "sand",
+    "pic.desc": "kelp",
+    "pic.line": "sun",
+    "pic.panel.fill": "deep",
+    "pic.panel.border": "current",
+    "pic.tile.fill": "reef",
+    "pic.tile.border": "current",
+    "pic.tile.icon": "foam",
+    "pic.tile.label": "foam",
+    "pic.tileFocus.fill": "sand",
+    "pic.tileFocus.border": "sun",
+    "pic.tileFocus.icon": "deep",
+    "pic.tileFocus.label": "deep",
+    "pic.dot": "current",
+    "pic.dotFocus": "sun",
+    "wall.main.background": "deep",
+    "wall.main.gradient": "abyss",
+    "wall.content.background": "reef",
+    "wall.content.gradient": "abyss",
+    "wall.apps.background": "deep",
+    "wall.apps.gradient": "abyss",
+    "wall.settings.background": "deep",
+    "wall.settings.gradient": "abyss",
+    "wall.info.background": "deep",
+    "wall.info.gradient": "abyss",
+    "wall.charge.background": "deep",
+    "wall.charge.gradient": "abyss",
+    "deco.headerLine": "current",
+    "deco.footerLine": "current",
+    "deco.pill": "reef",
+    "deco.pillBorder": "sun",
+    "deco.panel": "deep",
+    "deco.panelBorder": "reef",
+    "deco.frame": "sun",
+    "deco.text": "kelp",
+    "boot.background": "deep",
+    "boot.gradient": "abyss",
+    "boot.title": "sand",
+    "boot.line": "sun",
+    "boot.caption": "kelp",
+    "hint.lr.glyph": "sun",
+    "hint.lr.text": "sand",
+    "hint.ud.glyph": "sun",
+    "hint.ud.text": "sand",
+    "hint.a.glyph": "sun",
+    "hint.a.text": "sand",
+    "hint.b.glyph": "sun",
+    "hint.b.text": "sand",
+    "hint.c.glyph": "sun",
+    "hint.c.text": "sand",
+    "hint.x.glyph": "sun",
+    "hint.x.text": "sand",
+    "hint.y.glyph": "sun",
+    "hint.y.text": "sand",
+    "hint.z.glyph": "sun",
+    "hint.z.text": "sand",
+    "hint.menu.glyph": "sun",
+    "hint.menu.text": "sand"
+  },
+  "overrides": {},
+  "geo": {
+    "counterRadius": null,
+    "counterPad": 4,
+    "counterAlign": "right",
+    "counterSide": 15,
+    "counterTop": null,
+    "counterBorder": 0,
+    "clockPadLeft": 24,
+    "clockPadRight": 24,
+    "statusPadLeft": 24,
+    "statusPadRight": 24,
+    "titleAlign": "center",
+    "titlePadLeft": 24,
+    "titlePadRight": 24,
+    "headerTextPadTop": 2,
+    "headerTextPadBottom": 0,
+    "hintSpacing": 12,
+    "hintIconSize": 24,
+    "footerTextPadTop": 2,
+    "footerTextPadBottom": 0,
+    "listTop": 0,
+    "listTextPadTop": 2,
+    "listTextPadRight": 8,
+    "listAlign": "left",
+    "glyphGap": 16,
+    "listIconSize": 32,
+    "itemMarkWidth": null,
+    "boxartRadius": null,
+    "cellSize": null,
+    "cellGap": null,
+    "cellBorder": null,
+    "gridOffsetX": 0,
+    "gridOffsetY": 0,
+    "cellIconTop": null,
+    "cellTextPadBottom": 8,
+    "cellTextPadSide": 4,
+    "labelWidth": null,
+    "labelHeight": null,
+    "labelOffsetX": 0,
+    "labelOffsetY": 0,
+    "labelRadius": null,
+    "labelBorder": 0,
+    "labelPadLeft": null,
+    "labelPadRight": 0,
+    "labelPadTop": 0,
+    "labelPadBottom": 0,
+    "labelTextAlign": null,
+    "msgRadius": 12,
+    "msgPadTop": 8,
+    "msgPadBottom": 8,
+    "helpRadius": 20,
+    "dlgRadius": 20,
+    "dlgSelRadius": 12,
+    "barWidth": 592,
+    "barHeight": 40,
+    "barY": 388,
+    "barRadius": 20,
+    "barProgressWidth": 500,
+    "barProgressHeight": 8,
+    "barProgressRadius": 4,
+    "oskRadius": 20,
+    "oskKeyRadius": 12,
+    "loadY": 165,
+    "chargeY": 165,
+    "rollRadius": 12,
+    "rollSelectRadius": 12,
+    "rollBorderRadius": 20,
+    "terminalSize": 15,
+    "headerIconSize": 32
+  },
+  "boot": {
+    "bootlogo": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 208
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 560,
+          "thick": 2,
+          "y": 261
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 280,
+          "text": ""
+        }
+      }
+    },
+    "charge": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 560,
+          "thick": 2,
+          "y": 247
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 261,
+          "text": "Charging"
+        }
+      }
+    },
+    "reboot": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 560,
+          "thick": 2,
+          "y": 247
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 261,
+          "text": "Restarting"
+        }
+      }
+    },
+    "shutdown": {
+      "kind": "drawn",
+      "image": "",
+      "layers": {
+        "title": {
+          "text": "",
+          "align": "center",
+          "x": 0,
+          "size": 34,
+          "y": 194
+        },
+        "line": {
+          "on": true,
+          "align": "center",
+          "x": 0,
+          "w": 560,
+          "thick": 2,
+          "y": 247
+        },
+        "caption": {
+          "align": "center",
+          "x": 0,
+          "size": 18,
+          "y": 261,
+          "text": "Switching off"
+        }
+      }
+    }
+  },
+  "sound": {
+    "on": true,
+    "set": "soft",
+    "tune": "echo",
+    "level": -4,
+    "pitch": -4,
+    "length": 110,
+    "bright": 45,
+    "space": 35,
+    "silent": []
+  }
+}
