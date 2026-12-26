@@ -121,7 +121,7 @@ test('every settings row in the theme groups and the part inspector shows its ic
   };
   const overlay = async (name) => {
     await p.click(`[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === ${JSON.stringify(name)})`);
-    await p.waitFor(`document.querySelector("#left .overlays .side-row[aria-pressed=true] .side-name")?.textContent === ${JSON.stringify(name)}`, `${name} shown`);
+    await p.soon(`document.querySelector("#left .overlays .side-row[aria-pressed=true] .side-name")?.textContent === ${JSON.stringify(name)}`, `${name} shown`);
   };
   const variant = async (name) => {
     await p.click('#left .combo');
@@ -471,11 +471,11 @@ test('the top bar: every control names what it does, in groups; the Console and 
   assert.ok(visible.includes('Connect…') || visible.includes('Send to console'), 'the console action');
   // The Console menu: its status on top, then its actions as menu items.
   await p.click('#top .console-btn');
-  await p.waitFor('Boolean(document.querySelector(".pop [role=menu][aria-label=Console]"))', 'the Console menu open');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the Console menu open');
   assert.equal(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-expanded")'), 'true');
   const items = await p.js('[...document.querySelectorAll(".pop [role=menuitem]")].map((b) => b.textContent)');
   for (const want of ['Capture console screen', 'Put back the theme from before', 'Choose another console…', 'Forget this console now', 'Check again']) assert.ok(items.includes(want), `${want} in ${items}`);
-  assert.equal(await p.js('Boolean(document.querySelector(".pop .menu-remember input[type=checkbox]"))'), true, 'Remember this console');
+  assert.equal(await p.js('Boolean(document.querySelector(".pop [role=menuitemcheckbox]"))'), true, 'Remember this console');
   assert.ok((await p.js('document.querySelector(".pop .menu-status").textContent')).length > 5);
   // The focus is on the first item it can take; the arrows move.
   assert.equal(await p.js('document.activeElement.textContent'), 'Choose another console…');
@@ -486,13 +486,13 @@ test('the top bar: every control names what it does, in groups; the Console and 
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true, 'the focus goes back to the button');
   assert.equal(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-expanded")'), 'false');
   // Help, opened from the keyboard: the keys, as the old page menu had them.
-  await p.js('document.querySelector("#top .top-page .menu-btn:not(.messages-btn)").focus()');
+  await p.js('document.querySelector("#top .help-btn").focus()');
   await p.key('Enter');
   await p.waitFor('Boolean(document.querySelector(".pop .help-menu"))', 'the Help menu open');
   const keys = await p.js('[...document.querySelectorAll(".pop .keys dt")].map((d) => d.textContent)');
   assert.ok(keys.includes('/') && keys.includes('Esc') && keys.includes('5') && keys.includes('6'), String(keys));
   // A second click on its button closes it.
-  await p.click('#top .top-page .menu-btn:not(.messages-btn)');
+  await p.click('#top .help-btn');
   await p.waitFor('!document.querySelector(".pop")', 'the Help menu closed');
   // The actions still work: a change, Undo and Redo by their buttons, / finds.
   await p.click('input.name');
@@ -515,7 +515,16 @@ test('the top bar fits a narrow window with every control still there', T, async
   if (!p) return;
   assert.equal(await p.js('document.getElementById("top").scrollWidth <= document.getElementById("top").clientWidth'), true, 'nothing cut off');
   const shown = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent).map((b) => b.getAttribute('aria-label') || b.textContent.trim())`);
-  for (const want of ['Undo', 'Redo', 'Open…', 'Save', 'Export .muxthm', 'Messages']) assert.ok(shown.some((v) => v.startsWith(want)), `${want} in ${shown}`);
+  for (const want of ['Undo', 'Redo', 'File', 'Messages', 'Help']) assert.ok(shown.some((v) => v.startsWith(want)), `${want} in ${shown}`);
+  // The file actions, folded into the File menu, and reached by keys.
+  await p.js('document.querySelector("#top .file-menu-btn").focus()');
+  await p.key('Enter');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu][aria-label=\'Theme file\']"))', 'the File menu open');
+  assert.deepEqual(await p.js('[...document.querySelectorAll(".pop [role=menuitem]")].map((b) => b.textContent)'), ['Open…', 'Save', 'Export .muxthm']);
+  assert.equal(await p.js('document.activeElement.textContent'), 'Open…');
+  await p.key('End');
+  assert.equal(await p.js('document.activeElement.textContent'), 'Export .muxthm');
+  await p.key('Escape');
   assert.ok(shown.some((v) => v.startsWith('Console')));
   // The right end of the bar stays inside the window.
   const r = await p.box('#top .top-page');
@@ -625,7 +634,7 @@ test('the loading screen with reduced motion: no sliding bar, and it still appea
 test('the loading screen says what failed and how to retry: a module that does not load, then a reload that works', T, async (t) => {
   const p = await page(t, { ready: false, broken: ['/scheme.js'], problems: true });
   if (!p) return;
-  await p.waitFor('document.documentElement.dataset.editor === "failed"', 'the failure');
+  await p.waitFor('document.documentElement.dataset.editor === "failed"', 'the failure', 20000);
   await p.waitFor('!document.getElementById("boot-failed").hidden', 'the failure shown');
   const why = await p.js('document.getElementById("boot-why").textContent');
   assert.match(why, /scheme\.js \(404\)/);
@@ -670,4 +679,236 @@ test('messages.js: a condition replaces itself and goes when it ends; events sta
   assert.throws(() => M.post('loud', 'x'));
   M.clear();
   assert.equal(M.list().length, 0);
+});
+
+// ---------------------------------------------------------------- the bar and the console, in every state
+
+const CONNECTED = { state: 'ok', connected: true, adb: true, serial: 'X1', link: 1, active: 'musth-a-really-long-theme-name-here', font: '1', glyphOverrides: {}, settings: {}, installing: null, lastInstall: null };
+const UNAUTHORIZED = { state: 'unauthorized', adb: true, connected: false, message: 'device is unauthorized' };
+
+test('the top bar fits from 1030 px up in every console state, with every control inside the window', T, async (t) => {
+  const states = {
+    'console off': { console: 'off' },
+    'WebUSB with Connect': { console: 'usb' },
+    'local server, unreachable (an error, a count on Messages)': { console: 'server' },
+    'local server, connected, a long theme name': { console: 'server', api: { '/api/console': CONNECTED } },
+    'local server, not authorised': { console: 'server', api: { '/api/console': UNAUTHORIZED } },
+  };
+  for (const [name, o] of Object.entries(states)) {
+    // The page asks a connected console for its own fonts and icons, which
+    // this test's server does not have (404s, logged by the browser).
+    const p = await page(t, { ...o, problems: true });
+    if (!p) return;
+    await p.waitFor('!document.querySelector("#top .console-text") || document.querySelector("#top .console-text").textContent !== "checking…"', 'the console checked');
+    for (const w of [1030, 1060, 1100, 1150, 1190, 1220, 1250, 1270, 1280, 1300, 1360, 1440, 1500]) {
+      await p.resize(w);
+      const fit = await p.barFit();
+      assert.ok(fit.over <= 0 && fit.right <= 0, `${name} at ${w} px: ${JSON.stringify(fit)}`);
+    }
+    // Send (or Connect) and Help are there at the narrowest.
+    await p.resize(1030);
+    assert.equal(await p.js('Boolean([...document.querySelectorAll("#top button")].find((b) => b.offsetParent && b.textContent.startsWith("Help")))'), true, `${name}: Help`);
+  }
+});
+
+test('the Console menu by keys on the WebUSB page: Home, End and "Remember this console" as a checkbox item', T, async (t) => {
+  const p = await page(t, { console: 'usb' });
+  if (!p) return;
+  await p.js('document.querySelector("#top .console-btn").focus()');
+  await p.key('Enter');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the menu open');
+  const focused = () => p.js('document.activeElement.textContent');
+  assert.equal(await focused(), 'Choose another console…');
+  await p.key('End');
+  assert.equal(await focused(), 'Remember this console in this browser');
+  assert.equal(await p.js('document.activeElement.getAttribute("role")'), 'menuitemcheckbox');
+  assert.equal(await p.js('document.activeElement.getAttribute("aria-checked")'), 'false');
+  assert.match(await p.js('document.getElementById(document.activeElement.getAttribute("aria-describedby")).textContent'), /other pages on this site/);
+  await p.key(' ');
+  assert.equal(await p.js('document.activeElement.getAttribute("aria-checked")'), 'true', 'Space turns it on');
+  assert.equal(await p.state('K.transport.remember'), true);
+  assert.equal(await p.js('Boolean(document.querySelector(".pop [role=menu]"))'), true, 'the menu stays open');
+  await p.key('Enter');
+  assert.equal(await p.state('K.transport.remember'), false, 'Enter turns it off');
+  await p.key('Home');
+  assert.equal(await focused(), 'Choose another console…');
+  await p.key('ArrowUp');
+  assert.equal(await focused(), 'Remember this console in this browser', 'the arrows go round');
+  // The menu is named by the console's state; its items are all it holds.
+  assert.match(await p.js('document.querySelector(".pop [role=menu]").getAttribute("aria-label")'), /^Console: /);
+  await p.key('Escape');
+  await p.soon('!document.querySelector(".pop")', 'closed');
+  assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true);
+});
+
+test('Help, and the Console with console actions off, are panels (dialogs), not menus', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop [role=dialog]"))', 'Help open');
+  assert.equal(await p.js('document.querySelector("#top .help-btn").getAttribute("aria-haspopup")'), 'dialog');
+  assert.equal(await p.js('document.querySelector(".pop [role=dialog]").getAttribute("aria-labelledby") ? document.getElementById(document.querySelector(".pop [role=dialog]").getAttribute("aria-labelledby")).textContent : ""'), 'Keys');
+  assert.equal(await p.js('document.querySelectorAll(".pop [role=menu], .pop [role=menuitem]").length'), 0);
+  assert.equal(await p.js('document.querySelector(".pop").contains(document.activeElement)'), true, 'the focus is in it');
+  await p.key('Escape');
+  await p.soon('!document.querySelector(".pop")', 'closed');
+  assert.equal(await p.js('document.activeElement === document.querySelector("#top .help-btn")'), true);
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop [role=dialog]"))', 'the Console note open');
+  assert.match(await p.js('document.querySelector(".pop [role=dialog]").textContent'), /switched off on this preview server/);
+  assert.equal(await p.js('document.querySelectorAll(".pop [role=menu]").length'), 0);
+});
+
+test('the console\u2019s state in the bar, and a console problem that comes and goes in the messages', T, async (t) => {
+  let status = UNAUTHORIZED;
+  const p = await page(t, { console: 'server', api: { '/api/console': () => status }, problems: true });
+  if (!p) return;
+  await p.soon('document.querySelector("#top .console-text").textContent === "not authorised"', 'the short state');
+  assert.match(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-label")'), /not authorised/);
+  // A standing error in the messages, counted.
+  await p.soon('document.querySelector("#top .messages-btn .count").textContent === "1"', 'counted');
+  // Clear leaves it while it holds.
+  await p.click('#top .messages-btn');
+  await p.soon('Boolean(document.querySelector(".messages"))', 'the panel open');
+  await p.click('[...document.querySelectorAll(".messages-head button")].find((b) => b.textContent === "Clear")');
+  await p.click('#top .messages-btn');
+  await p.soon('Boolean(document.querySelector(".messages .msg-error"))', 'still listed after Clear');
+  assert.match(await p.js('document.querySelector(".messages .msg-error .msg-text").textContent'), /not authorised/);
+  await p.key('Escape');
+  // The console is authorised now: Check again, and the error goes; with
+  // icon sizes of its own, a standing warning comes, and goes again.
+  status = { ...CONNECTED, glyphOverrides: { list: 48 } };
+  const check = async () => {
+    await p.click('#top .console-btn');
+    await p.click('[...document.querySelectorAll(".pop [role=menuitem]")].find((b) => b.textContent === "Check again")');
+  };
+  await check();
+  await p.soon('document.querySelector("#top .console-text").textContent === "musth-a-really-long-theme-name-here"', 'connected');
+  await p.soon('(async () => { const M = await import("/messages.js"); return !M.list().some((m) => m.key === "console") && M.list().some((m) => m.key === "glyph" && m.kind === "warning"); })()', 'the error gone, the icon sizes warned');
+  status = CONNECTED;
+  await check();
+  await p.soon('(async () => !(await import("/messages.js")).list().some((m) => m.key === "glyph"))()', 'the warning gone with its cause');
+});
+
+// A theme too large for the browser to keep: four 640×480 noise pictures,
+// written by this test as PNGs (stored, not compressed).
+async function bigTheme(dir) {
+  const { writeFile, readFile } = await import('node:fs/promises');
+  const { deflateSync, crc32 } = await import('node:zlib');
+  const w = 640;
+  const h = 480;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let i = 0; i < raw.length; i++) raw[i] = i % (w * 3 + 1) === 0 ? 0 : (Math.imul(i, 2654435761) >>> 13) & 255;
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td) >>> 0);
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
+  const url = `data:image/png;base64,${png.toString('base64')}`;
+  const t = JSON.parse(await readFile(join(root, 'web', 'variants', '1-paper.json'), 'utf8'));
+  t.name = 'Big';
+  t.wallpaper.mode = 'image';
+  t.wallpaper.image = url;
+  t.wallpaper.screens = {};
+  for (const k of ['main', 'content', 'apps']) t.wallpaper.screens[k] = { kind: 'image', image: url };
+  const file = join(dir, 'big.json');
+  await writeFile(file, JSON.stringify(t));
+  return file;
+}
+
+test('a theme too large to keep: a standing mark in the bar with Save to a file, a warning before unloading, and all of it gone when it is kept again', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'musth-page-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = await bigTheme(dir);
+  const mark = '#top .storage-warn';
+  assert.equal(await p.js(`document.querySelector('${mark}').hidden`), true);
+  await p.chooseFile('[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Open…")', file);
+  await p.waitFor(`!document.querySelector('${mark}').hidden`, 'the mark in the bar');
+  assert.equal(await p.js(`[...document.querySelectorAll('${mark} button')].map((b) => b.textContent).join()`), 'Save to a file');
+  assert.equal(await p.js(`document.querySelector('${mark}').getAttribute('role')`), 'status');
+  // One warning, standing; the toast is not a second message.
+  assert.equal(await p.js('(async () => (await import("/messages.js")).list().filter((m) => m.kind !== "info").map((m) => m.kind + ":" + m.key).join())()'), 'warning:storage');
+  // The panel read and cleared: the mark stays, and so does the warning.
+  await p.click('#top .messages-btn');
+  await p.soon('Boolean(document.querySelector(".messages"))', 'the panel open');
+  await p.click('[...document.querySelectorAll(".messages-head button")].find((b) => b.textContent === "Clear")');
+  assert.equal(await p.js(`document.querySelector('${mark}').hidden`), false);
+  assert.equal(await p.js('(async () => (await import("/messages.js")).list().some((m) => m.key === "storage"))()'), true);
+  // The bar still fits with the mark in it.
+  for (const w of [1030, 1100, 1280, 1500]) {
+    await p.resize(w);
+    const fit = await p.barFit();
+    assert.ok(fit.over <= 0 && fit.right <= 0, `at ${w} px: ${JSON.stringify(fit)}`);
+  }
+  await p.resize(1500);
+  // A change, then a reload: the browser asks first.
+  await p.click('input.name');
+  await p.key('End');
+  await p.type('r');
+  await p.key('Enter');
+  await p.soon('(async () => (await import("/ui.js")).isDirty())()', 'changed');
+  const asked = new Promise((ok) => p.b.on('Page.javascriptDialogOpening', ok));
+  await p.b.send('Page.reload');
+  const dialog = await asked;
+  assert.equal(dialog.type, 'beforeunload');
+  await p.b.send('Page.handleJavaScriptDialog', { accept: false });
+  assert.equal(await p.state('K.state.theme.name'), 'Bigr', 'still here');
+  // Undo twice: back to Paper, which is kept; the mark and the warning go.
+  await p.clickEmpty();
+  await p.key('z', { meta: true });
+  await p.key('z', { meta: true });
+  await p.waitFor(`document.querySelector('${mark}').hidden`, 'the mark gone');
+  assert.equal(await p.js('(async () => (await import("/messages.js")).list().filter((m) => m.kind !== "info").length)()'), 0, 'nothing left in the panel');
+  assert.equal(await p.js('document.querySelector("#top .messages-btn .count").hidden'), true);
+});
+
+test('loading: a stray error before the editor is ready does not end it; being ready wins, and the error becomes a message', T, async (t) => {
+  const p = await page(t, { ready: false, problems: true, script: `addEventListener('DOMContentLoaded', () => Promise.reject(new Error('a stray rejection')));` });
+  if (!p) return;
+  await p.waitFor('document.documentElement.dataset.editor === "ready"', 'the editor ready all the same', 30000);
+  assert.equal(await p.js('getComputedStyle(document.getElementById("boot")).display'), 'none');
+  assert.equal(await p.js('getComputedStyle(document.getElementById("top")).visibility'), 'visible');
+  assert.match(await p.js('(async () => (await import("/messages.js")).list().map((m) => m.kind + ": " + m.text).join("|"))()'), /error: While loading: a stray rejection/);
+});
+
+test('loading: with JavaScript off the loading screen says the editor needs it', T, async (t) => {
+  const p = await page(t, { ready: false, before: ({ b }) => b.send('Emulation.setScriptExecutionDisabled', { value: true }) });
+  if (!p) return;
+  await p.waitFor('document.readyState === "complete"', 'the page loaded');
+  assert.match(await p.js('document.querySelector(".boot-card").innerText'), /needs JavaScript/);
+});
+
+test('preview notes: a mark on the bar while the screen shown has notes, opening the messages; back on that screen, its note comes back to the top', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  const row = (name) => `[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === ${JSON.stringify(name)})`;
+  assert.equal(await p.js('document.querySelector(".preview-notes").hidden'), true);
+  await p.click(row('Terminal'));
+  await p.soon('!document.querySelector(".preview-notes").hidden', 'the mark shown');
+  assert.match(await p.js('document.querySelector(".preview-notes").textContent'), /^1 note on this preview$/);
+  await p.click('.preview-notes');
+  await p.soon('Boolean(document.querySelector(".messages .msg-info"))', 'the panel with the note');
+  assert.match(await p.js('document.querySelector(".messages .msg-info .msg-about").textContent'), /^Preview: Terminal over the /);
+  await p.key('Escape');
+  // Elsewhere, a newer message; back on the terminal, its note is first again.
+  await p.click(row('Terminal'));
+  await p.soon('document.querySelector(".preview-notes").hidden', 'no mark without notes');
+  await p.click('#left .combo');
+  await p.click('[...document.querySelectorAll("[role=option]")].find((o) => o.textContent === "Mustard")');
+  await p.soon('(async () => (await import("/messages.js")).list()[0].text.startsWith("Started from Mustard"))()', 'a newer message');
+  await p.click(row('Terminal'));
+  await p.soon('(async () => (await import("/messages.js")).list()[0].about.startsWith("Preview: Terminal"))()', 'the note first again');
 });

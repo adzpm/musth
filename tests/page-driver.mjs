@@ -22,19 +22,27 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(root, 'web');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
 
-function serve({ broken = [], console: con = 'off' } = {}) {
+function serve({ broken = [], console: con = 'off', api = {} } = {}) {
   const holds = [];
   const srv = createServer(async (req, res) => {
     try {
       let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (path === '/') path = '/index.html';
+      // console 'server': the page as python3 server.py serves it, with the
+      // API answers the test gives (anything else under /api/ is a 404).
+      if (path.startsWith('/api/')) {
+        if (!(path in api)) throw new Error('no such answer');
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.end(JSON.stringify(typeof api[path] === 'function' ? api[path]() : api[path]));
+        return;
+      }
       const file = normalize(join(WEB, path));
       if (!file.startsWith(WEB + sep) || broken.has(path)) throw new Error('not served');
       for (const h of holds) if (h.re.test(path)) await h.gate;
       let body = await readFile(file);
       // As python3 server.py --no-console serves it: no console actions.
       // console 'usb' keeps the placeholder: the page then offers WebUSB.
-      if (path === '/index.html' && con === 'off') body = Buffer.from(body.toString('utf8').replace('__MUSTH_TOKEN__', 'off'));
+      if (path === '/index.html' && con !== 'usb') body = Buffer.from(body.toString('utf8').replace('__MUSTH_TOKEN__', con === 'server' ? 'test-token' : 'off'));
       res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
       res.end(body);
     } catch {
@@ -80,8 +88,8 @@ function keyInfo(key) {
 }
 
 // Opens the page. `ready` (default) waits until the editor is usable.
-export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', before = null, ready = true } = {}) {
-  const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con });
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null } = {}) {
+  const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con, api });
   let b;
   try {
     b = await launch();
@@ -108,7 +116,8 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI));` });
     await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
-    if (before) await before({ hold });
+    if (script) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
+    if (before) await before({ hold, b });
     const port = srv.address().port;
     await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
     const page = makePage(b, { hold, close, port, problems, broken: brokenSet });
@@ -137,6 +146,11 @@ function makePage(b, { hold, close, port, problems, broken }) {
     js,
     waitFor,
     soon: (expr, what) => waitFor(expr, what, 5000),
+    // Whether every control of the top bar is inside the window and the bar
+    // does not overflow: { over, right } in CSS pixels (both <= 0 to fit).
+    barFit: () => js(`(() => { const t = document.getElementById('top'); const right = Math.max(...[...t.querySelectorAll('button, input, .storage-warn')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().right)); return { over: t.scrollWidth - t.clientWidth, right: Math.round(right - innerWidth) }; })()`),
+    // A new window size, as a person resizing the window.
+    resize: (width, height = 800) => b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     problems: () => [...problems],
     // The editor is usable: the variants are loaded and the preview drawn.
     ready: () => waitFor('document.documentElement.dataset.editor === "ready"', 'the editor becoming usable'),
@@ -177,11 +191,12 @@ function makePage(b, { hold, close, port, problems, broken }) {
       await mouse('mouseMoved', r.cx, r.cy);
       return r;
     },
-    async key(key, { shift = false, alt = false } = {}) {
+    async key(key, { shift = false, alt = false, meta = false } = {}) {
       const k = keyInfo(key);
-      const modifiers = (alt ? 1 : 0) | (shift ? 8 : 0);
+      const modifiers = (alt ? 1 : 0) | (meta ? 4 : 0) | (shift ? 8 : 0);
       const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers };
-      await b.send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
+      const text = k.text && !meta;
+      await b.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, ...(text ? { text: k.text, unmodifiedText: k.text } : {}) });
       await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     },
     async type(text) {

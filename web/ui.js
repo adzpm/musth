@@ -230,11 +230,13 @@ function save() {
     for (const fn of listeners) fn('storage');
     // A warning in the messages panel while it holds, with the way out.
     if (kept) M.drop('storage');
-    else M.post('warning', 'Too large to keep after a reload: browsers keep about 5 MB per site, and this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.', { about: 'Kept draft', key: 'storage', action: { label: 'Save to a file', run: () => saveJson() } });
+    else M.post('warning', 'Too large to keep after a reload: browsers keep about 5 MB per site, and this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.', { about: 'Kept draft', key: 'storage', standing: true, action: { label: 'Save to a file', run: () => saveJson() } });
   }
   if (!kept && !quotaWarned) {
     quotaWarned = true;
-    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true, 'Kept draft');
+    // Said once at the moment; the mark in the bar and the message in the
+    // panel stand while it holds.
+    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true, 'Kept draft', { log: false });
   }
 }
 export function restore() {
@@ -815,8 +817,8 @@ export function noteMark(text) {
 // A short line at the bottom for the result of an action; it is kept in
 // the messages panel too (messages.js), so nothing is only in a toast.
 let toastTimer = 0;
-export function toast(text, error = false, about = 'Page') {
-  M.post(error ? 'error' : 'info', text, { about });
+export function toast(text, error = false, about = 'Page', { log = true } = {}) {
+  if (log) M.post(error ? 'error' : 'info', text, { about });
   let t = document.querySelector('.toast');
   if (!t) {
     t = el('div', 'toast');
@@ -901,6 +903,29 @@ export function menuAt(anchor, menu) {
   });
   menu.tabIndex = -1;
   (items()[0] || menu).focus();
+  return p;
+}
+
+// A small panel opened by a named button that is not a menu (a dialog that
+// does not block the page: help, a note): a second click or Esc closes it
+// and gives the focus back to the button.
+export function popoverAt(anchor, content) {
+  if (popAnchor === anchor && openPop) {
+    closePop();
+    return null;
+  }
+  const p = popAt(anchor, content);
+  popAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  p.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePop(true);
+    }
+  });
+  content.tabIndex = -1;
+  content.focus();
   return p;
 }
 
@@ -2344,7 +2369,7 @@ export async function checkConsole() {
   consoleState.status = next;
   // A console that cannot be reached for a reason the user can act on is
   // a message while it lasts (not merely unplugged or not chosen yet).
-  if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console' });
+  if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console', standing: true });
   else M.drop('console');
   emit('console');
   // An install whose answer was lost, now settled: told once.
@@ -2500,25 +2525,35 @@ export async function connectConsole() {
 // theme would not be applied; the browser asks first.
 addEventListener('beforeunload', (e) => {
   if (consoleState.running) e.preventDefault();
+  // Changes the browser cannot keep would be lost with the page.
+  if (state.storage === 'too-big' && hist.dirty) e.preventDefault();
 });
 
 // The USB grant belongs to the page's origin, which other pages may share
 // wherever a copy is hosted. By default the page forgets the console
 // when done with it; this keeps it, with what that means said plainly.
 function rememberRow() {
-  const row = el('label', 'menu-check');
-  const box = el('input');
-  box.type = 'checkbox';
-  box.checked = transport.remember;
-  box.addEventListener('change', () => {
-    transport.remember = box.checked;
+  // A checkbox item of the console menu (reached by the arrows like the
+  // other items; Space or Enter turns it on or off and leaves the menu open).
+  const item = el('button', 'menu-item menu-check');
+  item.type = 'button';
+  item.setAttribute('role', 'menuitemcheckbox');
+  const mark = el('span', 'menu-checkmark');
+  mark.setAttribute('aria-hidden', 'true');
+  item.append(mark, el('span', '', 'Remember this console in this browser'));
+  const sync = () => item.setAttribute('aria-checked', String(Boolean(transport.remember)));
+  item.addEventListener('click', () => {
+    transport.remember = !transport.remember;
+    sync();
   });
-  const text = el('span', '', 'Remember this console in this browser');
-  const note = el('span', 'menu-note', 'While remembered, other pages on this site (the same address before the first /) could reach the console without asking. Off: the console is forgotten when it is unplugged, when the page closes and after 10 minutes without console actions; Connect asks again next time.');
-  row.append(box, text);
+  sync();
+  const note = el('div', 'menu-note', 'While remembered, other pages on this site (the same address before the first /) could reach the console without asking. Off: the console is forgotten when it is unplugged, when the page closes and after 10 minutes without console actions; Connect asks again next time.' + (transport.canForget ? '' : ` ${transport.forgetHelp}`));
+  note.id = nextId('remember');
+  note.setAttribute('role', 'none');
+  item.setAttribute('aria-describedby', note.id);
   const wrap = el('div', 'menu-remember');
-  wrap.append(row, note);
-  if (!transport.canForget) wrap.append(el('span', 'menu-note', transport.forgetHelp));
+  wrap.setAttribute('role', 'none');
+  wrap.append(item, note);
   return wrap;
 }
 
@@ -2532,6 +2567,13 @@ export async function removeSent(folder) {
   await transport.remove(folder);
   toast(`Removed ${folder} from the console.`, false, 'Console');
 }
+
+// The console's state in a word or two, for the bar (the menu has the line).
+const SHORT_STATE = {
+  'no-webusb': 'no WebUSB', 'no-device-chosen': 'not chosen', 'other-tab': 'in another tab', claimed: 'held by adb', auth: 'asks for a key',
+  stalled: 'not answering', 'no-interface': 'no adb', 'no-adb': 'no adb', 'no-device': 'not connected', several: 'several devices',
+  unauthorized: 'not authorised', offline: 'offline', error: 'error', server: 'server not reachable',
+};
 
 // The console in the bar: a button with its state that opens the menu of
 // its actions (with the full status line on top), and the main action,
@@ -2550,7 +2592,10 @@ export function consoleWidget() {
   const label = el('span', 'console-label', 'Console');
   const text = el('span', 'console-text');
   btn.append(dot, label, text, glyph('chevron-down', 'menu-chevron'));
-  const send = el('button', 'primary', 'Send to console');
+  const send = el('button', 'primary send-btn');
+  // "Send" alone in a narrow window, beside the Console button.
+  send.append(el('span', '', 'Send'), el('span', 'send-more', ' to console'));
+  send.setAttribute('aria-label', 'Send to console');
   const connect = el('button', 'primary', 'Connect…');
   connect.title = 'Choose the console in the browser’s USB list. It is forgotten again when you are done, unless you choose to remember it (Console menu).';
   for (const b of [send, connect]) b.type = 'button';
@@ -2558,16 +2603,28 @@ export function consoleWidget() {
   connect.addEventListener('click', () => consoleAction(connectConsole));
   btn.addEventListener('click', () => {
     const s = consoleState.status;
+    const line = consoleState.running ? 'Working…' : consoleLine(s);
+    // With console actions it is a menu, named by the console's state (shown
+    // on top); without them, a short note of why (a dialog, not a menu).
     const m = el('div', 'menu console-menu');
-    m.setAttribute('role', 'menu');
-    m.setAttribute('aria-label', 'Console');
     const head = el('div', 'menu-status');
     const hd = el('span', `dot ${s.connected ? 'ok' : 'off'}`);
     hd.setAttribute('aria-hidden', 'true');
-    head.append(hd, el('span', '', consoleState.running ? 'Working…' : consoleLine(s)));
+    head.append(hd, el('span', '', line));
     m.append(head);
-    if (transport.available) {
-      m.append(el('div', 'menu-via', `Through ${transport.name}`));
+    if (!transport.available) {
+      m.setAttribute('role', 'dialog');
+      m.setAttribute('aria-label', 'Console');
+      popoverAt(btn, m);
+      return;
+    }
+    m.setAttribute('role', 'menu');
+    m.setAttribute('aria-label', `Console: ${line}`);
+    head.setAttribute('aria-hidden', 'true');
+    {
+      const via = el('div', 'menu-via', `Through ${transport.kind === 'server' ? 'the local server' : transport.name}`);
+      via.setAttribute('aria-hidden', 'true');
+      m.append(via);
       const items = [
         ['Capture console screen', () => consoleAction(() => capture()), s.connected],
         [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
@@ -2599,7 +2656,7 @@ export function consoleWidget() {
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
     const line = consoleState.running ? 'Working…' : consoleLine(s);
     // The bar shows a short state; the menu shows the whole line.
-    text.textContent = !transport.available ? 'off' : consoleState.running ? 'working…' : s.connected ? s.active : s.state === 'checking' ? 'checking…' : 'not connected';
+    text.textContent = !transport.available ? 'off' : consoleState.running ? 'working…' : s.connected ? (s.state === 'busy' || s.state === 'slow' ? `${s.active} (${s.state})` : s.active) : s.state === 'checking' ? 'checking…' : SHORT_STATE[s.state] || 'not connected';
     btn.title = `Console: ${line} (via ${transport.name}). Its actions are in this menu.`;
     btn.setAttribute('aria-label', `Console: ${line}`);
     // Never over an install still running on the console.
@@ -2611,7 +2668,7 @@ export function consoleWidget() {
     const gw = s.connected ? glyphOverrideText(s) : '';
     if (gw !== glyphSaid) {
       glyphSaid = gw;
-      if (gw) M.post('warning', gw, { about: 'Console', key: 'glyph' });
+      if (gw) M.post('warning', gw, { about: 'Console', key: 'glyph', standing: true });
       else M.drop('glyph');
     }
     // Connect replaces Send while there is no console to send to.
@@ -2629,6 +2686,8 @@ export function consoleWidget() {
 // The panel lists every message, newest first, with its kind, what it is
 // about and when; Clear empties it.
 const KIND_ICON = { info: 'info-circle', warning: 'exclamation-triangle', error: 'x-circle' };
+// Opens the messages panel (set by messagesButton).
+export let openMessages = () => {};
 const KIND_NAME = { info: 'Note', warning: 'Warning', error: 'Error' };
 export function messagesButton() {
   const b = el('button', 'menu-btn messages-btn');
@@ -2684,6 +2743,9 @@ export function messagesButton() {
     }
   };
   M.subscribe(sync);
+  openMessages = () => {
+    if (!(panel && panel.isConnected)) b.click();
+  };
   b.addEventListener('click', () => {
     if (panel && panel.isConnected) {
       closePop(true);
@@ -2709,21 +2771,10 @@ export function messagesButton() {
     list = el('ol', 'msg-list');
     const empty = el('p', 'msg-empty', 'No messages. Notes about the preview, warnings and errors appear here, newest first.');
     panel.append(head, list, empty);
-    const p = popAt(b, panel);
+    const p = popoverAt(b, panel);
     p.classList.add('messages-pop');
-    popAnchor = b;
-    b.setAttribute('aria-expanded', 'true');
-    p.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closePop(true);
-      }
-    });
     fill();
     M.markRead();
-    panel.tabIndex = -1;
-    panel.focus();
   });
   sync();
   return b;

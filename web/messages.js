@@ -3,11 +3,12 @@
 // messages panel (ui.js messagesButton) shows them; a toast may show one
 // for a moment, but nothing is only in a toast.
 //
-// A message with a `key` stands for a condition that holds now (a theme too
-// large to keep, the console's own icon sizes): posting it again with the
-// same text changes nothing, a new text replaces it, and drop(key) takes it
-// away when the condition ends. Other messages are events and stay until
-// cleared. Pure state: no DOM here.
+// A message with a `key` is one of a kind: posting it again with the same
+// text changes nothing (or, with `refresh`, brings it back to the top with
+// a new time), a new text replaces it, and drop(key) takes it away. A
+// `standing` one is a condition that holds now (a theme too large to keep,
+// the console's own icon sizes): Clear leaves it, and it goes when the
+// condition ends. Other messages stay until cleared. Pure state: no DOM.
 
 export const KINDS = ['info', 'warning', 'error'];
 const MAX = 200;
@@ -25,16 +26,18 @@ export function subscribe(fn) {
 }
 
 // action: { label, run } shown as a button on the message.
-export function post(kind, text, { about = 'Page', key = null, action = null, now = new Date() } = {}) {
+export function post(kind, text, { about = 'Page', key = null, action = null, standing = false, refresh = false, now = new Date() } = {}) {
   if (!KINDS.includes(kind)) throw new Error(`no kind ${kind}`);
   text = String(text);
   if (key !== null) {
     const had = entries.find((e) => e.key === key);
-    if (had && had.text === text && had.kind === kind && had.about === about) return had;
+    if (had && had.text === text && had.kind === kind && had.about === about && !refresh) return had;
     entries = entries.filter((e) => e.key !== key);
   }
-  const e = { id: ++seq, kind, text, about, key, action, time: now, read: false };
-  entries = [e, ...entries].slice(0, MAX);
+  const e = { id: ++seq, kind, text, about, key, action, standing: Boolean(standing && key !== null), time: now, read: false };
+  // The newest MAX; a standing one stays however many came after it.
+  const all = [e, ...entries];
+  entries = all.filter((x, i) => i < MAX || x.standing);
   changed();
   return e;
 }
@@ -45,9 +48,10 @@ export function drop(key) {
   if (entries.length !== n) changed();
 }
 
+// Clear: every message but the standing ones, which are marked read.
 export function clear() {
   if (!entries.length) return;
-  entries = [];
+  entries = entries.filter((e) => e.standing).map((e) => ({ ...e, read: true }));
   changed();
 }
 

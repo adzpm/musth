@@ -348,8 +348,7 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .danger-solid { background: var(--warn); border-color: var(--warn); color: #fff; }
 .danger-solid:hover { background: #973621; }
-.menu-remember { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); max-width: 300px; }
-.menu-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.menu-remember { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 0; margin-top: 4px; border-top: 1px solid var(--line); max-width: 320px; }
 .ctl-input input[type="text"] { flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); font: inherit; }
 .ctl-warn { margin: 4px 0; padding: 6px 8px; border-radius: var(--r-control); background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }
 .ctl-sub { margin: 10px 0 2px; font-weight: 600; font-size: var(--fs-s); color: var(--muted); }
@@ -439,9 +438,26 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .keys dt { color: var(--ink); font-weight: 700; white-space: nowrap; }
 .keys dd { margin: 0; color: var(--muted); }
 .help-menu a.menu-item { border-top: 1px solid var(--line-soft); border-radius: 0 0 var(--r-control) var(--r-control); }
-@media (max-width: 1250px) {
+/* Narrower windows: the bar gives way in steps, every control stays. */
+.file-menu-btn { display: none; }
+@media (max-width: 1360px) {
+  .storage-text { display: none; }
+}
+@media (max-width: 1280px) {
   .console-text { display: none; }
-  .top .find { width: 170px; }
+  .top .find { width: 180px; }
+  .top-files > .ghost, .top-files > .mini { display: none; }
+  .file-menu-btn { display: inline-flex; }
+}
+@media (max-width: 1200px) {
+  .top { gap: var(--s2); }
+  .send-more { display: none; }
+  .top .find { width: 150px; min-width: 120px; }
+}
+@media (max-width: 1120px) {
+  .brand { display: none; }
+  .top input.name { width: 110px; }
+  .history-btn { padding: 3px 5px; }
 }
 @media (max-width: 1060px) {
   .messages-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -492,3 +508,24 @@ html[data-editor="failed"] .boot-card { display: none; }
 .boot-hint { color: var(--muted); font-size: var(--fs-s); }
 @keyframes boot-show { from { opacity: 0; } to { opacity: 1; } }
 @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+.boot-noscript { margin: 0 0 12px; color: var(--warn); }
+/* the mark that stands while the theme is too large to keep */
+.storage-warn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 3px 2px 8px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); white-space: nowrap; }
+.storage-warn .bi { width: 12px; height: 12px; }
+.storage-warn .mini { font-size: var(--fs-s); padding: 1px 8px; border-radius: 999px; }
+.help-menu .menu-head { font-size: var(--fs); margin: 0; }
+.menu-check { display: flex; align-items: center; gap: 7px; width: 100%; }
+.menu-checkmark { width: 14px; height: 14px; border: 1px solid var(--line); border-radius: 3px; background: var(--raised); flex: none; display: grid; place-items: center; }
+.menu-check[aria-checked="true"] .menu-checkmark { background: var(--signal); border-color: var(--signal); }
+.menu-check[aria-checked="true"] .menu-checkmark::after { content: "" / ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
+/* What can give way does, before anything is pushed out: the console's
+   short state and the draft mark's words are cut with dots. */
+.top > .console { flex-shrink: 1; min-width: 0; }
+.console-btn { min-width: 0; flex-shrink: 1; }
+.console-btn .console-text { min-width: 0; flex: 0 1 auto; }
+.top-theme { flex-shrink: 1; min-width: 0; }
+.storage-warn { flex-shrink: 1; min-width: 0; }
+.storage-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.preview-notes { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.preview-notes .bi { width: 12px; height: 12px; }

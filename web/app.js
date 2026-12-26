@@ -46,11 +46,48 @@ function buildTop() {
   const theme = el('div', 'top-group top-theme');
   theme.setAttribute('role', 'group');
   theme.setAttribute('aria-label', 'Theme');
-  theme.append(K.nameField(), K.historyButtons());
+  // While the theme is too large for the browser to keep, a mark stands in
+  // the bar, with the way out one click away (a reload would lose it).
+  const kept = el('span', 'storage-warn');
+  kept.setAttribute('role', 'status');
+  const keptText = el('span', 'storage-text', 'Not kept after a reload');
+  const keptSave = el('button', 'mini', 'Save to a file');
+  keptSave.type = 'button';
+  keptSave.addEventListener('click', K.saveJson);
+  kept.append(K.glyph('exclamation-triangle'), keptText, keptSave);
+  kept.title = 'Browsers keep about 5 MB per site; this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.';
+  const syncKept = () => (kept.hidden = state.storage !== 'too-big');
+  syncKept();
+  K.on((what) => what === 'storage' && syncKept());
+  theme.append(K.nameField(), K.historyButtons(), kept);
   const files = el('div', 'top-group top-files');
   files.setAttribute('role', 'group');
   files.setAttribute('aria-label', 'Theme file');
-  files.append(open, save, exp);
+  // In a narrow window the three file actions fold into one named menu.
+  const fileMenu = el('button', 'menu-btn file-menu-btn');
+  fileMenu.type = 'button';
+  fileMenu.dataset.popAnchor = '1';
+  fileMenu.setAttribute('aria-haspopup', 'true');
+  fileMenu.setAttribute('aria-expanded', 'false');
+  fileMenu.append(el('span', '', 'File'), K.glyph('chevron-down', 'menu-chevron'));
+  fileMenu.addEventListener('click', () => {
+    const m = el('div', 'menu');
+    m.setAttribute('role', 'menu');
+    m.setAttribute('aria-label', 'Theme file');
+    for (const [label, title, run] of [['Open…', open.title, K.openJson], ['Save', save.title, K.saveJson], ['Export .muxthm', exp.title, K.exportArchive]]) {
+      const b = el('button', 'menu-item', label);
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => {
+        K.closePop(true);
+        run();
+      });
+      m.append(b);
+    }
+    K.menuAt(fileMenu, m);
+  });
+  files.append(open, save, exp, fileMenu);
   const page = el('div', 'top-group top-page');
   page.append(K.messagesButton(), helpMenu());
   top.append(el('span', 'brand', 'musth'), theme, el('span', 'top-sep'), files, el('span', 'top-sep'), find, el('span', 'spacer'), K.consoleWidget(), el('span', 'top-sep'), page);
@@ -76,18 +113,20 @@ const KEYS = [
   ['Esc', 'Let go of the part'],
 ];
 function helpMenu() {
-  const b = el('button', 'menu-btn');
+  const b = el('button', 'menu-btn help-btn');
   b.type = 'button';
   b.dataset.popAnchor = '1';
-  b.setAttribute('aria-haspopup', 'true');
+  b.setAttribute('aria-haspopup', 'dialog');
   b.setAttribute('aria-expanded', 'false');
   b.append(K.glyph('question-circle'), el('span', '', 'Help'), K.glyph('chevron-down', 'menu-chevron'));
   b.addEventListener('click', () => {
-    const m = el('div', 'menu help-menu');
-    m.setAttribute('role', 'menu');
-    m.setAttribute('aria-label', 'Help');
-    const head = el('div', 'menu-head');
+    // Not a menu: a short panel with the keys (and the classic page's link).
+    const m = el('section', 'menu help-menu');
+    m.setAttribute('role', 'dialog');
+    const head = el('h2', 'menu-head');
+    head.id = 'help-keys';
     head.append(K.glyph('keyboard'), el('span', '', 'Keys'));
+    m.setAttribute('aria-labelledby', head.id);
     const keys = el('dl', 'keys');
     for (const [k, what] of KEYS) keys.append(el('dt', '', k), el('dd', '', what));
     m.append(head, keys);
@@ -96,10 +135,9 @@ function helpMenu() {
     if (K.transport.kind === 'server') {
       const classic = el('a', 'menu-item', 'Open the classic page');
       classic.href = 'classic/';
-      classic.setAttribute('role', 'menuitem');
       m.append(classic);
     }
-    K.menuAt(b, m);
+    K.popoverAt(b, m);
   });
   return b;
 }
@@ -295,6 +333,7 @@ let wrap;
 let marks;
 let zoomOut;
 let overlayChip;
+let previewNotes;
 let z = 1;
 
 function buildStage() {
@@ -318,7 +357,14 @@ function buildStage() {
   const zoomBox = el('div', 'zoom');
   zoomBox.append(minus, zoomOut, plus, fit, one);
   overlayChip = el('span', 'chip-overlay');
-  bar.append(zoomBox, overlayChip, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
+  // While the screen shown has notes (what the preview could not draw the
+  // console's way), a small mark says so and opens the messages panel.
+  previewNotes = el('button', 'mini preview-notes');
+  previewNotes.type = 'button';
+  previewNotes.dataset.popAnchor = '1';
+  previewNotes.hidden = true;
+  previewNotes.addEventListener('click', () => K.openMessages());
+  bar.append(zoomBox, overlayChip, previewNotes, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
 
   wrap = $('view-wrap');
   viewport = $('viewport');
@@ -541,7 +587,7 @@ function syncChip() {
 
 let drawing = false;
 let drawAgain = false;
-const notesSaid = new Set();
+const notesSaid = new Map(); // note → the screen it was last said for
 // Resolved once a draw that starts after the call has finished, or at once
 // while the preview is not shown (a library is open): nothing to draw then.
 let drawWaiters = [];
@@ -568,14 +614,24 @@ async function drawMain() {
   try {
     regions = await K.draw(viewC, { live: true });
     // What this screen could not draw the console's way, in plain words: a
-    // note in the messages panel, once per page load for each.
+    // note in the messages panel (not counted: it is about the preview, not
+    // a fault of the theme). Each time a screen with a note is shown again,
+    // its note comes back to the top with the time and the screen.
+    const here = `${state.screen}|${state.overlay}`;
+    const n = (regions.notes || []).length;
+    previewNotes.hidden = !n;
+    previewNotes.replaceChildren(K.glyph('info-circle'), document.createTextNode(n === 1 ? '1 note on this preview' : `${n} notes on this preview`));
+    previewNotes.title = (regions.notes || []).join(' ');
     for (const n of regions.notes || []) {
-      if (notesSaid.has(n)) continue;
-      notesSaid.add(n);
+      if (notesSaid.get(n) === here) continue;
+      notesSaid.set(n, here);
       const screenName = K.SCREENS.find(([id]) => id === state.screen)[1];
       const over = state.overlay === 'none' ? '' : `${K.OVERLAYS.find(([id]) => id === state.overlay)[1]} over the `;
-      M.post('info', n, { about: `Preview: ${over}${screenName}` });
+      M.post('info', n, { about: `Preview: ${over}${screenName}`, key: `note:${n}`, refresh: true });
     }
+    // A note whose screen is left may come back with it.
+    for (const [n, at] of notesSaid) if (at === here && !(regions.notes || []).includes(n)) notesSaid.delete(n);
+    for (const [n, at] of notesSaid) if (at !== here) notesSaid.set(n, '');
   } catch (e) {
     ok = false;
     K.fail(e);
@@ -799,5 +855,9 @@ const bootStep = (text) => {
   bootStep('Drawing the first frame…');
   await nextDraw();
   // Usable: the variants are in, the fonts loaded and the first frame drawn.
-  if (document.documentElement.dataset.editor !== 'failed') document.documentElement.dataset.editor = 'ready';
+  // Being usable wins over an earlier failure report (a stray error while
+  // loading that did not stop it): that report becomes a message.
+  const root = document.documentElement;
+  if (root.dataset.editor === 'failed') M.post('error', `While loading: ${document.getElementById('boot-why')?.textContent || 'an error'}`, { about: 'Page' });
+  root.dataset.editor = 'ready';
 })();

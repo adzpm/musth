@@ -163,23 +163,35 @@ One window in three columns:
 The top bar is in groups, and every control in it says what it does:
 
 - **The theme**: its name, `Undo` and `Redo` (also ⌘Z / ⇧⌘Z), then its
-  file: `Open…` and `Save` (theme JSON) and `Export .muxthm`.
+  file: `Open…` and `Save` (theme JSON) and `Export .muxthm`. While the
+  theme is too large for the browser to keep, a mark stands beside its name,
+  "Not kept after a reload", with `Save to a file`, and the browser asks
+  before the page is closed or reloaded with changes in it.
 - `Find a setting` (or `/`).
 - **The console**: a `Console` button showing its state (a dot and the
   active theme, or why there is none) that opens the console menu, with
   the whole status line on top and the console actions under it (see Send
   to console), and beside it `Send to console`, or `Connect…` while there is
-  no console to send to.
+  no console to send to. `Remember this console` (WebUSB) is a checkbox item
+  of that menu.
+
+In a narrower window the bar gives way in steps and keeps every control:
+the console's short state and the draft mark's words go first, then the
+three file actions fold into a `File` menu, `Send to console` becomes
+`Send`, and `Messages` keeps its bell and count. It fits from 1030 px.
 - **The page**: `Messages` and `Help`. Messages opens the messages panel:
   every note about the preview, warning and error, newest first, each with
   its kind, what it is about and when it happened (a theme too large to keep
   after a reload, with `Save to a file`; the console's own icon sizes; a
   console that cannot be reached; the result of an action, which a toast
   also shows for a moment; what the preview could not draw the console's
-  way). The button counts the warnings and errors not seen yet; opening the
-  panel marks them seen, and `Clear` empties it. Questions that need an
+  way, which also shows as a small mark on the bar above the preview while
+  that screen is shown, and comes back to the top of the panel each time it
+  is). The button counts the warnings and errors not seen yet; opening the
+  panel marks them seen, and `Clear` empties it but for the warnings whose
+  cause still holds, which go when it ends. Questions that need an
   answer at once (before replacing a theme, before discarding changes) are
-  still asked in the page. Help lists the keys and, with the local server,
+  still asked in the page. Help (a panel, not a menu) lists the keys and, with the local server,
   links to the classic page at `/classic/` (the previous layout, kept for
   now).
 
