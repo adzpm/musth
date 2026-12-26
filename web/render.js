@@ -104,11 +104,12 @@ const HINTS = {
   apps: [['a', 'Launch'], ['b', 'Back']],
   info: [['a', 'Select'], ['b', 'Back']],
   passcode: [['a', 'Check'], ['b', 'Back']],
+  search: [['a', 'Select'], ['b', 'Back'], ['x', 'Clear']],
 };
 
 // Header titles: the frontend's module titles (common/display/language.c);
 // Explore's is "Explore" (muxplore.title), not the main menu item's text.
-export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode' };
+export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode', search: 'Search Content' };
 
 export function itemCount(screen) {
   if (screen === 'passcode') return 6;
@@ -1766,6 +1767,10 @@ function drawScreenIn(ctx, theme, screen, env) {
     drawList(ctx, t, L, env, INFO_ITEMS, 'muxinfo', L.list.width, focus);
   } else if (screen === 'passcode') {
     drawPasscode(ctx, t, L, focus);
+  } else if (screen === 'search') {
+    // Content search (muxsearch), which the keyboard opens from: its frame
+    // only; its rows hold the console's own text, and are left empty here.
+    hit('searchRows', 0, L.content.y, SCREEN.w, 3 * L.content.panel);
   } else {
     // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
     // 0-2), so names that reach under it are hidden by the picture.

@@ -93,13 +93,15 @@ captures from a real console.
 The reference test (`tests/reference.test.mjs`) holds the whole frame to
 captures of muOS 2606.0 at 640×480: sixteen screens of each of the nine
 variants (the main menu at every focus, Configuration, a content folder,
-the help window, the keyboard and the volume overlay), drawn by the exact
-engine from the themes as they were exported and compared pixel by pixel.
-The console's clock, battery and help text are blanked in the captures and
-left out; the record of what each capture shows, what else is left out, and
-the stated bound on what may differ per kind of screen, with what that
-remainder is, are in `tests/reference/states.json`. `tools/reference.mjs`
-made the committed set from the captures and the exported archives.
+the help window, the keyboard over the Search screen it opens from, and the
+volume overlay), drawn by the exact engine from the themes as they were
+exported and compared pixel by pixel. `tests/reference/states.json` records
+what each capture shows and, for every state, the boxes left out (the
+console's clock, battery, help text, the Search screen's rows and its own
+volume icon, all blanked in the captures) as numbers, and the most pixels
+that may differ, which is what that state measures; what those pixels are is
+described by kind of screen. `tools/reference.mjs` made the committed set
+from the captures and the exported archives, and wrote those numbers.
 
 ## The page
 

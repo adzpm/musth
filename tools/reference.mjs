@@ -206,31 +206,61 @@ export function frame(rec, variant, screenName) {
   const handed = [];
   p.approx = (box) => handed.push(box);
   drawScreen(p, t, st.screen, env);
+  return { data: p.data, regions: env.regions, t, env, handed };
+}
+
+// The boxes a state leaves out, worked out from the engine's own parts.
+// Only the tool uses this, to write them into states.json as numbers; the
+// test takes them from there, so a change in the engine cannot move them.
+export function engineBoxes(rec, variant, screenName, fr = frame(rec, variant, screenName)) {
+  const st = rec.screens[screenName];
+  const { t, env } = fr;
   const region = (id) => {
     const r = env.regions.find((x) => x.id === id);
     if (!r) throw new Error(`${variant}/${screenName}: no ${id} drawn`);
     return { x: r.x, y: r.y, w: r.w, h: r.h };
   };
-  // Under the help window only what is beside or above it shows the header.
-  const cover = st.overlay === 'help' ? region('ovHelp') : null;
+  // Under the help window only what is beside or above it shows the header
   // (its rounded corners show the screen behind them, and so what lies there).
+  const cover = st.overlay === 'help' ? region('ovHelp') : null;
   const corners = (c, r) => [[c.x, c.y], [c.x + c.w - r, c.y], [c.x, c.y + c.h - r], [c.x + c.w - r, c.y + c.h - r]].map(([x, y]) => ({ x, y, w: r, h: r }));
   const meet = (a, c) => {
     const x = Math.max(a.x, c.x), y = Math.max(a.y, c.y);
     const w = Math.min(a.x + a.w, c.x + c.w) - x, h = Math.min(a.y + a.h, c.y + c.h) - y;
     return w > 0 && h > 0 ? [{ x, y, w, h }] : [];
   };
+  // What a rounded box of radius r leaves showing at its corners, row by
+  // row, one pixel wider for the edge's blending.
+  const arcs = (c, r) => {
+    const out = [];
+    for (let i = 0; i < r; i++) {
+      const dy = r - i - 0.5;
+      const span = Math.min(r, Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))) + 1);
+      out.push({ x: c.x, y: c.y + i, w: span, h: 1 }, { x: c.x + c.w - span, y: c.y + i, w: span, h: 1 });
+      out.push({ x: c.x, y: c.y + c.h - 1 - i, w: span, h: 1 }, { x: c.x + c.w - span, y: c.y + c.h - 1 - i, w: span, h: 1 });
+    }
+    return out;
+  };
   const visible = (b) => (cover ? [...outsideOf(b, cover), ...corners(cover, layout(t).overlay.helpRadius).flatMap((c) => meet(b, c))] : [b]);
-  const blank = liveBoxes(t, env).flatMap((b) => visible(b).map((r) => ({ ...r, id: b.id, why: rec.masks[b.id] })));
-  for (const id of st.blank || []) blank.push({ ...region(id), id, why: rec.masks[id] });
-  const skip = (st.skip || []).map((id) => ({ ...region(id), id, why: rec.masks[id] }));
-  const only = st.only ? st.only.map((id) => ({ ...region(id), id, why: rec.masks[id] })) : null;
-  // The rounded corners of those boxes show what is behind them.
-  if (only && st.corners) {
-    const r = layout(t).overlay[st.corners];
-    for (const b of only) for (const [x, y] of [[b.x, b.y], [b.x + b.w - r, b.y], [b.x, b.y + b.h - r], [b.x + b.w - r, b.y + b.h - r]]) skip.push({ x, y, w: r, h: r, id: 'corner', why: rec.masks.corner });
+  const whole = (b) => {
+    const x = Math.floor(b.x), y = Math.floor(b.y);
+    return { id: b.id, x, y, w: Math.ceil(b.x + b.w) - x, h: Math.ceil(b.y + b.h) - y };
+  };
+  const blank = liveBoxes(t, env).flatMap((b) => visible(b).map((r) => whole({ ...r, id: b.id })));
+  // The Search screen's rows show only around the keyboard's field and key
+  // panel (and at their rounded corners), which are compared.
+  const around = (b) => {
+    let parts = [b];
+    const r = layout(t).overlay.oskRadius;
+    for (const k of ['ovKeyField', 'ovKeyPanel']) parts = parts.flatMap((q) => outsideOf(q, region(k)));
+    for (const k of ['ovKeyField', 'ovKeyPanel']) parts.push(...arcs(region(k), r).flatMap((c) => meet(b, c)));
+    return parts;
+  };
+  for (const id of st.blank || []) {
+    const parts = id === 'searchRows' ? around(region(id)) : [region(id)];
+    for (const q of parts) blank.push(whole({ ...q, id }));
   }
-  return { data: p.data, regions: env.regions, blank, skip, only, handed };
+  return blank;
 }
 
 // The parts of box b that rect c does not cover, as up to four boxes.
@@ -248,18 +278,16 @@ function outsideOf(b, c) {
 
 const inside = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
-// Pixels that differ between a capture and a frame, outside the boxes left
-// out: `any` counts every differing pixel, `over` those that differ by more
-// than `tolerance` in a channel.
-export function compare(cap, fr, tolerance = 2) {
+// Pixels that differ between a capture and a frame, outside the boxes
+// (pinned numbers, { x, y, w, h }) left out: `any` counts every differing
+// pixel, `over` those that differ by more than `tolerance` in a channel.
+export function compare(cap, data, boxes, tolerance = 2) {
   let any = 0, over = 0;
-  const out = [...fr.blank, ...fr.skip];
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      if (fr.only && !fr.only.some((b) => inside(b, x, y))) continue;
-      if (out.some((b) => inside(b, x, y))) continue;
+      if (boxes.some((b) => inside(b, x, y))) continue;
       const o = (y * W + x) * 4;
-      const d = Math.max(Math.abs(cap.data[o] - fr.data[o]), Math.abs(cap.data[o + 1] - fr.data[o + 1]), Math.abs(cap.data[o + 2] - fr.data[o + 2]));
+      const d = Math.max(Math.abs(cap.data[o] - data[o]), Math.abs(cap.data[o + 1] - data[o + 1]), Math.abs(cap.data[o + 2] - data[o + 2]));
       if (d === 0) continue;
       any++;
       if (d > tolerance) over++;
@@ -311,13 +339,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
   }
   pictureCache.clear();
+  // Each state's boxes and what it measures, pinned as numbers; the bound
+  // is the measure plus MARGIN (the same for every state).
+  const states = {};
   for (const variant of Object.keys(rec.variants)) {
+    states[variant] = {};
     for (const screen of Object.keys(rec.screens)) {
       const fr = frame(rec, variant, screen);
-      const cap = readPng(readFileSync(join(dir(captures, variant), `${screen}.png`)));
+      const blank = engineBoxes(rec, variant, screen, fr);
+      const cap = blanked(readPng(readFileSync(join(dir(captures, variant), `${screen}.png`))), blank);
       const to = join(REF, 'captures', variant, `${screen}.png`);
       mkdirSync(dirname(to), { recursive: true });
-      writeFileSync(to, writePng(blanked(cap, fr.blank)));
+      writeFileSync(to, writePng(cap));
+      const got = compare(cap, fr.data, blank);
+      states[variant][screen] = { any: got.any + rec.margin, over: got.over + rec.margin, blank: blank.map((b) => [b.id, b.x, b.y, b.w, b.h]) };
     }
   }
+  writeFileSync(join(REF, 'states.json'), JSON.stringify({ ...rec, states }, null, 1).replace(/\[\n\s+("[a-zA-Z]+"),\n\s+(-?\d+),\n\s+(-?\d+),\n\s+(-?\d+),\n\s+(-?\d+)\n\s+\]/g, '[$1, $2, $3, $4, $5]') + '\n');
 }
