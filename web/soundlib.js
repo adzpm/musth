@@ -3,12 +3,13 @@
 // the console would play while the preview is used. The sounds are made by
 // sfx.js; playback is Web Audio, started only from a key press or a click.
 
-import { state, el, track, commit, toast, fail, pickFiles, emit, col, ROW_KINDS, noteMark, dataUrlBytes, bytesBase64, setScreen, setOverlay, moveFocus } from './ui.js';
+import { state, el, track, commit, toast, fail, pickFiles, emit, col, ROW_KINDS, noteMark, iconLabel, dataUrlBytes, bytesBase64, setScreen, setOverlay, moveFocus } from './ui.js';
 import { copy, soundCheck, soundState } from './scheme.js';
 import { SOUNDS, wavSummary } from './wav.js';
 import { renderSound, soundSettings, SFX_RATE } from './sfx.js';
 import { SOUND_GROUPS, SOUND_WHEN, consoleRule, overlaySound, arrowSteps } from './sound-rules.js';
 import { previewGrid } from './render.js';
+import { settingIcon } from './defs.js';
 
 const TITLE = Object.fromEntries(SOUNDS.map(([n, title]) => [n, title]));
 export const hooks = { openLibrary: () => {} };
@@ -419,7 +420,7 @@ ROW_KINDS.soundSummary = (spec) => {
   const [, , text, , when, note] = spec;
   const wrap = el('div', 'ctl-block');
   const row = el('div', 'ctl');
-  const lab = el('span', 'ctl-label', text);
+  const lab = iconLabel(el('span', 'ctl-label', text), settingIcon(spec[0]));
   if (note) lab.append(noteMark(note));
   const info = el('span', 'sound-info');
   const box = el('div', 'ctl-input sound-actions');

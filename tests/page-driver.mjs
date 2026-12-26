@@ -1,0 +1,176 @@
+// Drives the builder page (web/index.html, as served) in headless Chrome
+// with real input: mouse and key events go through the DevTools protocol's
+// Input domain, so they reach the page as a person's would (focus, hover,
+// default actions), not as calls into its functions.
+//
+// Each page gets its own static server on a free port and its own browser
+// with a fresh temporary profile (tools/polish.mjs launch), both closed by
+// close(). Nothing waits on a clock: waits are for conditions on the page,
+// with a generous ceiling only as a guard against a browser that hangs.
+//
+// `hold(pattern)` keeps the responses for paths that match it until the
+// test lets them go (a slow load without timing anything); `broken`
+// answers 404 for a path (a module that fails to load).
+
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { join, extname, normalize, sep, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch, waitFor as polishWait, evaluate } from '../tools/polish.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const WEB = join(root, 'web');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
+
+function serve({ broken = [] } = {}) {
+  const holds = [];
+  const srv = createServer(async (req, res) => {
+    try {
+      let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (path === '/') path = '/index.html';
+      const file = normalize(join(WEB, path));
+      if (!file.startsWith(WEB + sep) || broken.includes(path)) throw new Error('not served');
+      for (const h of holds) if (h.re.test(path)) await h.gate;
+      let body = await readFile(file);
+      // As python3 server.py --no-console serves it: no console actions.
+      if (path === '/index.html') body = Buffer.from(body.toString('utf8').replace('__MUSTH_TOKEN__', 'off'));
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  const hold = (re) => {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    holds.push({ re, gate });
+    return () => release();
+  };
+  return new Promise((ok, fail) => {
+    srv.once('error', fail);
+    srv.listen(0, '127.0.0.1', () => ok({ srv, hold }));
+  });
+}
+
+const KEYS = {
+  Enter: { code: 'Enter', keyCode: 13, text: '\r' },
+  Escape: { code: 'Escape', keyCode: 27 },
+  Tab: { code: 'Tab', keyCode: 9 },
+  Backspace: { code: 'Backspace', keyCode: 8 },
+  ' ': { code: 'Space', keyCode: 32, text: ' ' },
+  ArrowUp: { code: 'ArrowUp', keyCode: 38 },
+  ArrowDown: { code: 'ArrowDown', keyCode: 40 },
+  ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+  ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+  Home: { code: 'Home', keyCode: 36 },
+  End: { code: 'End', keyCode: 35 },
+};
+function keyInfo(key) {
+  if (KEYS[key]) return { key, ...KEYS[key] };
+  if (key.length === 1) {
+    const up = key.toUpperCase();
+    const code = /[a-z]/i.test(key) ? `Key${up}` : /\d/.test(key) ? `Digit${key}` : key === '/' ? 'Slash' : '';
+    return { key, code, keyCode: up.charCodeAt(0), text: key };
+  }
+  throw new Error(`no key ${key}`);
+}
+
+// Opens the page. `ready` (default) waits until the editor is usable.
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], before = null, ready = true } = {}) {
+  const { srv, hold } = await serve({ broken });
+  let b;
+  try {
+    b = await launch();
+  } catch (e) {
+    srv.close();
+    throw e;
+  }
+  const close = async () => {
+    await b.close();
+    srv.close();
+  };
+  try {
+    const failed = [];
+    b.onEvent = null;
+    await b.send('Page.enable');
+    await b.send('Runtime.enable');
+    await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
+    if (before) await before({ hold });
+    const port = srv.address().port;
+    await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
+    const page = makePage(b, { hold, close, port, failed });
+    if (ready) await page.ready();
+    return page;
+  } catch (e) {
+    await close();
+    throw e;
+  }
+}
+
+function makePage(b, { hold, close, port }) {
+  const js = (expr) => evaluate(b, expr);
+  // A guard of a minute: everything waited for here happens in well under it.
+  const waitFor = (expr, what) => polishWait(() => js(expr), what, { ceiling: 60000 });
+  const mouse = (type, x, y, extra = {}) => b.send('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
+  const page = {
+    b,
+    port,
+    hold,
+    close,
+    js,
+    waitFor,
+    // The editor is usable: the variants are loaded and the preview drawn.
+    ready: () => waitFor('document.documentElement.dataset.editor === "ready"', 'the editor becoming usable'),
+    // The centre of the first element that matches a selector (or that an
+    // expression starting with `document` or `[` gives), in CSS pixels,
+    // after scrolling it into view.
+    async box(selector) {
+      const r = await js(`(() => {
+        const e = ${/^(document\b|\[)/.test(selector) ? selector : `document.querySelector(${JSON.stringify(selector)})`};
+        if (!e) return null;
+        e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const r = e.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      })()`);
+      if (!r) throw new Error(`nothing matches ${selector}`);
+      return { ...r, cx: r.x + r.w / 2, cy: r.y + r.h / 2 };
+    },
+    async move(x, y) {
+      await mouse('mouseMoved', x, y);
+    },
+    async clickAt(x, y) {
+      await mouse('mouseMoved', x, y);
+      await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 });
+      await mouse('mouseReleased', x, y, { button: 'left', buttons: 0, clickCount: 1 });
+    },
+    async click(selector) {
+      const r = await page.box(selector);
+      await page.clickAt(r.cx, r.cy);
+      return r;
+    },
+    async hover(selector) {
+      const r = await page.box(selector);
+      await mouse('mouseMoved', r.cx, r.cy);
+      return r;
+    },
+    async key(key, { shift = false, alt = false } = {}) {
+      const k = keyInfo(key);
+      const modifiers = (alt ? 1 : 0) | (shift ? 8 : 0);
+      const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers };
+      await b.send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
+      await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    },
+    async type(text) {
+      for (const ch of text) await page.key(ch);
+    },
+    // The page's own modules, for reading state (never for acting).
+    state: (expr) => js(`(async () => { const K = await import('/ui.js'); return (${expr}); })()`),
+    shot: async (clip) => {
+      const r = await b.send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
+      return Buffer.from(r.data, 'base64');
+    },
+  };
+  return page;
+}

@@ -123,15 +123,21 @@ made the set. No pixel differs by more than one level.
 
 One window in three columns:
 
-- **Left**: `Start from` is a list of the nine variants. Picking one when
+- **Left**: `Start from` is a drop-down list of the nine variants, each with
+  a small picture of its main menu (closed, it shows the one the theme
+  started from); it is a list box for the keyboard too (arrows, Home, End,
+  first letters, Enter, Esc). Picking one when
   the theme has changes (since it was last loaded, opened or saved) asks
   first, in the page, and Cancel or Esc keeps everything; `Open…` asks the
-  same way. Undo goes back across the switch. `Screens` the main menu,
-  content list, settings and passcode screens as live thumbnails plus the
-  icon and sound libraries, `Over the screen` every window muOS draws over a screen
+  same way. Undo goes back across the switch. `Screens` is a list, one row
+  per screen (the main menu, content list, applications, settings,
+  information and passcode screens) with a small live picture, the name and
+  its key, then the icon and sound libraries; `Over the screen` a list in the
+  same form of every window muOS draws over a screen
   (click again to hide; a window the console never shows over the current
-  screen, such as the keyboard over the passcode screen, is greyed out), and
-  `Parts on this screen` a list of the parts the current screen draws, so a
+  screen, such as the keyboard over the passcode screen, is greyed out and
+  says why). Up and down move between the rows, Enter opens one. And
+  `Parts on this screen` is a list of the parts the current screen draws, so a
   part can be found without hunting for it.
   Each section folds and remembers whether it is open; the column scrolls on
   its own.
@@ -144,7 +150,15 @@ One window in three columns:
   it, and short notes behind small `i` marks where the format limits what a
   theme can do. With nothing selected it shows the theme: your named colours,
   wallpaper and moving background, font, lists, main menu, header and footer,
-  icons, preview-only switches and the generated scheme files.
+  icons, preview-only switches and the generated scheme files. Every
+  settings row has a small icon before its label that says what kind of
+  setting it is (a fill, a border, a radius, a gap, a size, an opacity, a
+  font…); the same kind has the same icon everywhere, and the label stays
+  its name. The kinds and their icons are declared beside the settings in
+  `web/defs.js`; the icons are Bootstrap Icons from the same pinned release
+  as the built-in icon set, listed after the line `editor` in
+  `tools/bootstrap-icons.txt` and generated into `web/icons/editor.js`, a
+  file of their own that never reaches a theme.
 
 The top bar has the theme name, undo and redo (also ⌘Z / ⇧⌘Z), `Find a
 setting` (or `/`), Open and Save (theme JSON), `Export .muxthm`, the console
@@ -163,6 +177,13 @@ resets a part, `web/console.js` is the only place that talks to a console
 server's, or WebUSB from the browser). The classic page lives in
 `web/classic/` and only shares the model, renderer and definitions; removing
 it is deleting that folder and the link in the page menu.
+
+`tests/page.test.mjs` uses the page as a person does: it opens
+`web/index.html` in headless Chrome (the browser `tools/polish.mjs` finds)
+and drives it with real mouse and key events through the DevTools protocol
+(`tests/page-driver.mjs`), each test with its own server, browser and
+temporary profile, and checks what the page shows. It waits on conditions
+on the page, never on a clock.
 
 Everything loads by relative paths and the variants are plain files in
 `web/variants/`, so `web/` also works from any static host or sub-path:

@@ -5,7 +5,7 @@
 
 import { FONTS } from './fonts.js';
 import { SOUND_SETS, SOUND_RANGES, TUNES, SET_TUNE } from './sfx.js';
-import { TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
+import { MENU_ITEMS, TEMPLATES, NAV, PROPS, LAYER_PARTS, layerPath, DECOR, DECOR_PROPS, DECOR_PARTS, SPLASH, SPLASH_PROPS, SPLASH_PARTS, SPLASH_ROLES } from './scene.js';
 
 const pics = (t) => t.launcher.layout === 'pictures';
 const lineIcons = (t) => t.icons.set !== 'bootstrap';
@@ -417,6 +417,286 @@ export function overlayAllowed(overlay, screen) {
   return overlay === 'none' || !OVERLAY_SCREENS[overlay] || OVERLAY_SCREENS[overlay].includes(screen);
 }
 
+// ---------------------------------------------------------------- icons of the settings rows
+
+// Every settings row shows a small icon before its label that says what
+// kind of setting it is. The icon is decoration (the label stays the name);
+// the same kind of setting has the same icon everywhere. Kinds are named
+// here once, each with its Bootstrap icon (web/icons/editor.js, generated
+// from tools/bootstrap-icons.txt), and every setting below names its kind:
+// a setting without one fails the tests (tests/page.test.mjs).
+export const ICON = {
+  align: 'text-center', bar: 'window-dock', battery: 'battery-full', bluetooth: 'bluetooth', border: 'border-outer',
+  borderWidth: 'border-width', brightness: 'brightness-high', buttons: 'controller', clock: 'clock', columns: 'layout-three-columns',
+  decoration: 'brush', dim: 'brightness-low', direction: 'arrows', dpad: 'dpad', fill: 'paint-bucket', font: 'fonts',
+  fontFile: 'file-earmark-font', games: 'joystick', gap: 'distribute-horizontal', gradient: 'droplet-half', height: 'arrow-down-up',
+  iconFilled: 'star-fill', icons: 'star', items: 'list-ol', label: 'tag', layout: 'grid-1x2', length: 'rulers', line: 'hr',
+  mark: 'border-left', motion: 'film', offset: 'arrows-move', opacity: 'transparency', padding: 'bounding-box', palette: 'palette',
+  picture: 'image', pictures: 'images', pitch: 'music-note', place: 'align-center', play: 'play-circle', power: 'power',
+  radius: 'bounding-box-circles', rows: 'view-stacked', screens: 'window-stack', screensaver: 'moon', shown: 'eye',
+  size: 'arrows-angle-expand', sound: 'speaker', soundList: 'music-note-list', soundSet: 'collection-play', space: 'soundwave',
+  stroke: 'vector-pen', template: 'layers', text: 'type', textContent: 'input-cursor-text', textSize: 'textarea-t',
+  tiles: 'grid-3x2-gap', time: 'stopwatch', tint: 'droplet', title: 'card-heading', tune: 'music-note-beamed',
+  video: 'file-earmark-play', volume: 'volume-up', wallpaper: 'image-alt', width: 'arrow-left-right', wifi: 'wifi', wrap: 'text-wrap',
+};
+
+// The kind of each setting of the theme groups and the part editors, by
+// the path it edits (a colour row takes its slot's kind, below).
+export const SETTING_ICONS = {
+  'colors': 'palette',
+  'wallpaper.mode': 'wallpaper',
+  'wallpaper.direction': 'direction',
+  'wallpaper.image': 'picture',
+  'wallpaper.darken': 'dim',
+  'wallpaper.motion.kind': 'motion',
+  'wallpaper.motion.video': 'video',
+  'wallpaper.motion.seconds': 'time',
+  'wallpaper.motion.scope': 'screens',
+  'wallpaper.motion.saver': 'screensaver',
+  'preview.playMotion': 'play',
+  'wallpaper.decor': 'decoration',
+  'wallpaper.screens': 'screens',
+  'font.id': 'font',
+  'font.own': 'fontFile',
+  'font.charge': 'font',
+  'font.list': 'textSize',
+  'font.header': 'textSize',
+  'font.footer': 'textSize',
+  'font.panel': 'textSize',
+  'sound.on': 'sound',
+  'sound.set': 'soundSet',
+  'sound.tune': 'tune',
+  'sound.level': 'volume',
+  'sound.pitch': 'pitch',
+  'sound.length': 'time',
+  'sound.bright': 'brightness',
+  'sound.space': 'space',
+  'sounds': 'soundList',
+  'boot': 'power',
+  'list.items': 'items',
+  'list.padLeft': 'padding',
+  'list.radius': 'radius',
+  'list.focusFill': 'opacity',
+  'list.mark': 'mark',
+  'list.markWidth': 'borderWidth',
+  'list.panelAlpha': 'opacity',
+  'list.margin': 'offset',
+  'list.glyphs': 'icons',
+  'list.longNames': 'wrap',
+  'list.counterHide': 'time',
+  'boxart.listWidth': 'width',
+  'contentGrid.layout': 'layout',
+  'contentGrid.cols': 'columns',
+  'contentGrid.rows': 'rows',
+  'contentGrid.lines': 'rows',
+  'contentGrid.cellW': 'width',
+  'contentGrid.cellH': 'height',
+  'contentGrid.gap': 'gap',
+  'contentGrid.lineGap': 'gap',
+  'contentGrid.radius': 'radius',
+  'contentGrid.border': 'borderWidth',
+  'contentGrid.cellAlpha': 'opacity',
+  'contentGrid.labels': 'label',
+  'contentGrid.textPad': 'padding',
+  'contentGrid.bar': 'bar',
+  'contentGrid.barW': 'width',
+  'contentGrid.barH': 'height',
+  'contentGrid.barRadius': 'radius',
+  'contentGrid.barBorder': 'borderWidth',
+  'contentGrid.barAlign': 'align',
+  'contentGrid.apps': 'label',
+  'contentGrid.builtin': 'tiles',
+  'contentGrid.own': 'pictures',
+  'launcher.layout': 'layout',
+  'menu.template': 'template',
+  'menu.nav': 'dpad',
+  'menu.hints': 'buttons',
+  'menu.title': 'title',
+  'menu.footerText': 'text',
+  'launcher.columns': 'columns',
+  'launcher.labels': 'label',
+  'launcher.iconSize': 'size',
+  'launcher.cellRadius': 'radius',
+  'launcher.cellAlpha': 'opacity',
+  'header.height': 'height',
+  'header.barAlpha': 'opacity',
+  'header.clock': 'clock',
+  'header.battery': 'battery',
+  'footer.height': 'height',
+  'footer.barAlpha': 'opacity',
+  'footer.hints': 'buttons',
+  'icons.set': 'icons',
+  'icons.stroke': 'stroke',
+  'icons.buttons': 'buttons',
+  'icons.focusFill': 'iconFilled',
+  'icons.tint': 'tint',
+  'icons.custom': 'icons',
+  'preview.showTitle': 'title',
+  'preview.bluetooth': 'bluetooth',
+  'preview.contentGames': 'games',
+  'preview.network': 'wifi',
+  'geo.counterRadius': 'radius',
+  'geo.counterPad': 'padding',
+  'geo.counterBorder': 'borderWidth',
+  'geo.counterAlign': 'place',
+  'geo.counterSide': 'offset',
+  'geo.counterTop': 'offset',
+  'geo.titleAlign': 'align',
+  'geo.titlePadLeft': 'padding',
+  'geo.titlePadRight': 'padding',
+  'geo.headerTextPadTop': 'padding',
+  'geo.headerTextPadBottom': 'padding',
+  'geo.clockPadLeft': 'padding',
+  'geo.clockPadRight': 'padding',
+  'geo.statusPadLeft': 'padding',
+  'geo.statusPadRight': 'padding',
+  'geo.footerTextPadTop': 'padding',
+  'geo.footerTextPadBottom': 'padding',
+  'geo.hintSpacing': 'gap',
+  'geo.hintIconSize': 'size',
+  'geo.headerIconSize': 'size',
+  'geo.listTop': 'offset',
+  'geo.listAlign': 'align',
+  'geo.listTextPadTop': 'padding',
+  'geo.listTextPadRight': 'padding',
+  'geo.itemMarkWidth': 'borderWidth',
+  'geo.listIconSize': 'size',
+  'geo.glyphGap': 'gap',
+  'geo.boxartRadius': 'radius',
+  'geo.cellSize': 'size',
+  'geo.cellGap': 'gap',
+  'geo.gridOffsetX': 'offset',
+  'geo.gridOffsetY': 'offset',
+  'geo.cellBorder': 'borderWidth',
+  'geo.cellIconTop': 'offset',
+  'geo.cellTextPadBottom': 'padding',
+  'geo.cellTextPadSide': 'padding',
+  'geo.labelWidth': 'width',
+  'geo.labelHeight': 'height',
+  'geo.labelOffsetX': 'offset',
+  'geo.labelOffsetY': 'offset',
+  'geo.labelRadius': 'radius',
+  'geo.labelBorder': 'borderWidth',
+  'geo.labelTextAlign': 'align',
+  'geo.labelPadLeft': 'padding',
+  'geo.labelPadRight': 'padding',
+  'geo.labelPadTop': 'padding',
+  'geo.labelPadBottom': 'padding',
+  'geo.msgRadius': 'radius',
+  'geo.msgPadTop': 'padding',
+  'geo.msgPadBottom': 'padding',
+  'geo.helpRadius': 'radius',
+  'geo.dlgRadius': 'radius',
+  'geo.dlgSelRadius': 'radius',
+  'geo.barWidth': 'width',
+  'geo.barHeight': 'height',
+  'geo.barY': 'offset',
+  'geo.barRadius': 'radius',
+  'geo.barProgressWidth': 'width',
+  'geo.barProgressHeight': 'height',
+  'geo.barProgressRadius': 'radius',
+  'geo.oskRadius': 'radius',
+  'geo.oskKeyRadius': 'radius',
+  'geo.rollRadius': 'radius',
+  'geo.rollSelectRadius': 'radius',
+  'geo.rollBorderRadius': 'radius',
+  'geo.terminalSize': 'textSize',
+  'geo.loadY': 'offset',
+  'geo.chargeY': 'offset',
+};
+
+// The kind of each colour slot (scheme.js SLOTS), by slot id; the own
+// wallpapers' slots are made in a loop there, and here.
+export const SLOT_ICONS = {
+  'screen.background': 'fill', 'screen.gradient': 'gradient', 'motion.colour': 'fill', 'motion.light': 'fill',
+  'header.bar': 'fill', 'header.title': 'text', 'clock.text': 'text', 'battery.normal': 'battery',
+  'battery.charging': 'battery', 'battery.low': 'battery', 'status.active': 'wifi', 'status.normal': 'wifi',
+  'footer.bar': 'fill', 'hint.glyph': 'buttons', 'hint.text': 'text', 'item.text': 'text',
+  'item.fill': 'fill', 'item.disabled': 'text', 'item.mark': 'mark', 'item.markAlpha': 'opacity',
+  'focusItem.fill': 'fill', 'focusItem.text': 'text', 'focusItem.mark': 'mark', 'listIcon.normal': 'icons',
+  'listIcon.focus': 'icons', 'counter.text': 'text', 'counter.fill': 'fill', 'counter.fillAlpha': 'opacity',
+  'counter.border': 'border', 'counter.borderAlpha': 'opacity', 'boxart.tint': 'tint', 'boxart.tintAlpha': 'opacity',
+  'cell.fill': 'fill', 'cell.fillEnd': 'gradient', 'cell.text': 'icons', 'cell.mark': 'border',
+  'cell.markAlpha': 'opacity', 'cellFocus.fill': 'fill', 'cellFocus.fillEnd': 'gradient', 'cellFocus.fillAlpha': 'opacity',
+  'cellFocus.mark': 'mark', 'cellFocus.text': 'icons', 'menuIcon.normal': 'icons', 'menuIcon.focus': 'icons',
+  'label.text': 'text', 'label.fill': 'fill', 'label.fillEnd': 'gradient', 'label.border': 'border',
+  'label.borderAlpha': 'opacity', 'label.fillAlpha': 'opacity', 'msg.fill': 'fill', 'msg.fillAlpha': 'opacity',
+  'msg.border': 'border', 'msg.borderAlpha': 'opacity', 'msg.text': 'text', 'msg.success': 'border',
+  'msg.warning': 'border', 'msg.error': 'border', 'help.fill': 'fill', 'help.fillAlpha': 'opacity',
+  'help.border': 'border', 'help.borderAlpha': 'opacity', 'help.title': 'text', 'help.text': 'text',
+  'dlg.fill': 'fill', 'dlg.fillAlpha': 'opacity', 'dlg.border': 'border', 'dlg.borderAlpha': 'opacity',
+  'dlg.title': 'text', 'dlg.text': 'text', 'dlg.option': 'text', 'dlg.selection': 'fill',
+  'dlg.selectionAlpha': 'opacity', 'dlg.dim': 'dim', 'bar.fill': 'fill', 'bar.fillAlpha': 'opacity',
+  'bar.border': 'border', 'bar.borderAlpha': 'opacity', 'bar.icon': 'icons', 'bar.iconAlpha': 'opacity',
+  'bar.track': 'fill', 'bar.trackAlpha': 'opacity', 'bar.value': 'fill', 'bar.valueAlpha': 'opacity',
+  'osk.fill': 'fill', 'osk.fillAlpha': 'opacity', 'osk.border': 'border', 'osk.borderAlpha': 'opacity',
+  'osk.text': 'text', 'osk.textFocus': 'text', 'osk.key': 'fill', 'osk.keyAlpha': 'opacity',
+  'osk.keyFocus': 'fill', 'osk.keyFocusAlpha': 'opacity', 'osk.keyBorder': 'border', 'osk.keyBorderAlpha': 'opacity',
+  'osk.keyBorderFocus': 'border', 'osk.keyBorderFocusAlpha': 'opacity', 'load.fill': 'fill', 'load.fillAlpha': 'opacity',
+  'load.text': 'text', 'charge.fill': 'fill', 'charge.fillAlpha': 'opacity', 'charge.text': 'text',
+  'roll.text': 'text', 'roll.textAlpha': 'opacity', 'roll.selectText': 'text', 'roll.selectTextAlpha': 'opacity',
+  'roll.fill': 'fill', 'roll.fillAlpha': 'opacity', 'roll.selectFill': 'fill', 'roll.selectFillAlpha': 'opacity',
+  'roll.border': 'border', 'roll.borderAlpha': 'opacity', 'terminal.text': 'text', 'terminal.background': 'fill',
+  'footer.text': 'text', 'pic.backdrop': 'fill', 'pic.backdropEnd': 'gradient', 'pic.caption': 'text',
+  'pic.title': 'text', 'pic.desc': 'text', 'pic.line': 'line', 'pic.panel.fill': 'fill',
+  'pic.panel.border': 'border', 'pic.tile.fill': 'fill', 'pic.tile.border': 'border', 'pic.tile.icon': 'icons',
+  'pic.tile.label': 'text', 'pic.tileFocus.fill': 'fill', 'pic.tileFocus.border': 'border', 'pic.tileFocus.icon': 'icons',
+  'pic.tileFocus.label': 'text', 'pic.dot': 'fill', 'pic.dotFocus': 'fill', 'deco.headerLine': 'line',
+  'deco.footerLine': 'line', 'deco.pill': 'fill', 'deco.pillBorder': 'border', 'deco.panel': 'fill',
+  'deco.panelBorder': 'border', 'deco.frame': 'border', 'deco.text': 'text', 'tile.fill': 'fill',
+  'tile.fillEnd': 'gradient', 'tile.text': 'text', 'tile.mark': 'border', 'tile.markAlpha': 'opacity',
+  'tile.ink': 'text', 'tileFocus.fill': 'fill', 'tileFocus.fillEnd': 'gradient', 'tileFocus.fillAlpha': 'opacity',
+  'tileFocus.text': 'text', 'tileFocus.mark': 'border', 'tileFocus.ink': 'text', 'tileBar.text': 'text',
+  'tileBar.fill': 'fill', 'tileBar.fillEnd': 'gradient', 'tileBar.fillAlpha': 'opacity', 'tileBar.border': 'border',
+  'tileBar.borderAlpha': 'opacity', 'boot.background': 'fill', 'boot.gradient': 'gradient', 'boot.title': 'text',
+  'boot.line': 'line', 'boot.caption': 'text', 'hint.lr.glyph': 'icons', 'hint.lr.text': 'text',
+  'hint.ud.glyph': 'icons', 'hint.ud.text': 'text', 'hint.a.glyph': 'icons', 'hint.a.text': 'text',
+  'hint.b.glyph': 'icons', 'hint.b.text': 'text', 'hint.c.glyph': 'icons', 'hint.c.text': 'text',
+  'hint.x.glyph': 'icons', 'hint.x.text': 'text', 'hint.y.glyph': 'icons', 'hint.y.text': 'text',
+  'hint.z.glyph': 'icons', 'hint.z.text': 'text', 'hint.menu.glyph': 'icons', 'hint.menu.text': 'text',
+};
+
+// The picture menu's texts of each item (ui.js itemTextRows).
+for (const item of MENU_ITEMS) for (const f of ['title', 'short', 'desc']) SETTING_ICONS[`menu.items.${item}.${f}`] = 'textContent';
+for (const k of ['main', 'content', 'apps', 'settings', 'info', 'charge']) {
+  SLOT_ICONS[`wall.${k}.background`] = 'fill';
+  SLOT_ICONS[`wall.${k}.gradient`] = 'gradient';
+}
+
+// The kind of each value of a picture-menu layer (scene.js PROPS, by layer
+// kind), of a wallpaper decoration (DECOR_PROPS) and of a boot picture's
+// layer (SPLASH_PROPS); the specs made from them below carry it.
+export const PROP_ICONS = {
+  layer: {
+    image: { opacity: 'opacity' },
+    rect: { x: 'offset', y: 'offset', w: 'width', h: 'height', radius: 'radius', border: 'borderWidth', fillAlpha: 'opacity' },
+    line: { x: 'offset', y: 'offset', w: 'length', thick: 'borderWidth' },
+    text: { text: 'textContent', size: 'textSize', x: 'offset', y: 'offset', w: 'width', align: 'align' },
+    tiles: {
+      rule: 'layout', w: 'width', small: 'height', names: 'label', size: 'size', gap: 'gap', radius: 'radius', border: 'borderWidth',
+      icon: 'size', x: 'offset', y: 'offset', fillAlpha: 'opacity', labels: 'label', labelSize: 'textSize',
+    },
+    tileFocus: { grow: 'size', border: 'borderWidth', fillAlpha: 'opacity', marker: 'textContent' },
+    dots: { y: 'offset', size: 'size', gap: 'gap' },
+  },
+  decor: {
+    on: 'shown', gap: 'gap', inset: 'offset', thick: 'borderWidth', pad: 'padding', radius: 'radius', border: 'borderWidth',
+    fillAlpha: 'opacity', text: 'textContent', size: 'textSize', margin: 'offset', corner: 'place',
+  },
+  splash: { text: 'textContent', size: 'textSize', y: 'offset', align: 'align', on: 'shown', w: 'length', thick: 'borderWidth', x: 'offset' },
+};
+// The made specs' kinds, by path (filled where they are made).
+const MADE_ICONS = {};
+
+// The Bootstrap icon of a setting by the path it edits, or of a colour slot.
+export function settingIcon(path) {
+  const kind = SETTING_ICONS[path] || MADE_ICONS[path];
+  return kind ? ICON[kind] : undefined;
+}
+export function slotIcon(id) {
+  return SLOT_ICONS[id] ? ICON[SLOT_ICONS[id]] : undefined;
+}
+
 // ---------------------------------------------------------------- picture menu
 
 // The values of every template layer as control specs: [path, kind, label,
@@ -439,6 +719,7 @@ for (const [tid, tpl] of Object.entries(TEMPLATES)) {
       else if (meta.text) spec = [path, 'text', meta.label, [meta.text], when, null, section];
       else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], when, null, section];
       LAYER_SPECS.push(spec);
+      MADE_ICONS[path] = (PROP_ICONS.layer[l.kind] || {})[prop];
       (LAYER_PATHS[l.part] ||= []).push(path);
     }
   }
@@ -470,6 +751,7 @@ for (const slot of WALL_SLOT_IDS) {
       else if (meta.text) spec = [path, 'text', meta.label, [meta.text], null, null, section];
       else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], null, null, section];
       DECOR_SPECS.push(spec);
+      MADE_ICONS[path] = PROP_ICONS.decor[prop];
     }
   }
 }
@@ -497,6 +779,7 @@ for (const role of Object.keys(SPLASH_ROLES)) {
       else if (meta.text) spec = [path, 'text', l.role === 'title' ? 'Text (empty: the theme name)' : meta.label, [meta.text], when, null, section];
       else spec = [path, 'range', meta.label, [meta.min, meta.max, meta.step], when, null, section];
       SPLASH_SPECS.push(spec);
+      MADE_ICONS[path] = PROP_ICONS.splash[prop];
     }
   }
 }

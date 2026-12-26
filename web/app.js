@@ -99,21 +99,59 @@ const thumbs = [];
 let partsList;
 let libBtn;
 let sndBtn;
+
+// A row of a side list: a small live picture (or an icon) on the left, the
+// name, and the key that opens it, if any.
+function sideRow({ name, key, icon, title }) {
+  const b = el('button', 'side-row');
+  b.type = 'button';
+  let c = null;
+  if (icon) {
+    const box = el('span', 'side-thumb side-icon');
+    box.append(K.glyph(icon));
+    b.append(box);
+  } else {
+    c = el('canvas', 'side-thumb');
+    c.setAttribute('aria-hidden', 'true');
+    b.append(c);
+  }
+  const text = el('span', 'side-text');
+  const label = el('span', 'side-name', name);
+  const why = el('span', 'side-why');
+  why.hidden = true;
+  text.append(label, why);
+  b.append(text);
+  if (key) {
+    const k = el('kbd', '', key);
+    k.title = `Key ${key}`;
+    b.append(k);
+  }
+  if (title) b.title = title;
+  return { b, c, why };
+}
+
+// Up and down move between the rows of a side list (Enter or a click opens
+// one); the arrows elsewhere stay the console's buttons.
+function listKeys(list) {
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...list.querySelectorAll('.side-row')];
+    const i = rows.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+  });
+}
+
 function buildLeft() {
   const left = $('left');
   left.replaceChildren();
   thumbs.length = 0;
   const vs = K.variantSelect();
   const ss = section('left', 'Screens');
-  const sg = el('div', 'screens');
+  const sg = el('div', 'side-list screens');
   K.SCREENS.forEach(([id, name, key]) => {
-    const b = el('button', 'thumb');
-    b.type = 'button';
-    const c = el('canvas');
-    const cap = el('span');
-    cap.append(document.createTextNode(name + ' '));
-    if (key) cap.append(Object.assign(el('kbd'), { textContent: key }));
-    b.append(c, cap);
+    const { b, c } = sideRow({ name, key });
     b.addEventListener('click', () => {
       showScreen();
       K.setScreen(id);
@@ -121,28 +159,30 @@ function buildLeft() {
     sg.append(b);
     thumbs.push({ b, c, screen: id, overlay: 'none', kind: 'screen' });
   });
-  libBtn = el('button', 'mini lib-link', 'Icon library  (5)');
+  libBtn = sideRow({ name: 'Icon library', key: '5', icon: 'grid-3x3-gap' }).b;
+  libBtn.classList.add('lib-link', 'lib-first');
   libBtn.addEventListener('click', showIcons);
-  sndBtn = el('button', 'mini lib-link', 'Sound library  (6)');
+  sndBtn = sideRow({ name: 'Sound library', key: '6', icon: 'music-note-list' }).b;
+  sndBtn.classList.add('lib-link');
   sndBtn.addEventListener('click', showSounds);
-  ss.append(sg, libBtn, sndBtn);
+  sg.append(libBtn, sndBtn);
+  listKeys(sg);
+  ss.append(sg);
   const os = section('left', 'Over the screen');
-  const og = el('div', 'overlays');
+  const og = el('div', 'side-list overlays');
   for (const [id, name] of K.OVERLAY_LIST) {
-    const b = el('button', 'thumb');
-    b.type = 'button';
-    const c = el('canvas');
-    b.append(c, el('span', '', name));
-    b.title = `Show ${name} over the screen (click again to hide)`;
+    const { b, c, why } = sideRow({ name });
     b.addEventListener('click', () => {
+      if (b.getAttribute('aria-disabled') === 'true') return;
       showScreen();
       const from = state.overlay;
       K.setOverlay(from === id ? 'none' : id);
       S.overlayChanged(from, state.overlay);
     });
     og.append(b);
-    thumbs.push({ b, c, screen: null, overlay: id, kind: 'overlay', name });
+    thumbs.push({ b, c, why, screen: null, overlay: id, kind: 'overlay', name });
   }
+  listKeys(og);
   os.append(og);
   const ps = section('left', 'Parts on this screen');
   partsList = el('div', 'parts');
@@ -151,13 +191,18 @@ function buildLeft() {
 }
 
 function syncLeft() {
+  const screenName = K.SCREENS.find(([s]) => s === state.screen)[1];
   for (const t of thumbs) {
     const on = t.kind === 'screen' ? view === 'screen' && state.screen === t.screen : state.overlay === t.overlay;
     t.b.setAttribute('aria-current', String(on));
     if (t.kind === 'overlay') {
+      // A window the console never shows over this screen stays in the
+      // list, greyed out, with the reason under its name.
       const ok = K.overlayAllowed(t.overlay, state.screen);
-      t.b.disabled = !ok;
-      t.b.title = ok ? `Show ${t.name} over the screen (click again to hide)` : `${t.name} is not shown over the ${K.SCREENS.find(([s]) => s === state.screen)[1]} screen on the console`;
+      t.b.setAttribute('aria-disabled', String(!ok));
+      t.why.hidden = ok;
+      t.why.textContent = ok ? '' : `Not over the ${screenName}`;
+      t.b.title = ok ? `Show ${t.name} over the screen (click again to hide)` : `${t.name} is not shown over the ${screenName} screen on the console`;
     }
   }
   if (libBtn) libBtn.setAttribute('aria-current', String(view === 'icons'));
@@ -185,7 +230,7 @@ function drawThumbs() {
   thumbTimer = setTimeout(async () => {
     for (const t of thumbs) {
       const under = t.screen || (K.overlayAllowed(t.overlay, state.screen) ? state.screen : K.overlayScreens(t.overlay)[0]);
-      await K.draw(t.c, { screen: under, overlay: t.overlay, scale: t.kind === 'screen' ? 0.25 : 0.18 });
+      await K.draw(t.c, { screen: under, overlay: t.overlay, scale: 0.2 });
     }
   }, 250);
 }
@@ -447,6 +492,12 @@ function syncChip() {
 
 let drawing = false;
 let drawAgain = false;
+// Resolved once a draw that starts after the call has finished.
+let drawWaiters = [];
+const nextDraw = () => new Promise((r) => {
+  drawWaiters.push(r);
+  redraw();
+});
 async function drawMain() {
   if (view !== 'screen') return;
   if (drawing) {
@@ -454,6 +505,8 @@ async function drawMain() {
     return;
   }
   drawing = true;
+  const waiting = drawWaiters;
+  drawWaiters = [];
   const started = performance.now();
   let ok = true;
   try {
@@ -471,6 +524,7 @@ async function drawMain() {
   drawing = false;
   drawMarks();
   syncLeft();
+  for (const r of waiting) r();
   if (drawAgain) {
     drawAgain = false;
     drawMain();
@@ -668,5 +722,7 @@ document.addEventListener('keydown', (e) => {
   buildLeft();
   buildInspector();
   drawThumbs();
-  redraw();
+  await nextDraw();
+  // Usable: the variants are in and the first frame is drawn.
+  document.documentElement.dataset.editor = 'ready';
 })();
