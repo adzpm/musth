@@ -134,14 +134,11 @@ export function loadTheme(obj, name) {
 
 export async function loadVariants() {
   // Plain files next to the page, so they load with or without the server.
-  // A request that fails on the way (not an answer with an error status) is
-  // tried again twice: a local server can drop one of many at once.
-  const get = async (path, tries = 3) => {
+  const get = async (path) => {
     let res;
     try {
       res = await fetch(path);
     } catch (e) {
-      if (tries > 1) return get(path, tries - 1);
       throw new Error(`${path} could not be fetched (${e.message})`);
     }
     if (!res.ok) throw new Error(`${path} answered ${res.status}`);
