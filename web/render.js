@@ -692,11 +692,15 @@ function drawHeader(ctx, t, L, env, screen) {
 // when the clock is on the right; the order stays the same either way.
 // Bluetooth and Wi-Fi show only when the console's settings show them and
 // the radio is on, so they are preview switches (`status`: { bluetooth,
-// network }). Measured on the console: each is drawn in a square box 3/4
-// the size of the battery icon (which is [glyph] HEADER, else the header
-// height), 6 px after what comes before it, and the percentage follows
-// 4 px after the last; with the row on the right the battery icon stays put
-// and the rest grows to the left, with the row on the left it all moves right.
+// network }). The preview draws each in a square box 3/4 the size of the
+// battery icon (which is [glyph] HEADER, else the header height), 6 px after
+// what comes before it, and the percentage 4 px after the last; with the row
+// on the right the battery icon stays put and the rest grows to the left,
+// with the row on the left it all moves right. That placement is not what
+// the console does: the content grid's captures (tests/reference/grid, both
+// icons on, the row on the right) show it drawing Bluetooth 3 px and Wi-Fi
+// 9 px further left than this. The icons are masked there and no capture
+// holds them, so this stays a known difference until it is fixed.
 export function statusPositions(t, L, tw, status = {}, shown = { icon: true, text: true }) {
   const px = L.header.glyph;
   const s = Math.floor((px * 75) / 100);

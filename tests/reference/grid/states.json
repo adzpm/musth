@@ -257,7 +257,7 @@
  "masks": {
   "clock": "the console's clock, the time of the capture",
   "battery": "the console's battery reading",
-  "status": "the console's Bluetooth and Wi-Fi icons, on because its radios were; the frame draws them where the console does, from the preview's switches, and they are left out like the battery"
+  "status": "the console's Bluetooth and Wi-Fi icons, on because its radios were; the console draws them 3 px (Bluetooth) and 9 px (Wi-Fi) left of where the frame puts them, a known difference of the preview, so they are left out until the preview is fixed"
  },
  "masksComment": "Every box is worked out from the engine's parts by tools/reference-grid.mjs and pinned below as numbers (id, x, y, width, height); the test uses those numbers. Each box is blanked with one flat colour in the committed capture and left out of the comparison.",
  "countsComment": "For each state, any is the number of pixels that differ from the capture, and over the number that differ by more than two levels in a channel, as measured; the test asserts both exactly.",

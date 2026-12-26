@@ -81,6 +81,11 @@ one of these:
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
+- **Known to differ**: the Bluetooth and Wi-Fi icons (Preview only
+  switches). The console draws them 3 px (Bluetooth) and 9 px (Wi-Fi)
+  further left than the preview does, seen on the content grid's captures
+  with both on and the status row on the right; no test holds their place
+  yet (the reference sets mask them or were taken without them).
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
   port does not read, pictures from files, moving backgrounds, and the
   console's own fonts and icons while no console is connected) is drawn by
