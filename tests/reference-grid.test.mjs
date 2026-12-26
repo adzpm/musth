@@ -31,8 +31,9 @@ test('the grid reference set: every state has its capture, its theme, pinned box
       assert.ok(Number.isInteger(st.any) && Number.isInteger(st.over), `${theme}/${name}: counts`);
       assert.equal(moved(t, st).focus, st.focus, `${theme}/${name}: the moves end on the recorded folder`);
       for (const b of boxes(st)) assert.ok(rec.masks[b.id], `${theme}/${name}: ${b.id} has a reason`);
-      // Only the console's live state is left out: the clock, the battery
-      // and its status icons, all in the header.
+      // Only the console's live state is left out: the clock and the
+      // battery, both in the header. The radio icons are compared.
+      assert.deepEqual([...new Set(boxes(st).map((b) => b.id))].filter((id) => !['clock', 'battery'].includes(id)), [], `${theme}/${name}: nothing but clock and battery`);
       for (const b of boxes(st)) assert.ok(b.y + b.h <= t.header.height, `${theme}/${name}: ${b.id} stays in the header`);
     }
   }
@@ -49,3 +50,26 @@ for (const theme of Object.keys(rec.themes)) {
     assert.deepEqual(off, []);
   });
 }
+
+test('radio icons: the glyph and colour the console draws for each radio state', LIMIT, async () => {
+  const { radioIcon } = await import('../web/render.js');
+  const t = normalize(JSON.parse(readFileSync(join(GRID_REF, 'themes', 'mustard.json'), 'utf8')));
+  // Connected Bluetooth, and the preview's own sample (both on, connected, full signal).
+  assert.deepEqual(radioIcon(t, 'bluetooth', { bluetooth: true }), { glyph: 'bluetooth_active', colour: '#e3e7ea' });
+  assert.deepEqual(radioIcon(t, 'network', { network: true }), { glyph: 'network_active', colour: '#e3e7ea' });
+  // On but not connected: the normal icon in the status normal colour.
+  assert.deepEqual(radioIcon(t, 'bluetooth', { bluetooth: 'normal' }), { glyph: 'bluetooth_normal', colour: '#94999e' });
+  assert.deepEqual(radioIcon(t, 'network', { network: 'normal' }), { glyph: 'network_normal', colour: '#94999e' });
+  // Connected Wi-Fi by signal band: opacity 45 + band/25 * 55/4 per cent of
+  // 255, mixed into white. Band 50 is what the captures show: e3e7ea at 183
+  // becomes eaedef.
+  const at = (signal) => radioIcon(t, 'network', { network: true, signal }).colour;
+  assert.equal(at(50), '#eaedef');
+  assert.equal(at(45), at(69));
+  assert.notEqual(at(44), at(45));
+  assert.equal(at(90), '#e3e7ea');
+  assert.equal(at(100), '#e3e7ea');
+  // Weaker is whiter, step by step.
+  const r = (c) => parseInt(c.slice(1, 3), 16);
+  assert.ok(r(at(0)) > r(at(25)) && r(at(25)) > r(at(50)) && r(at(50)) > r(at(75)) && r(at(75)) > r(at(100)));
+});

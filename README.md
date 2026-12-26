@@ -81,11 +81,6 @@ one of these:
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
-- **Known to differ**: the Bluetooth and Wi-Fi icons (Preview only
-  switches). The console draws them 3 px (Bluetooth) and 9 px (Wi-Fi)
-  further left than the preview does, seen on the content grid's captures
-  with both on and the status row on the right; no test holds their place
-  yet (the reference sets mask them or were taken without them).
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
   port does not read, pictures from files, moving backgrounds, and the
   console's own fonts and icons while no console is connected) is drawn by
@@ -260,6 +255,13 @@ that on the console). Undo history starts afresh on reload.
   the console shows in the header's status row (before the battery, when its
   Interface Options show them and the radio is on), can be switched on in
   the preview to check a theme with them; a theme cannot switch them on.
+  The preview shows them as connected, with a full Wi-Fi signal, and the
+  battery at 86 %. On the console a radio that is on but not connected
+  shows its "normal" icon in the theme's off colour, and a weak Wi-Fi
+  signal weakens the icon's colour towards white; the percentage's width
+  moves both icons, since the row is laid out from the right. The content
+  grid's reference captures hold this for both radios on with the row on
+  the right.
 - **Export**: `Export .muxthm` downloads the archive, with the Theme Picker
   picture and the moving background. On the console, put it in an `ARCHIVE`
   folder on the SD card and install it with Archive Manager; it then shows up

@@ -11,8 +11,8 @@
 // ARCHIVES_DIR each theme's exported archive unpacked into <theme>/, and
 // THEMES_DIR the theme files they were exported from (<theme>.json). The
 // captures are written to tests/reference/grid/captures with the console's
-// own live state blanked (the clock, the battery and the Bluetooth and
-// Wi-Fi icons it had on), the theme files to themes/, and the pictures the
+// own live state blanked (the clock and the battery), the theme files to
+// themes/, and the pictures the
 // states show from the archives (the cells' tiles) to pictures/.
 //
 // Every state is a level of folders: one folder, "Musth Grid Test", holding
@@ -72,8 +72,10 @@ function pictures(theme) {
 // The exact engine's frame for one state: the theme as it was exported, the
 // cells' pictures the console showed from its archive (`tiles`: the
 // committed ones, or the whole archive's when the set is made), the folder's
-// title in the header, and the Bluetooth and Wi-Fi icons on, as the console
-// had them (they are blanked: the console's radios, not the theme's).
+// title in the header, the Bluetooth and Wi-Fi icons as the console's
+// radios stood (rec.radios), and the battery reading it showed. The reading is blanked with the
+// battery, but its width places the icons: the status row is laid out from
+// the right, so a wider percentage moves both icons left.
 export function gridFrame(rec, theme, name, tiles = pictures(theme)) {
   const st = rec.themes[theme].states[name];
   const t = normalize(JSON.parse(readFileSync(join(GRID_REF, 'themes', `${theme}.json`), 'utf8')));
@@ -94,7 +96,8 @@ export function gridFrame(rec, theme, name, tiles = pictures(theme)) {
     gridStart: start,
     showTitle: true,
     title: rec.title,
-    status: { bluetooth: true, network: true },
+    status: { bluetooth: rec.radios.bluetooth === 'connected' || 'normal', network: rec.radios.network === 'connected' || 'normal', signal: rec.radios.signal },
+    battery: st.battery ?? rec.battery,
     regions: [],
     pictures: { wall: {}, menu: null, splash: {}, tiles },
   };
@@ -106,25 +109,15 @@ export function gridFrame(rec, theme, name, tiles = pictures(theme)) {
 }
 
 // The boxes a state leaves out, worked out from the engine's parts: the
-// clock, the battery and the status icons before it. Only the tool uses
-// this; the test takes the numbers from states.json.
+// clock and the battery (its percentage and icon). The Bluetooth and Wi-Fi
+// icons are compared. Only the tool uses this; the test takes the numbers
+// from states.json.
 export function gridBoxes(fr) {
   const whole = (b) => {
     const x = Math.floor(b.x), y = Math.floor(b.y);
     return { id: b.id, x, y, w: Math.ceil(b.x + b.w) - x, h: Math.ceil(b.y + b.h) - y };
   };
-  const boxes = liveBoxes(fr.t, fr.env).map(whole);
-  // The status icons: one box over the row they stand in, from 6 px before
-  // the first to the battery. The console draws them a few pixels left of
-  // where the frame puts them (Bluetooth 3 px, Wi-Fi 9 px on these themes);
-  // they are the console's radios, not the theme's, and left out whole.
-  const icons = fr.regions.filter((r) => r.id === 'battery' && /^(bluetooth|network)/.test(r.name || ''));
-  const battery = boxes.find((b) => b.id === 'battery');
-  if (icons.length && battery) {
-    const x = Math.min(...icons.map((r) => r.x)) - 6;
-    boxes.push(whole({ id: 'status', x, y: 0, w: battery.x - x, h: fr.t.header.height }));
-  }
-  return boxes;
+  return liveBoxes(fr.t, fr.env).map(whole);
 }
 
 // ---- making the committed set from the console's captures

@@ -667,7 +667,9 @@ function drawHeader(ctx, t, L, env, screen) {
   }
   if (t.header.battery) {
     const px = L.header.glyph;
-    const pct = '86%';
+    // env.battery: the reading a console showed (a reference capture's);
+    // the preview shows a reading of its own.
+    const pct = env.battery ?? '86%';
     const tw = textWidth(ctx, env, pct, size);
     // Battery: 0 icon only, 1 text only, 2 text and icon, 3 hidden; the
     // preview shows both while no console says otherwise.
@@ -676,13 +678,50 @@ function drawHeader(ctx, t, L, env, screen) {
     const p = statusPositions(t, L, tw, env.status, shown);
     for (const ic of p.icons) {
       // The theme's own icon for it when it has one, as the console shows it.
-      drawGlyph(ctx, t, 'header', `${ic.name}_active`, ic.x, Math.floor((hh - p.size) / 2), p.size, col(t, 'status.active'), p.size);
-      hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: `${ic.name}_active` });
+      const r = radioIcon(t, ic.name, env.status);
+      drawGlyph(ctx, t, 'header', r.glyph, ic.x, Math.floor((hh - p.size) / 2), p.size, r.colour, p.size);
+      hit('battery', ic.x, 4, p.size, hh - 8, { group: 'header', name: r.glyph });
     }
     if (shown.icon) drawGlyph(ctx, t, 'header', 'capacity_80', p.iconX, Math.floor((hh - px) / 2), px, col(t, 'battery.normal'), L.header.glyphPng);
     if (shown.icon || shown.text) hit('battery', shown.text ? p.textX : p.iconX, 4, (shown.icon ? px : 0) + (shown.text ? tw : 0) + (shown.icon && shown.text ? 8 : 0), hh - 8, { group: 'header', name: 'capacity_80' });
     if (shown.text) label(ctx, env, pct, size, p.textX, L.headerText.shift, hh, col(t, 'battery.normal'), 'left');
   }
+}
+
+// The glyph and colour of a radio icon in the status row, by the radio's
+// state (common/ui/common.c update_bluetooth_status, update_network_status):
+// `status.bluetooth` / `status.network` true for connected (the preview's
+// own sample) or 'normal' for on but not connected, and `status.signal`
+// the Wi-Fi signal in percent (the preview's sample: 100).
+// - Bluetooth connected: bluetooth_active in BLUETOOTH_ACTIVE; not
+//   connected: bluetooth_normal in BLUETOOTH_NORMAL.
+// - Wi-Fi connected: network_active in NETWORK_ACTIVE (network_active_<band>
+//   first, which neither musth nor the system theme has), its recolour
+//   weakened by the signal: the band is 0 under 20 %, 25 under 45, 50
+//   under 70, 75 under 90, else 100, and the opacity is the theme's times
+//   45 + band / 25 * 55 / 4 per cent (integer arithmetic); not connected:
+//   network_normal in NETWORK_NORMAL at no less than 60 % opacity.
+// The SDL backend recolours a picture by filling it with the recolour
+// mixed into white at that opacity (lv_draw_sdl_img.c, lv_color_mix), so
+// the icon takes that one colour whatever its own (theme icons are white).
+// musth writes the radios' opacities 255.
+export function radioIcon(t, name, status = {}) {
+  const connected = status[name] !== 'normal';
+  const base = col(t, connected ? 'status.active' : 'status.normal');
+  let opa = 255;
+  if (name === 'network' && connected) {
+    const signal = status.signal ?? 100;
+    const band = signal < 20 ? 0 : signal < 45 ? 25 : signal < 70 ? 50 : signal < 90 ? 75 : 100;
+    opa = Math.trunc((opa * (45 + Math.trunc(((band / 25) * 55) / 4))) / 100);
+  }
+  return { glyph: `${name}_${connected ? 'active' : 'normal'}`, colour: lvMixWhite(base, opa) };
+}
+
+// lv_color_mix(c, white, opa) with LV_COLOR_MIX_ROUND_OFS 0 and LV_UDIV255.
+function lvMixWhite(c, opa) {
+  const [r, g, b] = rgbOf(c);
+  const m = (v) => Math.floor(((v * opa + 255 * (255 - opa)) * 0x8081) / 0x800000);
+  return '#' + [m(r), m(g), m(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 // Where the battery percentage and icon go. The frontend lays the status
@@ -696,11 +735,15 @@ function drawHeader(ctx, t, L, env, screen) {
 // battery icon (which is [glyph] HEADER, else the header height), 6 px after
 // what comes before it, and the percentage 4 px after the last; with the row
 // on the right the battery icon stays put and the rest grows to the left,
-// with the row on the left it all moves right. That placement is not what
-// the console does: the content grid's captures (tests/reference/grid, both
-// icons on, the row on the right) show it drawing Bluetooth 3 px and Wi-Fi
-// 9 px further left than this. The icons are masked there and no capture
-// holds them, so this stays a known difference until it is fixed.
+// with the row on the left it all moves right. The content grid's captures
+// (tests/reference/grid) hold this with both radios on, the row on the
+// right and the battery shown, at header heights 40 and 48: the icons land
+// on the console's pixels once the frame draws the battery reading the
+// console showed, since the row is laid out from the right and the
+// percentage's width moves them (100 % against the preview's sample 86 %
+// once made them look 10 px off). One radio alone, the row on the left and
+// a theme with [glyph] HEADER set follow the same layout from the sources,
+// with no capture of their own.
 export function statusPositions(t, L, tw, status = {}, shown = { icon: true, text: true }) {
   const px = L.header.glyph;
   const s = Math.floor((px * 75) / 100);
