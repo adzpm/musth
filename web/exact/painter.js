@@ -130,9 +130,9 @@ export class Painter {
     const W = Math.round(w), H = Math.round(h);
     let s = str;
     if (long === 'dot') s = dotted(font, str, W, H, 0, 0, align).text;
-    const lines = layoutLabel(font, s, Math.round(x), Math.round(y), W, { align, wrap: long !== 'expand' });
     this.save();
     if (long !== 'expand') this.clipRect(x, y, w, h);
+    const lines = layoutLabel(font, s, Math.round(x), Math.round(y), W, { align, wrap: long !== 'expand', clipTop: this.clip.y1 });
     for (const l of lines) this.text(font, l.text, l.x, l.y, colour, a);
     this.restore();
     return lines;

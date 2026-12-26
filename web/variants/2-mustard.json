@@ -101,6 +101,15 @@
   "boxart": {
     "listWidth": 372
   },
+  "contentGrid": {
+    "layout": "tiles",
+    "cols": 3,
+    "rows": 2,
+    "labels": "below",
+    "radius": 12,
+    "border": 3,
+    "cellAlpha": 255
+  },
   "links": {
     "screen.background": "charcoal",
     "screen.gradient": "card",

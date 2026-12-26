@@ -240,13 +240,33 @@ export function recorder() {
   };
 }
 
+// Themes with the content grid's pictures (web/tiles.js), recorded here
+// only (tools/picture-exports.mjs compares main's pictures, which had no
+// grid): tiles without the built-in set, so the log stays short, with the
+// drawn default tile and a picture of one's own replacing a system's; the
+// built-in set is checked by tests/grid.test.mjs.
+export async function gridThemes(web) {
+  const { rampPng } = await import('./picture-exports.mjs');
+  const variant = async (f) => JSON.parse(await readFile(join(web, 'variants', f), 'utf8'));
+  const paper = await variant('1-paper.json');
+  paper.contentGrid = { layout: 'tiles', builtin: false, own: { 'Nintendo Game Boy': rampPng(64, 48) } };
+  const noir = await variant('3-noir.json');
+  noir.contentGrid = { layout: 'tiles', cols: 4, rows: 2, labels: 'none', builtin: false, own: { default: rampPng(40, 40) } };
+  return [['paper-grid-own', paper], ['noir-grid-plain', noir]];
+}
+
 // Recorded operations of every exported picture of each theme, and the
 // archive the export assembles from them: { theme: { picture: [op, ...],
 // archive: [line, ...] } }. The media are gathered and the archive built by
 // web/pictures.js exportMedia and exportEntries, as the page does; each
 // picture is "encoded" as the type asked for and a hash of its log, so the
 // archive lines say which picture went into which file, and how.
-export async function pictureOps(web) {
+// `mapTheme`: a change made to every theme before it is exported (the
+// no-grid record exports the variants as lists). Built-in system tiles
+// (web/tiles.js, a few hundred pictures drawn by one function) are written
+// as their size and a hash of their operations; the default tiles and one's
+// own pictures in full.
+export async function pictureOps(web, { mapTheme = (t) => t } = {}) {
   web = resolve(web);
   const rec = recorder();
   const prev = { document: globalThis.document, Path2D: globalThis.Path2D };
@@ -258,6 +278,8 @@ export async function pictureOps(web) {
     const { normalize, iconKind, motionOn } = await mod('scheme.js');
     const { fontById } = await mod('fonts.js');
     const { fontMetrics } = await mod('render.js');
+    // A web folder from before the content grid has no tiles.js.
+    const tiles = await mod('tiles.js').catch(() => null);
     const P = await mod('pictures.js');
     const fontCache = new Map();
     const loadFont = async (id) => {
@@ -291,14 +313,16 @@ export async function pictureOps(web) {
       menuImages: (t) => (t.launcher.layout === 'pictures' ? { own: Object.fromEntries(Object.entries(t.menu.own).map(([k, url]) => [k, stubImage(url)])), backdrop: t.menu.backdrop ? stubImage(t.menu.backdrop) : null } : null),
       wallImages: (t) => Object.fromEntries(Object.entries(t.wallpaper.screens).filter(([, s]) => s.kind === 'image' && s.image).map(([k, s]) => [k, stubImage(s.image)])),
       bootImages: (t) => Object.fromEntries(Object.entries(t.boot).filter(([, b]) => b.kind === 'image' && b.image).map(([k, b]) => [k, stubImage(b.image)])),
+      tileImages: (t) => Object.fromEntries(Object.entries(t.contentGrid.own).map(([k, url]) => [k, stubImage(url)])),
       poster: () => {
         throw new Error('picture-ops: a video poster is not recorded');
       },
     };
     const preview = { showTitle: true, bluetooth: false, network: false };
     const out = {};
-    for (const [name, raw] of await pictureThemes(web)) {
-      const t = normalize(raw);
+    for (const [name, raw] of [...(await pictureThemes(web)), ...(await gridThemes(web))]) {
+      const t = normalize(mapTheme(raw));
+      const ownTiles = new Set(tiles ? tiles.tileFiles(t).filter((f) => f.own).map((f) => `tile/${f.file}`) : []);
       const gathered = await P.exportMedia(t, load);
       const { media } = gathered;
       const pics = {};
@@ -314,7 +338,8 @@ export async function pictureOps(web) {
       for (const p of P.exportPictures(t, media, preview)) {
         const c = new rec.RecCanvas();
         p.draw(c);
-        pics[p.key] = [`size ${c.width}x${c.height}`, ...c.ops];
+        const system = p.key.startsWith('tile/') && !ownTiles.has(p.key) && !/\/default(_focused)?\.png$/.test(p.key);
+        pics[p.key] = system ? [`size ${c.width}x${c.height}`, `ops ${sha(c.ops.join('\n')).slice(0, 16)}`] : [`size ${c.width}x${c.height}`, ...c.ops];
         keep(p.key, c.ops);
       }
       const entries = await P.exportEntries(t, gathered, preview, () => new rec.RecCanvas());

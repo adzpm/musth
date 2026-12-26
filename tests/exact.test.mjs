@@ -261,7 +261,10 @@ test('exported pictures are composed exactly as on main (compose.js is main rend
     t.skip(`the pictures were recorded in ${V.browser}; this is ${got.browser}, whose canvas text differs`);
     return;
   }
-  assert.deepEqual(got.themes, V.themes);
+  // The content grid's tiles (three variants have a grid since) are pictures
+  // main never made; their drawing is held by the recorded logs below.
+  const mainKinds = Object.fromEntries(Object.entries(got.themes).map(([n, files]) => [n, Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('catalogue/')))]));
+  assert.deepEqual(mainKinds, V.themes);
 });
 
 // The same pictures without a browser: every drawing operation of every
@@ -711,4 +714,31 @@ test('a connected console: its settings and own files change the frame only, nev
   // The theme is untouched and holds no bytes from the console.
   assert.equal(JSON.stringify(t), before);
   for (const r of [quiet, flat, system, bar, pass]) assert.ok(!JSON.stringify(r.shown).includes('"0":'), 'no byte arrays in the theme drawn');
+});
+
+test('labels: the frontend measures the first line it draws without its ending spaces, the others with them', async () => {
+  const font = tinyTtf(new Uint8Array(await readFile(join(root, 'web', 'fonts', 'crimson', 'CrimsonText-SemiBold.ttf'))), 20);
+  const text = 'Nintendo Super Entertainment System';
+  const W = 120;
+  const up = layoutLabel(font, text, 0, 0, W, { align: 'center', muos: false });
+  const mu = layoutLabel(font, text, 0, 0, W, { align: 'center' });
+  assert.ok(up.length >= 3 && up[0].text.endsWith(' ') && up[1].text.endsWith(' '));
+  const space = widthOf(font, cps(' '));
+  // Upstream LVGL 8.4 centres every line on its width with the ending space.
+  up.forEach((l) => assert.equal(l.x, Math.trunc((W - widthOf(font, cps(l.text))) / 2)));
+  // The frontend's first line is centred without it, half a space to the right; the next lines as upstream.
+  assert.equal(mu[0].x, Math.trunc((W - widthOf(font, cps(up[0].text.trimEnd()))) / 2));
+  assert.ok(mu[0].x - up[0].x >= Math.floor(space / 2));
+  assert.deepEqual(mu.slice(1).map((l) => l.x), up.slice(1).map((l) => l.x));
+  // The first line drawn is the first that reaches into the clip: with the
+  // top line cut off, the second is measured without its space instead.
+  const cut = layoutLabel(font, text, 0, 0, W, { align: 'center', clipTop: font.lineHeight + 1 });
+  assert.equal(cut[0].x, up[0].x);
+  assert.equal(cut[1].x, Math.trunc((W - widthOf(font, cps(up[1].text.trimEnd()))) / 2));
+  assert.deepEqual(cut.slice(2).map((l) => l.x), up.slice(2).map((l) => l.x));
+  // A line whose bottom just touches the clip's top still counts as drawn.
+  assert.equal(layoutLabel(font, text, 0, 0, W, { align: 'center', clipTop: font.lineHeight })[0].x, mu[0].x);
+  // A line ended by a line break keeps its spaces.
+  const nl = layoutLabel(font, 'Game Boy \nAdvance', 0, 0, 200, { align: 'center' });
+  assert.equal(nl[0].x, Math.trunc((200 - widthOf(font, cps('Game Boy '))) / 2));
 });

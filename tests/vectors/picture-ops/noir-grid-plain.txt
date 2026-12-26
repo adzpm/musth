@@ -1,0 +1,260 @@
+## preview
+size 640x480
+setTransform(1,0,0,1,0,0)
+save()
+fillStyle="#000000"
+fillRect(0,0,640,480)
+save()
+translate(84,156)
+scale(4,4)
+fillStyle="#777777"
+fill(path:d(M7.5 1v7h1V1z),"nonzero")
+fill(path:d#c9356025387d9d10,"nonzero")
+restore()
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(224,92,192,192,0)
+fill()
+restore()
+save()
+translate(288,156)
+scale(4,4)
+fillStyle="#ffffff"
+fill(path:d#2aac466e80ee3a28,"nonzero")
+fill(path:d#fcf3cf010738d76e,"nonzero")
+restore()
+save()
+translate(492,156)
+scale(4,4)
+fillStyle="#777777"
+fill(path:d#5f54da87ff0be191,"nonzero")
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:675x129:[clearRect(0,0,675,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("Explore Content",2,31)],208,356,225,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("10:24 AM",2,22)],529,6,83,31)
+restore()
+save()
+font="16px \"musth-space-mono\""
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:279x93:[clearRect(0,0,279,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#b1b1b1"; textBaseline="alphabetic"; fillText("Main Menu",2,22)],274,6,93,31)
+restore()
+restore()
+setTransform(1,0,0,1,0,0)
+## boot/bootlogo
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,297,63,43)
+restore()
+## boot/charge
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:249x93:[clearRect(0,0,249,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Charging",2,22)],279,320,83,31)
+restore()
+## boot/reboot
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:306x93:[clearRect(0,0,306,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Restarting",2,22)],269,320,102,31)
+restore()
+## boot/shutdown
+size 640x480
+save()
+globalAlpha=1
+fillStyle="#000000"
+beginPath()
+roundRect(0,0,640,480,0)
+fill()
+restore()
+save()
+font="24px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:189x129:[clearRect(0,0,189,129); scale(3,3); font="24px \"musth-space-mono\""; fillStyle="#ffffff"; textBaseline="alphabetic"; fillText("Noir",2,31)],289,284,63,43)
+restore()
+save()
+font="16px \"musth-space-mono\""
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(canvas:396x93:[clearRect(0,0,396,93); scale(3,3); font="16px \"musth-space-mono\""; fillStyle="#777777"; textBaseline="alphabetic"; fillText("Switching off",2,22)],254,320,132,31)
+restore()
+## tile/catalogue/Folder/grid/default.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## tile/catalogue/Folder/grid/default_focused.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## tile/catalogue/Collection/grid/default.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## tile/catalogue/Collection/grid/default_focused.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## archive
+version.txt 7 6ee31a9964202a8a
+name.txt 5 f5e205fee5cf5054
+credits.txt 356 ee64449d5f307a7a
+640x480/scheme/default.ini 8422 85fa28cff0787ed5
+640x480/scheme/muxlaunch.ini 2584 91746f485ca5346c
+640x480/scheme/muxplore.ini 2145 50d1b5731be1c2aa
+640x480/scheme/muxhistory.ini 2145 50d1b5731be1c2aa
+640x480/scheme/muxcollect.ini 2145 50d1b5731be1c2aa
+640x480/preview.png = image/png preview
+catalogue/Folder/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Folder/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Collection/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Collection/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+glyph/muxlaunch/explore.svg 1646 a72325a16e899345
+glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxlaunch/history.svg 289 fb94681dd11462b9
+glyph/muxlaunch/apps.svg 829 c21e3151cc9a06ee
+glyph/muxlaunch/info.svg 438 1aaad844f35534fd
+glyph/muxlaunch/config.svg 1492 a0a4ddb2c7ad194a
+glyph/muxlaunch/reboot.svg 328 7db26502f1bb4290
+glyph/muxlaunch/shutdown.svg 245 39c3fd49d384b3d4
+glyph/muxconfig/general.svg 571 986d9ca33d589ac0
+glyph/muxconfig/custom.svg 771 82caaa8f7f662ef8
+glyph/muxconfig/connect.svg 896 c27d05a21f8a1577
+glyph/muxconfig/access.svg 346 1f90f4a7414b3060
+glyph/muxconfig/core.svg 861 50de01c61c4ee75e
+glyph/muxconfig/power.svg 351 d6e9f29d6a067b9c
+glyph/muxconfig/storage.svg 615 a71e784cbae74aa2
+glyph/muxconfig/backup.svg 364 72f3cd551c7e73e8
+glyph/muxplore/folder.svg 430 5ecdb4ae47c6e5fa
+glyph/muxplore/rom.svg 381 045c77205cee57ac
+glyph/muxplore/collection.svg 299 0bfe474bc6e26fc6
+glyph/muxplore/history.svg 289 fb94681dd11462b9
+glyph/footer/a.svg 256 8d214f9cc9325deb
+glyph/footer/b.svg 500 2d32ef6c776e75e4
+glyph/footer/c.svg 449 b07aad85568bb594
+glyph/footer/x.svg 263 ac6ef440e27b705d
+glyph/footer/y.svg 233 7ad5af081499054e
+glyph/footer/z.svg 234 81a8af4ae145356b
+glyph/footer/menu.svg 382 d6402fa225910ea4
+glyph/footer/start.svg 227 fa83b028e77c9eeb
+glyph/footer/lr.svg 213 fadc2e9cce9287ff
+glyph/footer/ud.svg 213 b8ae8985d85f080f
+glyph/header/network_active.svg 90 26c6e354bce687c3
+glyph/header/network_normal.svg 90 26c6e354bce687c3
+glyph/header/bluetooth_active.svg 90 26c6e354bce687c3
+glyph/header/bluetooth_normal.svg 90 26c6e354bce687c3
+glyph/header/capacity_0.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_0.svg 90 26c6e354bce687c3
+glyph/header/capacity_10.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_10.svg 90 26c6e354bce687c3
+glyph/header/capacity_20.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_20.svg 90 26c6e354bce687c3
+glyph/header/capacity_30.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_30.svg 90 26c6e354bce687c3
+glyph/header/capacity_40.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_40.svg 90 26c6e354bce687c3
+glyph/header/capacity_50.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_50.svg 90 26c6e354bce687c3
+glyph/header/capacity_60.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_60.svg 90 26c6e354bce687c3
+glyph/header/capacity_70.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_70.svg 90 26c6e354bce687c3
+glyph/header/capacity_80.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_80.svg 90 26c6e354bce687c3
+glyph/header/capacity_90.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_90.svg 90 26c6e354bce687c3
+glyph/header/capacity_100.svg 90 26c6e354bce687c3
+glyph/header/capacity_charging_100.svg 90 26c6e354bce687c3
+640x480/image/grid/muxlaunch/explore.svg 1646 a72325a16e899345
+640x480/image/grid/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
+640x480/image/grid/muxlaunch/history.svg 289 fb94681dd11462b9
+640x480/image/grid/muxlaunch/apps.svg 829 c21e3151cc9a06ee
+640x480/image/grid/muxlaunch/info.svg 438 1aaad844f35534fd
+640x480/image/grid/muxlaunch/config.svg 1492 a0a4ddb2c7ad194a
+640x480/image/grid/muxlaunch/reboot.svg 328 7db26502f1bb4290
+640x480/image/grid/muxlaunch/shutdown.svg 245 39c3fd49d384b3d4
+glyph/LICENSE-bootstrap-icons.txt 1093 0fb3e11bd57e896c
+font/default.ttf 99356 95837e182baeeada
+font/OFL.txt 4392 8e4ee42b2553e1e0
+640x480/image/bootlogo.png = image/png boot/bootlogo
+bootlogo.json 78 97bfddf63a760bcc
+640x480/image/charge.png = image/png boot/charge
+charge.json 78 97bfddf63a760bcc
+640x480/image/reboot.png = image/png boot/reboot
+reboot.json 78 97bfddf63a760bcc
+640x480/image/shutdown.png = image/png boot/shutdown
+shutdown.json 78 97bfddf63a760bcc
+sound/navigate.wav 812 04aec115cad7c9ff
+sound/confirm.wav 5978 dafa897b4b1a9cc4
+sound/back.wav 6582 8a4fc29f468b56f3
+sound/option.wav 2562 38fc05346ea7aad9
+sound/error.wav 8500 bc882000c1bb1906
+sound/info_open.wav 7782 22bf36f953f1f744
+sound/info_close.wav 7014 c20910dd67444007
+sound/keypress.wav 708 949b98ca08c2bffb
+sound/muos.wav 14384 d9d25e4c97b5aef1
+sound/startup.wav 56136 c37ef87266727bd8
+sound/reboot.wav 50882 e17ff3c40811691a
+sound/shutdown.wav 44018 24c2f76fe83eccaf
+musth.json 13278 3ed398f9c8e33cfb

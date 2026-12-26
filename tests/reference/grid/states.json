@@ -1,0 +1,275 @@
+{
+ "comment": "What each capture in captures/ shows, as the console showed it (muOS 2606.0, 640x480, Content Grid Mode off, Friendly Folder Names on, Folder Item Count off, screen titles and the clock on, the console's Bluetooth and Wi-Fi icons on): a folder named Musth Grid Test holding the preview's sixteen folders, empty, shown as the content grid of the theme. themes/ holds the theme files the captures were exported from (Mustard, Frost and Noir as bundled, and five with their grid changed); pictures/ the cells' pictures the console showed from those archives. tests/reference-grid.test.mjs draws each state with the exact engine and compares it with its capture.",
+ "title": "Musth Grid Test",
+ "themesComment": "Per theme, its states: key and count are the D-pad moves from the first folder (the window of rows follows them as on the console), focus the folder they end on.",
+ "themes": {
+  "mustard": {
+   "about": "Mustard as bundled: tiles 3 x 2 with labels under.",
+   "states": {
+    "folder-first": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    },
+    "folder-right7": {
+     "key": "right",
+     "count": 7,
+     "focus": 7,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    }
+   }
+  },
+  "frost": {
+   "about": "Frost as bundled: tiles 4 x 2 without labels, the name bar above the footer.",
+   "states": {
+    "folder-first": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 30,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    },
+    "namebar-homebrew": {
+     "key": "right",
+     "count": 5,
+     "focus": 5,
+     "any": 32,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    },
+    "folder-right9-namebar-nes": {
+     "key": "right",
+     "count": 9,
+     "focus": 9,
+     "any": 30,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    }
+   }
+  },
+  "frost-top": {
+   "about": "Frost with the name bar under the header and counter.",
+   "states": {
+    "namebar-top-first": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 26,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    }
+   }
+  },
+  "frost-narrow": {
+   "about": "Frost with a name bar 140 px wide, the name to the left.",
+   "states": {
+    "first": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 30,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    },
+    "nes-cut": {
+     "key": "right",
+     "count": 9,
+     "focus": 9,
+     "any": 32,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 48],
+      ["battery", 529, 0, 90, 48],
+      ["status", 478, 0, 51, 48]
+     ]
+    }
+   }
+  },
+  "noir": {
+   "about": "Noir as bundled: centred labels, seven rows as a carousel.",
+   "states": {
+    "folder-first": {
+     "key": "down",
+     "count": 0,
+     "focus": 0,
+     "any": 0,
+     "over": 0,
+     "blank": [
+      ["clock", 529, 0, 86, 44]
+     ]
+    },
+    "folder-down5": {
+     "key": "down",
+     "count": 5,
+     "focus": 5,
+     "any": 0,
+     "over": 0,
+     "blank": [
+      ["clock", 529, 0, 86, 44]
+     ]
+    },
+    "long-name-snes": {
+     "key": "down",
+     "count": 10,
+     "focus": 10,
+     "any": 0,
+     "over": 0,
+     "blank": [
+      ["clock", 529, 0, 86, 44]
+     ]
+    }
+   }
+  },
+  "mustard-4x4": {
+   "about": "Mustard with tiles 4 x 4: room for one line of label, long names wrap upwards over the pictures.",
+   "states": {
+    "first-labels-wrap": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 4,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    }
+   }
+  },
+  "mustard-6x5": {
+   "about": "Mustard with tiles 6 x 5: the labels left out, the pictures centred.",
+   "states": {
+    "first-labels-left-out": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    }
+   }
+  },
+  "mustard-own": {
+   "about": "Mustard with two pictures of its own (invented: stripes for Homebrew, a checkerboard for Game Boy).",
+   "states": {
+    "first": {
+     "key": "right",
+     "count": 0,
+     "focus": 0,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    },
+    "own-gameboy-focused": {
+     "key": "right",
+     "count": 1,
+     "focus": 1,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    },
+    "own-homebrew-focused": {
+     "key": "right",
+     "count": 5,
+     "focus": 5,
+     "any": 1,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    },
+    "long-name-nes": {
+     "key": "right",
+     "count": 9,
+     "focus": 9,
+     "any": 20,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    },
+    "long-name-snes": {
+     "key": "right",
+     "count": 10,
+     "focus": 10,
+     "any": 29,
+     "over": 0,
+     "blank": [
+      ["clock", 21, 0, 85, 40],
+      ["battery", 529, 0, 90, 40],
+      ["status", 478, 0, 51, 40]
+     ]
+    }
+   }
+  }
+ },
+ "masks": {
+  "clock": "the console's clock, the time of the capture",
+  "battery": "the console's battery reading",
+  "status": "the console's Bluetooth and Wi-Fi icons, on because its radios were; the console draws them 3 px (Bluetooth) and 9 px (Wi-Fi) left of where the frame puts them, a known difference of the preview, so they are left out until the preview is fixed"
+ },
+ "masksComment": "Every box is worked out from the engine's parts by tools/reference-grid.mjs and pinned below as numbers (id, x, y, width, height); the test uses those numbers. Each box is blanked with one flat colour in the committed capture and left out of the comparison.",
+ "countsComment": "For each state, any is the number of pixels that differ from the capture, and over the number that differ by more than two levels in a channel, as measured; the test asserts both exactly.",
+ "remainders": {
+  "mustard": "One pixel one level off in the screen title.",
+  "frost": "Pixels one level off where text is blended over Frost's dithered background gradient (the title, the counter and the footer hints).",
+  "frost-top": "As Frost.",
+  "frost-narrow": "As Frost.",
+  "noir": "None: every state is exact.",
+  "mustard-4x4": "Pixels one level off at the edges of label text.",
+  "mustard-6x5": "As Mustard.",
+  "mustard-own": "As Mustard, and pixels one level off at the edges of the wrapped labels of NES and SNES (\"Nintendo Entertainment System\", \"Nintendo Super Entertainment System\")."
+ },
+ "remaindersComment": "What the pixels each theme's states may differ by are."
+}

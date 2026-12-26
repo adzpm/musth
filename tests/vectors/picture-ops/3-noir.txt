@@ -138,10 +138,12 @@ name.txt 5 f5e205fee5cf5054
 credits.txt 356 ee64449d5f307a7a
 640x480/scheme/default.ini 8422 85fa28cff0787ed5
 640x480/scheme/muxlaunch.ini 2584 91746f485ca5346c
-640x480/scheme/muxplore.ini 67 7aebe588cba4827c
-640x480/scheme/muxhistory.ini 67 7aebe588cba4827c
-640x480/scheme/muxcollect.ini 67 7aebe588cba4827c
+640x480/scheme/muxplore.ini 2141 bb63dd55b560eb5a
+640x480/scheme/muxhistory.ini 2141 bb63dd55b560eb5a
+640x480/scheme/muxcollect.ini 2141 bb63dd55b560eb5a
 640x480/preview.png = image/png preview
+catalogue/Folder/grid/default_focused.svg 146 dcbad03f8b552d18
+catalogue/Collection/grid/default_focused.svg 146 dcbad03f8b552d18
 glyph/muxlaunch/explore.svg 1646 a72325a16e899345
 glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
 glyph/muxlaunch/history.svg 289 fb94681dd11462b9
@@ -229,4 +231,4 @@ sound/muos.wav 14384 d9d25e4c97b5aef1
 sound/startup.wav 56136 c37ef87266727bd8
 sound/reboot.wav 50882 e17ff3c40811691a
 sound/shutdown.wav 44018 24c2f76fe83eccaf
-musth.json 12960 d4ee03bb80dd034d
+musth.json 13276 705a2210335ad356

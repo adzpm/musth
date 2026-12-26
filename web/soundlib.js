@@ -8,6 +8,7 @@ import { copy, soundCheck, soundState } from './scheme.js';
 import { SOUNDS, wavSummary } from './wav.js';
 import { renderSound, soundSettings, SFX_RATE } from './sfx.js';
 import { SOUND_GROUPS, SOUND_WHEN, consoleRule, overlaySound, arrowSteps } from './sound-rules.js';
+import { previewGrid } from './render.js';
 
 const TITLE = Object.fromEntries(SOUNDS.map(([n, title]) => [n, title]));
 export const hooks = { openLibrary: () => {} };
@@ -126,7 +127,7 @@ function context() {
     held.digits = [0, 0, 0, 0, 0, 0];
   }
   const t = state.theme;
-  return { screen: state.screen, overlay: state.overlay, focus: state.focus[state.screen] || 0, layout: t.launcher.layout, nav: t.menu.nav, dialogYes: held.dialogYes, codeChanged: held.digits.some((d) => d % 10 !== 0) };
+  return { screen: state.screen, overlay: state.overlay, focus: state.focus[state.screen] || 0, layout: t.launcher.layout, nav: t.menu.nav, grid: previewGrid(t, state.screen, state.preview.contentGames), dialogYes: held.dialogYes, codeChanged: held.digits.some((d) => d % 10 !== 0) };
 }
 export function press(button) {
   const r = consoleRule(button, context());

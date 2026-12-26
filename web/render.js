@@ -14,6 +14,7 @@ import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
 import { redraw, OutOfTime } from './exact/deadline.js';
 import { renderSvg, svgTargetSize, svgSize } from './exact/plutovg.js';
+import { PREVIEW_FOLDERS, gridCells, pictureFor } from './tiles.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -111,9 +112,32 @@ const HINTS = {
 // Explore's is "Explore" (muxplore.title), not the main menu item's text.
 export const TITLES = { main: 'Main Menu', content: 'Explore', apps: 'Applications', settings: 'Configuration', info: 'Information', passcode: 'Passcode', search: 'Search Content' };
 
-export function itemCount(screen) {
+// `t`: the theme, whose content grid makes Explore show its top level of
+// system folders (PREVIEW_FOLDERS) instead of a folder of games, unless
+// `games` asks for a folder of games (which stays a list on the console
+// unless its Content Grid Mode is on).
+export function itemCount(screen, t = null, games = false) {
   if (screen === 'passcode') return 6;
+  if (screen === 'content' && contentGridOn(t, 'content', games)) return PREVIEW_FOLDERS.length;
   return { main: MAIN_ITEMS, settings: SETTINGS_ITEMS, apps: APPS_ITEMS, info: INFO_ITEMS }[screen]?.length ?? CONTENT_ITEMS.length;
+}
+
+// The grid a preview screen is drawn as, for moving its focus: { cols,
+// rows, n, type } (type: [grid] NAVIGATION_TYPE), or null for a list.
+export function previewGrid(t, screen, games = false) {
+  if (!contentGridOn(t, screen, games)) return null;
+  const g = layout(t).cgrid;
+  return { cols: g.cols, rows: g.rows, n: itemCount(screen, t, games), type: g.nav };
+}
+
+// Whether a screen of the preview is drawn as the content grid: Explore
+// whenever the theme has one (the preview shows the top level, which holds
+// only folders), Applications with the labels layout when it is asked for
+// there too (muxapp.c is a grid whenever the theme's grid is on).
+export function contentGridOn(t, screen = 'content', games = false) {
+  const g = t && t.contentGrid;
+  if (!g || g.layout === 'list') return false;
+  return (screen === 'content' && !games) || (screen === 'apps' && g.layout === 'labels' && g.apps);
 }
 
 // Vertical font metrics from the TTF 'hhea' and 'head' tables, so text sits
@@ -668,11 +692,15 @@ function drawHeader(ctx, t, L, env, screen) {
 // when the clock is on the right; the order stays the same either way.
 // Bluetooth and Wi-Fi show only when the console's settings show them and
 // the radio is on, so they are preview switches (`status`: { bluetooth,
-// network }). Measured on the console: each is drawn in a square box 3/4
-// the size of the battery icon (which is [glyph] HEADER, else the header
-// height), 6 px after what comes before it, and the percentage follows
-// 4 px after the last; with the row on the right the battery icon stays put
-// and the rest grows to the left, with the row on the left it all moves right.
+// network }). The preview draws each in a square box 3/4 the size of the
+// battery icon (which is [glyph] HEADER, else the header height), 6 px after
+// what comes before it, and the percentage 4 px after the last; with the row
+// on the right the battery icon stays put and the rest grows to the left,
+// with the row on the left it all moves right. That placement is not what
+// the console does: the content grid's captures (tests/reference/grid, both
+// icons on, the row on the right) show it drawing Bluetooth 3 px and Wi-Fi
+// 9 px further left than this. The icons are masked there and no capture
+// holds them, so this stays a known difference until it is fixed.
 export function statusPositions(t, L, tw, status = {}, shown = { icon: true, text: true }) {
   const px = L.header.glyph;
   const s = Math.floor((px * 75) / 100);
@@ -743,7 +771,9 @@ function drawFooter(ctx, t, L, env, screen, focus) {
   const spacing = L.hint.spacing;
   const pngPx = t.geo.hintIconSize > 0 ? t.geo.hintIconSize : Math.floor((fh * 3) / 4);
   // Configuration offers "Advanced" only on its first row (muxconfig.c check_focus).
-  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0));
+  // A level of folders has no Collect hint (muxplore.c: Y only on a game).
+  const folders = screen === 'content' && contentGridOn(t, 'content', env.contentGames);
+  const hints = HINTS[screen].filter(([g]) => !(screen === 'settings' && g === 'x' && focus !== 0) && !(folders && g === 'y'));
   const items = hints.map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
   for (const p of hintPositions(t, px, items.map((it) => it.w))) {
     const it = items[p.index];
@@ -986,6 +1016,91 @@ function drawBoxArt(ctx, t, L) {
   }, `boxart:${r}:${col(t, 'boxart.tint')}:${col(t, 'boxart.tintAlpha')}`);
 }
 
+// The content list as a grid (web/tiles.js has the frontend's rules for the
+// pictures, the focus and the window of rows; scheme.js contentGridLayout
+// for the numbers). Each cell is one LVGL object: its focused state's fill
+// replaces the normal one, its frame is CELL_*_BORDER, and its children are
+// clipped to it (the preview clips to its box, square corners). With tiles,
+// the picture sits TOP_MID at CELL_IMAGE_PADDING_TOP inside the frame when
+// labels show, else centred; the focused cell shows the focused picture in
+// place of the normal one (CELL_FOCUS_IMAGE_ALPHA 0). Which picture each
+// cell shows is the console's lookup over the files the export writes
+// (tiles.js pictureFor), the focused one by its own lookup, which falls
+// back to the normal picture only when it finds nothing; with labels it
+// finds the transparent default_focused and shows nothing. The pictures are
+// the PNGs the export writes (env.pictures.tiles, composed by the page),
+// placed as the console places a PNG, at its own size. The label is
+// LONG_WRAP, centred, CELL_WIDTH less twice CELL_TEXT_PADDING_SIDE wide, its
+// bottom CELL_TEXT_PADDING_BOTTOM above the bottom of the inside; a name
+// that wraps grows upwards. `items`: [[folder, system, name shown]];
+// `catalogue`: where its pictures are looked up; `env.gridStart`: the
+// window's first row as the last move left it.
+function drawContentGrid(ctx, t, L, env, focus, items, catalogue = 'Folder') {
+  const g = L.cgrid;
+  const { cells } = gridCells(g.cols, g.rows, items.length, focus, env.gridStart ?? null);
+  const pics = (env.pictures && env.pictures.tiles) || null;
+  const inW = g.cellW - 2 * g.border;
+  const inH = g.cellH - 2 * g.border;
+  for (const c of cells) {
+    const [name, system, shown] = items[c.index];
+    const x = g.x + c.col * g.colW + Math.floor((g.colW - g.cellW) / 2);
+    const y = g.y + c.row * g.rowH + Math.floor((g.rowH - g.cellH) / 2);
+    const focused = c.focused;
+    if (focused) fillBox(ctx, x, y, g.cellW, g.cellH, g.radius, col(t, 'tileFocus.fill'), col(t, 'tileFocus.fillAlpha'), col(t, 'tileFocus.fillEnd'));
+    else fillBox(ctx, x, y, g.cellW, g.cellH, g.radius, col(t, 'tile.fill'), t.contentGrid.cellAlpha, col(t, 'tile.fillEnd'));
+    hit(focused ? 'tileFocus' : 'tile', x, y, g.cellW, g.cellH);
+    if (g.border > 0) {
+      if (focused) borderBox(ctx, x, y, g.cellW, g.cellH, g.radius, 'frame', g.border, col(t, 'tileFocus.mark'));
+      else if (col(t, 'tile.markAlpha') > 0) borderBox(ctx, x, y, g.cellW, g.cellH, g.radius, 'frame', g.border, col(t, 'tile.mark'), col(t, 'tile.markAlpha'));
+    }
+    ctx.save();
+    ctx.clipRect(x, y, g.cellW, g.cellH);
+    // The normal picture shows only with tiles (CELL_DEFAULT_IMAGE_ALPHA);
+    // the focused one whenever the focused lookup finds one.
+    const p = (g.tiles || focused) && pictureFor(t, name, system, focused, [], catalogue);
+    const file = p && p.entry && !p.entry.blank ? p.entry.file : '';
+    const pic = pics && file && pics[file];
+    const px = pic ? pic.w : g.pic ? g.pic.w : 0;
+    const py = pic ? pic.h : g.pic ? g.pic.h : 0;
+    const ix = x + g.border + lvCentre(inW, px);
+    const iy = g.labels ? y + g.border + g.imagePadTop : y + g.border + lvCentre(inH, py) + g.imagePadTop;
+    if (pic) ctx.pixels(pic, ix, iy);
+    if (g.tiles) hit('tilePicture', ix, iy, px, py, { name, file });
+    if (g.labels) {
+      const colour = focused ? col(t, 'tileFocus.text') : col(t, 'tile.text');
+      const lw = g.cellW - 2 * g.textPadSide;
+      cellLabel(ctx, env, shown ?? name, t.font.panel, x + g.border + lvCentre(inW, lw), y + g.cellH - g.border - g.textPad, lw, colour);
+    }
+    ctx.restore();
+  }
+  // The name bar, over the cells (the counter, header and footer come later).
+  const f = cells.find((c) => c.focused);
+  if (g.bar && f) {
+    const [name, , shown] = items[f.index];
+    const b = drawNameBar(ctx, t, env, g.bar, shown ?? name, 'tileBar');
+    hit('tileBar', b.x, b.y, b.w, b.h);
+  }
+}
+
+// A grid cell's label (LV_LABEL_LONG_WRAP, centred, aligned BOTTOM_MID):
+// lw wide from x, its last line ending at `bottom`.
+function cellLabel(ctx, env, text, size, x, bottom, lw, colour) {
+  const font = consoleFont(env, size);
+  if (!font) {
+    const h = lineBox(env.metrics, size).height;
+    return browserLabel(ctx, env, text, size, x + lw / 2, bottom - h, h, colour, 'center', lw);
+  }
+  // Its lines are laid out from its top, which depends on how many there
+  // are; the first line the cell's clip lets through is measured without
+  // its ending spaces (txt.js layoutLabel).
+  const n = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true }).length;
+  const top = bottom - n * font.lineHeight;
+  const ls = layoutLabel(font, text, Math.round(x), 0, Math.round(lw), { align: 'center', wrap: true, clipTop: ctx.clip ? ctx.clip.y1 - top : -Infinity });
+  for (const l of ls) ctx.text(font, l.text, l.x, top + l.y, colour);
+  heavyNote(ctx, font);
+  timeNote(ctx, env, font);
+}
+
 function drawGrid(ctx, t, L, env, focus) {
   const g = L.grid;
   const n = MAIN_ITEMS.length;
@@ -1026,23 +1141,31 @@ function drawGrid(ctx, t, L, env, focus) {
     }
   }
   if (g.label) {
-    const { w: W, h: H } = SCREEN;
-    const lab = g.label;
-    // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
-    const lx = lab.align === 7 ? lab.offsetX : mid(W, lab.w) + lab.offsetX;
-    const ly = lab.align === 7 ? mid(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
-    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
-    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'), col(t, 'label.borderAlpha'));
-    hit('nameLabel', lx, ly, lab.w, lab.h);
-    // The text fills the content area (inside border and padding), centred in it, 2 px up.
-    const cx = lx + lab.border + lab.padLeft;
-    const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
-    const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
-    const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
-    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
-    else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
-    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
+    const b = drawNameBar(ctx, t, env, g.label, MAIN_ITEMS[focus][1], 'label');
+    hit('nameLabel', b.x, b.y, b.w, b.h);
   }
+}
+
+// The grid's name bar (ui_pnl_grid_current_item, common/ui/common.c
+// create_grid_panel), on the main menu and on content grids: a box aligned
+// to the screen, LV_ALIGN_BOTTOM_MID (5), TOP_MID (2) or LEFT_MID (7) beside
+// a rail, with its fill and frame, and the focused item's name centred in
+// its inside (inside frame and paddings), 2 px up, cut with dots. `slot`:
+// the colour slots' prefix. Returns its box.
+function drawNameBar(ctx, t, env, lab, text, slot) {
+  const { w: W, h: H } = SCREEN;
+  const lx = lab.align === 7 ? lab.offsetX : mid(W, lab.w) + lab.offsetX;
+  const ly = lab.align === 7 ? mid(H, lab.h) + lab.offsetY : lab.align === 2 ? lab.offsetY : H + lab.offsetY - lab.h;
+  fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, `${slot}.fill`), col(t, `${slot}.fillAlpha`), col(t, `${slot}.fillEnd`));
+  if (lab.border > 0 && col(t, `${slot}.borderAlpha`) > 0) borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, `${slot}.border`), col(t, `${slot}.borderAlpha`));
+  const cx = lx + lab.border + lab.padLeft;
+  const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
+  const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+  const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
+  if (lab.textAlign === 1) label(ctx, env, text, t.font.panel, cx, cy, ch, col(t, `${slot}.text`), 'left', cw);
+  else if (lab.textAlign === 3) label(ctx, env, text, t.font.panel, cx + cw, cy, ch, col(t, `${slot}.text`), 'right', cw);
+  else label(ctx, env, text, t.font.panel, cx + cw / 2, cy, ch, col(t, `${slot}.text`), 'center', cw);
+  return { x: lx, y: ly, w: lab.w, h: lab.h };
 }
 
 // ---------------------------------------------------------------- passcode
@@ -1863,7 +1986,7 @@ export function drawScreen(ctx, theme, screen, env) {
 function drawScreenIn(ctx, theme, screen, env) {
   const t = theme;
   const L = layout(t);
-  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen) - 1));
+  const focus = Math.max(0, Math.min(env.focus || 0, itemCount(screen, t, env.contentGames) - 1));
   regions = env.regions || null;
   iconEnv = env;
   for (const n of env.consoleNotes || []) note(ctx, n);
@@ -1876,6 +1999,8 @@ function drawScreenIn(ctx, theme, screen, env) {
     else drawList(ctx, t, L, env, MAIN_ITEMS, 'muxlaunch', L.list.width, focus);
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
+  } else if (screen === 'apps' && contentGridOn(t, 'apps')) {
+    drawContentGrid(ctx, t, L, env, focus, APPS_ITEMS.map(([, name]) => [name, '', name]), 'Application');
   } else if (screen === 'apps') {
     drawList(ctx, t, L, env, APPS_ITEMS, 'muxapp', L.list.width, focus);
   } else if (screen === 'info') {
@@ -1886,6 +2011,13 @@ function drawScreenIn(ctx, theme, screen, env) {
     // Content search (muxsearch), which the keyboard opens from: its frame
     // only; its rows hold the console's own text, and are left empty here.
     hit('searchRows', 0, L.content.y, SCREEN.w, 3 * L.content.panel);
+  } else if (contentGridOn(t, 'content', env.contentGames)) {
+    // Explore's top level: system folders, a grid with no list under it.
+    // Folders have no box art of the theme's (the console's own catalogue
+    // may have some), so none is drawn; the counter shows on folders too
+    // (Interface Options' folder counter, on by default).
+    drawContentGrid(ctx, t, L, env, focus, PREVIEW_FOLDERS);
+    if (env.counterVisible !== false) drawCounter(ctx, t, L, env, focus, PREVIEW_FOLDERS.length);
   } else {
     // The box art panel is brought to the front (common.c, STATIC_ALIGNMENT
     // 0-2), so names that reach under it are hidden by the picture.

@@ -72,11 +72,20 @@ one of these:
   a content list scrolls and dims the rows cut off at its edges, how the
   counter reads its separator, the help window's layout, and how gradient
   backgrounds are drawn (opaque, rounded ones in parts; no capture shows a
-  gradient cell yet).
+  gradient cell yet), and the content grid: its cells, where its pictures,
+  labels and name bar go, how a long label wraps upwards (the frontend's
+  LVGL measures the first line it draws without its ending spaces, so that
+  line sits half a space further right), the window of rows and the
+  carousel.
 - **Fitted**: how the console's GPU rounds a blended pixel (fitted to screen
   captures of one console; on another device the edge pixels of text and
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
+- **Known to differ**: the Bluetooth and Wi-Fi icons (Preview only
+  switches). The console draws them 3 px (Bluetooth) and 9 px (Wi-Fi)
+  further left than the preview does, seen on the content grid's captures
+  with both on and the status row on the right; no test holds their place
+  yet (the reference sets mask them or were taken without them).
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
   port does not read, pictures from files, moving backgrounds, and the
   console's own fonts and icons while no console is connected) is drawn by
@@ -88,7 +97,9 @@ Theme Picker preview) are composed as they always were (`web/compose.js`):
 the console shows a PNG as it is, so there is no console rule for them,
 only the design. The preview shows them as the console shows a PNG, placed
 as they are, with the console's live parts drawn over them. Checked against
-captures from a real console.
+captures from a real console. The content grid's tiles are drawn the same
+way, by `web/tiles.js`, and shown at their own size where the console
+places them.
 
 The reference test (`tests/reference.test.mjs`) holds the whole frame to
 captures of muOS 2606.0 at 640×480: sixteen screens of each of the nine
@@ -102,6 +113,16 @@ volume icon, all blanked in the captures) as numbers, and how many pixels
 differ, which the test asserts exactly; what those pixels are is described
 by kind of screen. `tools/reference.mjs` made the committed set
 from the captures and the exported archives, and wrote those numbers.
+
+`tests/reference-grid.test.mjs` does the same for the content grid: 18
+states of eight themes (Mustard, Frost and Noir as bundled, and five with
+their grid changed: the name bar under the header, a narrow name bar, 4 × 4
+and 6 × 5 tiles, two pictures of one's own), each a folder named Musth Grid
+Test holding the preview's sixteen folders, with the focus moved by the
+D-pad as recorded. `tests/reference/grid/states.json` records them with the
+boxes left out (the clock, the battery and the Bluetooth and Wi-Fi icons the
+console had on) and the counts the test asserts; `tools/reference-grid.mjs`
+made the set. No pixel differs by more than one level.
 
 ## The page
 
@@ -192,7 +213,9 @@ that on the console). Undo history starts afresh on reload.
   (items per screen, padding, radius, focus fill, focus mark left/under/frame,
   item fill, side margin, icons on/off, list width next to box art), main menu
   layout (list, 4×2 grid, a centred row of 3 or 5, or a rail of icons down
-  the left with the focused name large beside it), header and footer
+  the left with the focused name large beside it), content list layout
+  (list, tiles with a picture per system folder, or centred labels; see
+  Content grid), header and footer
   (heights, bars, clock position, battery, button hints), icon set (Bootstrap
   Icons or musth's line icons), line width (line icons only), button glyphs
   filled or outlined, tinting, moving background, long names (scroll or wrap) and counter
@@ -262,7 +285,11 @@ that on the console). Undo history starts afresh on reload.
   main menu layout: Paper (list), Mustard (grid), Noir (row), Rail (icon rail
   with the name beside it), and five picture menus: Marquee (title and icon
   strip), Frost (4×2), Orbit (carousel), Ledger (3 + 5) and Amber (prompt
-  list). Each has a palette of named colours built in OKLCH with a role for
+  list). Three show their content lists as a content grid, each its own:
+  Mustard tiles 3 × 2 with labels under, Frost tiles 4 × 2 without labels
+  and with the name bar, Noir centred labels, seven rows as a carousel; the
+  others keep lists.
+  Each has a palette of named colours built in OKLCH with a role for
   every colour, and every part of every screen and window links to one of
   them; see "Variant rules" below.
 
@@ -425,7 +452,11 @@ font/panel/grid/default.ttf  the original again, for the main menu grid labels
 font/muxcharge.ttf           only with a charging screen font of its own
 640x480/scheme/default.ini   every scheme key, so nothing falls back to stock colours
 640x480/scheme/muxlaunch.ini main menu grid or row
-640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art
+640x480/scheme/muxplore.ini, muxhistory.ini, muxcollect.ini   list width beside box art; [grid] with a content grid
+640x480/scheme/muxapp.ini    only with the labels layout on Applications too
+catalogue/Folder/grid/<system or folder>.png, <name>_focused.png   tiles: built-in and your own
+catalogue/{Folder,Collection}/grid/default.png, default_focused.png  tiles: the default
+catalogue/{Folder,Collection,Application}/grid/default_focused.svg   labels: a transparent focused picture
 640x480/preview.png          Theme Picker preview
 640x480/image/wall/default.png       with an image wallpaper or a decoration on every screen
 640x480/image/wall/<module>.png      one per module of each screen with its own wallpaper (see Wallpapers)
@@ -454,7 +485,8 @@ its internal icon set) with the theme's colours.
 - muOS settings win over the theme: whether the screen title, clock, battery
   percentage or network icon show, box art position and size, and the
   selection animation are console settings (Configuration, Interface Options).
-- Only the main menu gets the grid, row or pictures; other screens stay lists.
+- Only the main menu gets the row, rail or pictures. The content lists (and,
+  with labels, Applications) can be a grid; the other screens stay lists.
 - 2606.0 sizes list text with its "panel" font section, which outside grid
   mode is always 20 px at 640×480 and ignores `FONT_LIST_SIZE`. The export
   works around it with a copy of the font whose em square is scaled so that
@@ -680,6 +712,98 @@ can have its own instead:
   The preview shows the video there and the inspector says which own
   wallpaper would be hidden. With Video Wallpaper off the pictures show.
 
+## Content grid
+
+Content list → Layout shows Explore's levels of folders (the systems at the
+top), Collections and History as a grid instead of a list:
+
+- **Tiles**: columns and rows of cells with a picture each and the folder's
+  name under it (or no label, the picture centred).
+- **Labels**: one column of centred names, without pictures; with
+  "Applications as labels too" the Applications screen gets it as well.
+  The console shows the focused cell's focused picture whatever the theme's
+  picture opacity says, so musth writes a transparent `default_focused.svg`
+  for it. Being an SVG it is found before any PNG the console's own
+  catalogue may hold; what still comes first is an SVG there named after
+  the folder or system with `_focused`, an app's own grid glyph
+  `<icon>_focused`, and on levels of games (with Content Grid Mode on) the
+  console's art for the game, which a theme cannot supply. Those then show
+  on the focused cell over its name.
+
+The controls set the counts, the cell size (worked out from the counts
+unless set), the space between cells, radius, frame, cell fill and where
+the label sits; the cells' colours are the parts "Content cells" and
+"Focused cell" (click them in the preview). The grid is written as `[grid]`
+in `muxplore.ini`, `muxcollect.ini` and `muxhistory.ini` (and `muxapp.ini`),
+so the other screens keep their lists. The rules the frontend follows are
+written beside the code: `web/tiles.js` (when a level is a grid, how a
+cell's picture is found, the D-pad and the window of rows) and
+`web/scheme.js` `contentGridLayout` (the numbers).
+
+- **When the console shows it.** A level that holds folders and no games
+  is a grid; a level of games only when the console's Content Grid Mode
+  (Interface Options) is on, and History likewise. A folder with a `.nogrid`
+  file in it stays a list. Applications are a grid whenever the theme gives
+  them one. With one column (or one row) and an odd number of cells the
+  console turns the grid into a carousel: the focused item stays in the
+  middle and the list wraps round it, so a short list shows its items more
+  than once; the preview does the same.
+- **Pictures.** The console looks a folder's picture up under the folder's
+  name (cut at its last dot, without regard to case) and then under the
+  catalogue name of the system muOS assigned the folder to ("Game Boy",
+  "gb" and "GameBoy" all become "Nintendo Game Boy"), then `default`. musth
+  writes a drawn tile for every system of muOS 2606.0's core manifest under
+  its catalogue name, so it shows on any folder assigned to that system
+  whatever the folder is called, and the default tile; each in the tile ink
+  and again in the focused ink as `<name>_focused.png`, which the focused
+  cell shows in place of the normal one. The console looks the focused
+  picture up on its own (`<folder>_focused`, `<system>_focused`,
+  `default_focused`) and uses the normal one only when that finds nothing,
+  so every picture gets its focused copy. A tile is the system's kind as a
+  Bootstrap icon with a short name, in the theme font. Built-in system tiles
+  can be switched off (the whole set is about 770 KB at the default size).
+  Pictures the console's own catalogue holds for a folder or system (on the
+  SD card) come before the theme's default.
+- **Your own pictures.** Type a folder or system name (or `default`) and
+  choose a picture: PNG, JPEG or WebP (told by its first bytes; anything
+  else is refused before it is decoded), 20 MB at most, drawn again by the
+  page at most 384 px on its longer side and kept as that PNG (512 KB at
+  most, 64 pictures at most), then drawn again at the tile's size at
+  export. A name the SD card or the console could not use is refused with
+  the reason: a dot, `/ \ : * ? " < > |`, control or invisible format
+  characters, half a character, a name ending in `_focused`, or another
+  spelling of a name you already have (the SD card compares names without
+  regard to case, and accented letters written apart look the same). Your
+  picture replaces the built-in tile of the same name, and is written again,
+  byte for byte the same, as `<name>_focused.png` so the focused lookup
+  finds it too; the focus shows as the cell's own focused fill and frame
+  around it.
+- **Name bar.** The focused folder's name can show in a bar of its own,
+  above the footer or under the header and counter (`CURRENT_ITEM_LABEL_*`,
+  the frontend's bar for it, the same object as the main menu's name
+  label). It shows the name as the console shows it (Friendly Folder Names
+  included), in the menu label size, centred up and down and cut with dots
+  when too long: the frontend never scrolls it. It is drawn over the cells
+  and under the header, footer and counter, and the grid makes room for it.
+  Its width, height, corners, frame, colours and the name's alignment can
+  be set. Useful where the cells show no names, as on Frost.
+- **Sizes.** A tile is at least 48 px across and down, and its picture box at
+  least 24 px: the space between tiles and the margin round the picture
+  give way first. With labels under the pictures the box leaves room for
+  two lines of label, or one when two would leave it under 24 px; when even
+  one line would, the labels are left out. A name longer than the lines left
+  for it still wraps upwards over the picture, as on the console (in 4 × 4
+  tiles, up to three lines). The page says so next to the controls when the
+  room is down to one line or none.
+- **The preview.** The Content list screen shows invented system folders at
+  the top of Explore, with the picture each would get by the console's
+  lookups, under the names Friendly Folder Names (on by default) gives them
+  and in the order Explore sorts those names. "Content list: a
+  folder of games" (Preview only) shows a folder of games instead, a list as
+  on the console. The arrow keys move the focus as the console's D-pad does.
+- `tools/export.mjs` cannot draw the tiles, so it refuses a theme with the
+  tiles layout; the labels layout exports from the command line.
+
 ## Passcode screen
 
 The Passcode screen (key `4`) draws the screen muOS shows before a protected action
@@ -710,9 +834,8 @@ that are:
 | Terminal, video player and games' corner labels | Over the screen |
 | In-game and video player menus | made of list, dialog, keyboard and bar parts already drawn |
 
-Not set by musth, so nothing in the builder changes them: a grid view for
-content lists (a theme turns it on with `[grid]` keys for those screens;
-musth keeps lists), the install splash picture, screensaver pictures and
+Not set by musth, so nothing in the builder changes them: the install
+splash picture, screensaver pictures and
 slideshows,
 the "no box art" picture, per-item static pictures, and the terminal's own
 font or background picture.
@@ -958,7 +1081,8 @@ needed; 2606.0 reads TTF from a theme's `font/` folder.
 Two built-in icon sets, a theme choice (`Icons` › `Icon set`):
 
 - **Bootstrap Icons** (https://github.com/twbs/icons, MIT, © The Bootstrap
-  Authors), the set the nine bundled variants use. Only the icons used are
+  Authors), the set the nine bundled variants use, and the icons of the
+  content grid's drawn tiles. Only the icons used are
   shipped, as path data in `web/icons/bootstrap.js`, generated by
   `tools/bootstrap-icons.mjs` from the release pinned with its SHA-256 sums
   in `tools/bootstrap-icons.txt` (1.13.2); the licence is
@@ -1101,6 +1225,12 @@ every other file by size and hash. A change that moves anything in an
 exported picture or archive regenerates those files in the same commit
 (`node tools/picture-ops.mjs web tests/vectors/picture-ops`), so its diff
 shows what moved.
+
+`tests/grid.test.mjs` holds the content grid: its scheme keys, the
+pictures' paths and how names are matched, the limits, the preview frame in
+Node, and exports of themes without the grid, which must be exactly what
+main exported before the grid existed (`tests/vectors/no-grid-exports.json`,
+made by `tools/no-grid-exports.mjs` from main's `web/`).
 
 `scripts/check-image.sh http://127.0.0.1:8080 http://127.0.0.1:8081` checks a
 running image from outside: status, headers, MIME types, the ETag, `/healthz`,

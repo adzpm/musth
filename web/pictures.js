@@ -14,7 +14,8 @@
 
 import { drawScreen, drawMenuPicture, drawWallpaper, drawSplashOps } from './compose.js';
 import { MENU_ITEMS, SPLASH_ROLES, splashOps } from './scene.js';
-import { SCREEN, col, motionOn, ownSlots, themeEntries } from './scheme.js';
+import { SCREEN, col, layout, motionOn, ownSlots, themeEntries } from './scheme.js';
+import { tileFiles, drawTile, drawOwnTile } from './tiles.js';
 
 // The focused menu item's picture (the Pictures main menu), at `scale`.
 export function composeMenuPicture(canvas, t, focus, media, { scale = 1, backdrop = !motionOn(t), fill = false } = {}) {
@@ -99,8 +100,26 @@ export function composePreview(canvas, t, media, preview) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+// One picture of the content grid (web/tiles.js tileFiles entry `f`) at
+// the size of the layout's picture box: a drawn tile in the tile ink (the
+// focused ink for a "_focused" picture), or one's own picture drawn again,
+// the same for its "_focused" copy (media.tileImages: { name: decoded
+// picture }).
+export function composeTile(canvas, t, f, media) {
+  const { w, h } = layout(t).cgrid.pic;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (f.own) {
+    const img = media.tileImages && media.tileImages[f.ownName];
+    if (!img) throw new Error(`Your picture for "${f.ownName}" could not be read.`);
+    drawOwnTile(ctx, w, h, img);
+  } else drawTile(ctx, w, h, f.tile, col(t, f.focused ? 'tileFocus.ink' : 'tile.ink'), media.font);
+}
+
 // Every picture an export of `t` draws, in order: [{ key, draw(canvas) }].
-// Keys: 'preview', 'menu/<item>', 'wall/all', 'wall/<slot>', 'boot/<role>'.
+// Keys: 'preview', 'menu/<item>', 'wall/all', 'wall/<slot>', 'boot/<role>',
+// 'tile/<file in the archive>'.
 // A menu picture of the user's own is not drawn (it is re-encoded as it is).
 export function exportPictures(t, media, preview) {
   const out = [{ key: 'preview', draw: (c) => composePreview(c, t, media, preview) }];
@@ -114,6 +133,8 @@ export function exportPictures(t, media, preview) {
   for (const role of Object.keys(SPLASH_ROLES)) {
     if (t.boot[role].kind !== 'console') out.push({ key: `boot/${role}`, draw: (c) => composeSplash(c, t, role, media) });
   }
+  // The transparent focused picture of the labels layout is a fixed file, not drawn.
+  for (const f of tileFiles(t)) if (!f.blank) out.push({ key: `tile/${f.file}`, draw: (c) => composeTile(c, t, f, media) });
   return out;
 }
 
@@ -129,7 +150,7 @@ const urlBytes = (url) => Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)),
 
 // The media an export of `t` draws with, through the page's loaders (or the
 // test's): `load` = { font(t, which), wallpaper(t), motion(t), customIcons(t),
-// menuImages(t), wallImages(t), bootImages(t), poster(pngBytes) }. Returns
+// menuImages(t), wallImages(t), bootImages(t), tileImages(t), poster(pngBytes) }. Returns
 // { media, motion } (motion: the video and its first frame, as exported).
 export async function exportMedia(t, load) {
   const font = await load.font(t, 'main');
@@ -144,6 +165,8 @@ export async function exportMedia(t, load) {
     wp,
     wallImages: await load.wallImages(t),
     bootImages: await load.bootImages(t),
+    // The content grid's own pictures, only when the tiles are written.
+    tileImages: tileFiles(t).some((f) => f.own) ? await load.tileImages(t) : {},
     // With an every-screen video, image/wall/default.png is its first frame.
     poster: motionOn(t) && t.wallpaper.motion.scope === 'all' && motion.motionPoster ? await load.poster(motion.motionPoster) : null,
   };
@@ -175,6 +198,7 @@ export async function exportEntries(t, { media, motion }, preview, newCanvas) {
     // own picture drawn again through a canvas, so the console's converter
     // only ever sees a 640x480 PNG this page wrote.
     boot: pick('boot/'),
+    tiles: pick('tile/'),
     chargeFont: chargeFont && chargeFont.bytes,
     chargeFontLicense: chargeFont && chargeFont.license,
     ...motion,

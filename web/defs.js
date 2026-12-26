@@ -12,6 +12,12 @@ const lineIcons = (t) => t.icons.set !== 'bootstrap';
 const bootstrapIcons = (t) => t.icons.set === 'bootstrap';
 const builtIn = (t) => t.sound.on && t.sound.set !== 'none';
 const cells = (t) => !['list', 'pictures'].includes(t.launcher.layout);
+const cgrid = (t) => t.contentGrid.layout !== 'list';
+const cTiles = (t) => t.contentGrid.layout === 'tiles';
+const cLabels = (t) => t.contentGrid.layout === 'labels';
+const cgridOf = (L) => L.cgrid || {};
+const cBar = (t) => cgrid(t) && t.contentGrid.bar !== 'off';
+const barOf = (L) => (L.cgrid && L.cgrid.bar) || {};
 
 // Each control edits one path of the theme model.
 export const GROUPS = [
@@ -86,6 +92,40 @@ export const GROUPS = [
     ['list.counterHide', 'range', 'Counter hides after, s', [0, 5, 0.5], null, '0 keeps the "3 / 12" counter shown; otherwise it disappears this long after each move.'],
     ['boxart.listWidth', 'range', 'List width beside box art', [240, 480, 4]],
   ]],
+  ['Content list', [
+    ['contentGrid.layout', 'seg', 'Layout', [['list', 'List'], ['tiles', 'Tiles'], ['labels', 'Labels']], null,
+      'How Explore shows a level of folders (the systems at the top), and Collections and History as well: a list, tiles with a picture per system folder, or one column of centred labels. The console shows a grid only on levels that hold folders, or on levels of games when its Content Grid Mode (Interface Options) is on; a folder with a .nogrid file in it stays a list. Written as [grid] in muxplore.ini, muxcollect.ini and muxhistory.ini.'],
+    ['contentGrid.cols', 'range', 'Columns', [1, 6, 1], cTiles],
+    ['contentGrid.rows', 'range', 'Rows', [1, 5, 1], cTiles,
+      'One row or one column with an odd number of cells is a carousel on the console: the focused item stays in the middle cell and the list wraps round it, so a short list repeats.'],
+    ['contentGrid.lines', 'range', 'Rows', [3, 13, 1], cLabels,
+      'An odd number of rows is a carousel on the console: the focused name stays in the middle row and the list wraps round it, so a short list repeats. An even number scrolls like a list.'],
+    ['contentGrid.cellW', 'auto', 'Cell width', [48, 620, 2, (t, L) => cgridOf(L).cellW], cgrid, 'CELL_WIDTH, shared by focused and other cells.'],
+    ['contentGrid.cellH', 'auto', 'Cell height', [48, 400, 2, (t, L) => cgridOf(L).cellH], cTiles, 'CELL_HEIGHT, shared by focused and other cells. A tile is at least 48 px tall, so its picture is at least 24 px.'],
+    ['contentGrid.cellH', 'auto', 'Row height', [32, 400, 2, (t, L) => cgridOf(L).cellH], cLabels, 'CELL_HEIGHT, shared by focused and other rows.'],
+    ['contentGrid.gap', 'range', 'Space between tiles', [0, 40, 1], cTiles],
+    ['contentGrid.lineGap', 'range', 'Space between rows', [0, 20, 1], cLabels],
+    ['contentGrid.radius', 'range', 'Cell radius', [0, 60, 1], cgrid],
+    ['contentGrid.border', 'range', 'Frame width', [0, 8, 1], cgrid, 'The focused cell\'s frame (CELL_BORDER_WIDTH, shared with the other cells, which show it only when their frame is given an opacity).'],
+    ['contentGrid.cellAlpha', 'range', 'Cell fill', [0, 255, 5], cgrid],
+    ['contentGrid.labels', 'seg', 'Labels', [['below', 'Under pictures'], ['none', 'None']], cTiles,
+      'None: the cells show only their pictures, centred; the drawn tiles carry a short name. Under pictures: the picture leaves room for two lines of label, or one in low cells; a longer name wraps upwards over the picture, as on the console.'],
+    ['contentGrid.labels', 'gridWarn', '', null, cTiles],
+    ['contentGrid.textPad', 'auto', 'Label from bottom', [0, 120, 1, (t, L) => cgridOf(L).textPad], (t) => cLabels(t) || (cTiles(t) && t.contentGrid.labels === 'below'), 'CELL_TEXT_PADDING_BOTTOM: labels are centred across and sit at the bottom of the cell; a name too long for one line wraps upwards.'],
+    ['contentGrid.bar', 'seg', 'Name bar', [['off', 'Off'], ['bottom', 'Above the footer'], ['top', 'Under the header']], cgrid,
+      'The focused folder\'s name in a bar of its own (CURRENT_ITEM_LABEL), as the console shows it: the name Friendly Folder Names gives it, cut with dots when it is too long (it never scrolls). It helps where the cells show no names. The grid makes room for it.'],
+    ['contentGrid.barW', 'auto', 'Bar width', [80, 640, 2, (t, L) => barOf(L).w], cBar],
+    ['contentGrid.barH', 'auto', 'Bar height', [20, 120, 1, (t, L) => barOf(L).h], cBar],
+    ['contentGrid.barRadius', 'auto', 'Bar radius', [0, 60, 1, (t, L) => barOf(L).radius], cBar],
+    ['contentGrid.barBorder', 'range', 'Bar frame width', [0, 8, 1], cBar],
+    ['contentGrid.barAlign', 'seg', 'Name in the bar', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], cBar],
+    ['contentGrid.apps', 'check', 'Applications as labels too', null, cLabels,
+      'Also writes the grid into muxapp.ini. Applications are a grid whenever the theme gives them one, with or without folders.'],
+    ['contentGrid.builtin', 'check', 'Built-in system tiles', null, cTiles,
+      'A tile drawn by musth for each system muOS knows, written under its catalogue name (catalogue/Folder/grid/<system>.png), so it shows on every folder assigned to that system, whatever the folder is called. Off: only the default tile and your own pictures.'],
+    ['contentGrid.own', 'tileOwn', 'Your pictures', null, cTiles,
+      'A picture of your own for a folder or system name you type. The console takes a picture named after the folder first, then one named after the system the folder is assigned to, then the default; "default" replaces the default tile.'],
+  ]],
   ['Main menu', [
     ['launcher.layout', 'seg', 'Layout', [['list', 'List'], ['grid', 'Grid 4×2'], ['row', 'Row'], ['rail', 'Rail'], ['pictures', 'Pictures']], null,
       'Pictures: eight full-screen pictures, one per item, drawn by musth from a template or your own; the console shows the focused item\'s picture over an invisible list.'],
@@ -131,6 +171,8 @@ export const GROUPS = [
       'muOS shows the screen title only when Interface Options asks for it; a theme cannot switch it on.'],
     ['preview.bluetooth', 'check', 'Bluetooth icon', null, null,
       'The console shows it before the battery when Interface Options shows it and Bluetooth is on; a theme cannot switch it on.'],
+    ['preview.contentGames', 'check', 'Content list: a folder of games', null, (t) => t.contentGrid.layout !== 'list',
+      'With a content grid the Content list screen shows the folders at the top of Explore, as a grid. This shows a folder of games instead, which the console shows as a list unless its Content Grid Mode is on.'],
     ['preview.network', 'check', 'Wi-Fi icon', null, null,
       'The console shows it before the battery when Interface Options shows it and Wi-Fi is on; a theme cannot switch it on.'],
   ]],
@@ -176,6 +218,14 @@ export const EDITORS = {
     'Radius, size and frame width are shared with the other cells; 2606.0 has one key for each.'],
   cellIcon: ['Menu icons', ['launcher.iconSize', 'icons.set', 'icons.stroke', 'geo.cellIconTop']],
   nameLabel: ['Name label', ['launcher.labels', 'font.panel', 'geo.labelWidth', 'geo.labelHeight', 'geo.labelRadius', 'geo.labelBorder']],
+  tile: ['Content cells', ['contentGrid.layout', 'contentGrid.cols', 'contentGrid.rows', 'contentGrid.lines', 'contentGrid.cellW', 'contentGrid.cellH', 'contentGrid.gap', 'contentGrid.lineGap', 'contentGrid.radius', 'contentGrid.border', 'contentGrid.cellAlpha', 'font.panel'],
+    'Size, radius and frame width are shared by focused and other cells; the grid is centred between the header and the footer. The labels use the menu label size (FONT_PANEL_SIZE), as the main menu\'s do.'],
+  tileFocus: ['Focused cell', ['list.focusFill', 'contentGrid.radius', 'contentGrid.border'],
+    'Radius, size and frame width are shared with the other cells. The focused cell shows its focused picture in place of the normal one.'],
+  tileBar: ['Name bar', ['contentGrid.bar', 'contentGrid.barW', 'contentGrid.barH', 'contentGrid.barRadius', 'contentGrid.barBorder', 'font.panel'],
+    'The focused item\'s name, in the menu label size (FONT_PANEL_SIZE). It sits over the cells and under the header, footer and counter; the grid makes room for it.'],
+  tilePicture: ['Cell pictures', ['contentGrid.builtin', 'contentGrid.own'],
+    'Pictures musth draws, or your own, written at the size of the picture box (the cell inside its frame, less the label). The console shows them at their own size unless its Glyph Sizes set a size for grids.'],
   ovMessage: ['Message box', ['geo.msgRadius', 'font.list'],
     'Notices and toasts, and the "saved" kind of message. The border takes the success, warning or error colour for notices of that level. Width (screen minus 25 px), place (5 px above the footer) and border width (2 px) are fixed in 2606.0; it uses the list font.'],
   ovHelp: ['Help window', ['geo.helpRadius', 'font.list'],
@@ -224,6 +274,10 @@ export const TEXT = {
   focusItem: [LIST_TEXT, LIST_NOTE],
   counter: [['geo.counterAlign', 'geo.counterSide', 'geo.counterTop', 'geo.counterPad'],
     'The badge is as big as its text, so the text is always centred in it; these move the badge.'],
+  tileBar: [['contentGrid.barAlign'],
+    'The name is centred up and down in the bar (2 px up, fixed in 2606.0) and cut with dots when it is too long; it never scrolls.'],
+  tile: [['contentGrid.labels', 'contentGrid.textPad'],
+    'Labels are always centred at the bottom of the cell and wrap upwards (fixed in 2606.0); the side padding is 6 px.'],
   cell: [['geo.cellTextPadBottom', 'geo.cellTextPadSide'],
     'Labels under icons are always centred at the bottom of the cell (fixed in 2606.0); these keep them off the bottom and sides. Shown when labels are under the icons.'],
   nameLabel: [['geo.labelTextAlign', 'geo.labelPadLeft', 'geo.labelPadRight', 'geo.labelPadTop', 'geo.labelPadBottom', 'geo.labelOffsetX', 'geo.labelOffsetY'],

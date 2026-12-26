@@ -69,7 +69,7 @@ function storedZlib(raw) {
 
 // A W x H PNG data URL (a plain diagonal ramp), for the picture kinds and
 // icons of one's own.
-function rampPng(W = 640, H = 480) {
+export function rampPng(W = 640, H = 480) {
   const raw = Buffer.alloc((W * 3 + 1) * H);
   for (let y = 0; y < H; y++) {
     raw[y * (W * 3 + 1)] = 0;

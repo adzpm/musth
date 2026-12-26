@@ -13,6 +13,7 @@ import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
 import { wavRebuild, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
 import { SET_IDS, TUNE_IDS, SOUND_DEFAULTS, soundSettings, soundWav } from './sfx.js';
 import { FONTS } from './fonts.js';
+import { GRID_LAYOUTS, cleanOwnTiles, tileFiles, isCarousel, BLANK_SVG } from './tiles.js';
 import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
 export const SCREEN = { w: 640, h: 480 };
@@ -207,6 +208,35 @@ function cleanScreens(v) {
   return out;
 }
 
+export function defaultContentGrid() {
+  return { layout: 'list', cols: 3, rows: 2, lines: 9, cellW: null, cellH: null, gap: 8, lineGap: 2, radius: 10, border: 2, cellAlpha: 255, labels: 'below', textPad: null, apps: false, builtin: true, own: {}, ...defaultGridBar() };
+}
+// The name bar (CURRENT_ITEM_LABEL): off, above the footer or under the
+// header (and counter); its size, corners, frame and text alignment. These
+// came after the grid: a theme saves only the ones it changed.
+export function defaultGridBar() {
+  return { bar: 'off', barW: null, barH: null, barRadius: null, barBorder: 0, barAlign: 'center' };
+}
+// Ranges of the content grid's numbers; the ones in GRID_AUTO may be null.
+export const GRID_RANGES = {
+  cols: [1, 6], rows: [1, 5], lines: [3, 13], cellW: [48, 620], cellH: [32, 400], gap: [0, 40], lineGap: [0, 20], radius: [0, 60], border: [0, 8], cellAlpha: [0, 255], textPad: [0, 120],
+  barW: [80, 640], barH: [20, 120], barRadius: [0, 60], barBorder: [0, 8],
+};
+const GRID_AUTO = new Set(['cellW', 'cellH', 'textPad', 'barW', 'barH', 'barRadius']);
+function cleanGridValue(key, v, def) {
+  if (key === 'layout') return GRID_LAYOUTS.includes(v) ? v : def;
+  if (key === 'labels') return v === 'below' || v === 'none' ? v : def;
+  if (key === 'bar') return ['off', 'bottom', 'top'].includes(v) ? v : def;
+  if (key === 'barAlign') return ['left', 'center', 'right'].includes(v) ? v : def;
+  if (key === 'apps' || key === 'builtin') return Boolean(v);
+  if (key === 'own') return cleanOwnTiles(v);
+  if (GRID_AUTO.has(key) && (v === null || v === '')) return null;
+  const n = Number(v);
+  if (!GRID_RANGES[key] || v === null || v === '' || !Number.isFinite(n)) return def;
+  const [lo, hi] = GRID_RANGES[key];
+  return Math.min(hi, Math.max(lo, Math.round(n)));
+}
+
 export const DEFAULT_THEME = {
   format: 'musth',
   version: 1,
@@ -254,6 +284,14 @@ export const DEFAULT_THEME = {
   // its fill form. A file without them is a musth-icon theme.
   icons: { stroke: 1.75, tint: true, custom: {}, set: 'musth', buttons: 'disc', focusFill: false },
   boxart: { listWidth: 380 },
+  // The content lists as a grid (web/tiles.js): 'list' keeps them lists,
+  // 'tiles' shows cols x rows tiles with a picture per system folder,
+  // 'labels' one column of `lines` centred labels (`lineGap` apart; tiles
+  // are `gap` apart). Cell sizes null are worked out from the counts;
+  // textPad null likewise. own: { name: PNG
+  // data URL } pictures of one's own, by the folder or system name the
+  // console looks up.
+  contentGrid: defaultContentGrid(),
   // Boot logo, charge, reboot and shutdown pictures, theme sounds (the
   // built-in set and its controls) and your own WAVs.
   boot: defaultBoot(),
@@ -523,6 +561,29 @@ Object.assign(SLOTS, {
   'deco.frame': { part: 'decoFrame', label: 'Frame', def: { slot: 'focusItem.mark' } },
   'deco.text': { part: 'decoText', label: 'Text', def: { slot: 'item.disabled' } },
 });
+// The content grid's cells (web/tiles.js): each starts from the list part
+// with the same role, so a theme gets tiles in its own colours.
+Object.assign(SLOTS, {
+  'tile.fill': { part: 'tile', label: 'Fill', def: { slot: 'cell.fill' } },
+  'tile.fillEnd': { part: 'tile', label: 'Fill, bottom', def: { slot: 'tile.fill' } },
+  'tile.text': { part: 'tile', label: 'Label', def: { slot: 'item.text' } },
+  'tile.mark': { part: 'tile', label: 'Frame', def: { slot: 'item.mark' } },
+  'tile.markAlpha': { part: 'tile', label: 'Frame opacity', link: 'hidden', alpha: true, from: () => 0 },
+  'tile.ink': { part: 'tilePicture', label: 'Drawn tiles', def: { slot: 'listIcon.normal' } },
+  'tileFocus.fill': { part: 'tileFocus', label: 'Fill', def: { slot: 'focusItem.fill' } },
+  'tileFocus.fillEnd': { part: 'tileFocus', label: 'Fill, bottom', def: { slot: 'tileFocus.fill' } },
+  'tileFocus.fillAlpha': { part: 'tileFocus', label: 'Fill opacity', link: 'Focus fill', alpha: true, from: (t) => t.list.focusFill },
+  'tileFocus.text': { part: 'tileFocus', label: 'Label', def: { slot: 'focusItem.text' } },
+  'tileFocus.mark': { part: 'tileFocus', label: 'Frame', def: { slot: 'focusItem.mark' } },
+  'tileFocus.ink': { part: 'tilePicture', label: 'Drawn tiles, focused', def: { slot: 'listIcon.focus' } },
+  // The name bar of the focused item.
+  'tileBar.text': { part: 'tileBar', label: 'Text', def: { slot: 'tileFocus.text' } },
+  'tileBar.fill': { part: 'tileBar', label: 'Fill', def: { slot: 'tileFocus.fill' } },
+  'tileBar.fillEnd': { part: 'tileBar', label: 'Fill, bottom', def: { slot: 'tileBar.fill' } },
+  'tileBar.fillAlpha': { part: 'tileBar', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.contentGrid.cellAlpha },
+  'tileBar.border': { part: 'tileBar', label: 'Frame', def: { slot: 'tileFocus.mark' } },
+  'tileBar.borderAlpha': { part: 'tileBar', label: 'Frame opacity', link: 'opaque', alpha: true, from: () => 255 },
+});
 // Boot logo, charge, reboot and shutdown pictures (scene.js SPLASH).
 Object.assign(SLOTS, {
   'boot.background': { part: 'bootBackdrop', label: 'Top', def: { slot: 'screen.background' } },
@@ -721,6 +782,7 @@ export function mediaOf(t) {
   }
   for (const b of Object.values(t.boot || {})) if (b && b.image) out.push(b.image);
   for (const url of Object.values(t.sounds || {})) out.push(url);
+  for (const url of Object.values((t.contentGrid && t.contentGrid.own) || {})) out.push(url);
   if (t.font && t.font.own) out.push(t.font.own);
   return out;
 }
@@ -757,6 +819,7 @@ export function normalize(input) {
         }
       } else if (typeof def[key] === 'boolean') def[key] = Boolean(v);
       else if (group === 'menu') def[key] = cleanMenuValue(key, v, def[key]);
+      else if (group === 'contentGrid') def[key] = cleanGridValue(key, v, def[key]);
       else if (key === 'id') def[key] = v === 'own' ? 'own' : fontById(String(v)).id;
       else if (path === 'font.own') def[key] = ownFontInfo(v) instanceof Error ? '' : v;
       else if (path === 'font.charge') def[key] = v === 'own' || v === '' ? v : fontById(String(v)).id;
@@ -777,6 +840,10 @@ export function normalize(input) {
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  // Tiles are at least MIN_TILE across and down (labels may be lower).
+  if (out.contentGrid.layout === 'tiles') {
+    for (const k of ['cellW', 'cellH']) if (out.contentGrid[k] !== null && out.contentGrid[k] < MIN_TILE) out.contentGrid[k] = MIN_TILE;
+  }
   if (!out.font.own) {
     if (out.font.id === 'own') out.font.id = fontById('').id;
     if (out.font.charge === 'own') out.font.charge = '';
@@ -1115,8 +1182,116 @@ export function layout(t) {
     };
   }
   if (L.grid) adjustGrid(t, L);
+  L.cgrid = contentGridLayout(t, hh, fh, L.counter);
   return L;
 }
+
+// The content grid's numbers (web/tiles.js), or null while the content
+// lists stay lists. The grid panel is a child of the screen placed at
+// LOCATION_X/Y (common/ui/common.c create_grid_panel); its columns are
+// COLUMN_WIDTH wide and its rows ROW_HEIGHT tall, with no padding between
+// them, and each cell (CELL_WIDTH x CELL_HEIGHT) is centred in its track
+// (CELL_COLUMN_ALIGN and CELL_ROW_ALIGN 1, LV_GRID_ALIGN_CENTER), so `gap`
+// is the room between two cells. musth centres the grid in the room
+// between the header and the footer, below the counter when the counter
+// sits at the top (Explore shows it on folders too, by default; its height
+// is worked out without the font, from the list size). The picture box `pic` is the size of
+// the pictures musth writes: the cell inside its frame, less a margin, and
+// with labels less the label's line and paddings. A label is one line of
+// the panel font tall (about 1.25 times its size, worked out without the
+// font), at CELL_TEXT_PADDING_BOTTOM above the bottom of the cell's inside.
+function contentGridLayout(t, hh, fh, counter) {
+  const g = t.contentGrid;
+  if (!g || g.layout === 'list') return null;
+  const { w: W, h: H } = SCREEN;
+  const tiles = g.layout === 'tiles';
+  const counterH = Math.round(t.font.list * 1.25) + 2 * (counter.pad + counter.border);
+  const under = counter.top < hh + 40 ? Math.max(hh + 2, counter.top + counterH + 4) : hh + 2;
+  // The name bar takes its height (plus 8) from the room: above the footer,
+  // or under the header and counter.
+  const barH = g.bar === 'off' ? 0 : g.barH ?? t.font.panel + 16;
+  const top = g.bar === 'top' ? under + barH + 6 : under;
+  const availH = H - fh - 2 - top - (g.bar === 'bottom' ? barH + 8 : 0);
+  const cols = tiles ? g.cols : 1;
+  const rows = tiles ? g.rows : g.lines;
+  // A tile is never smaller than MIN_TILE across or down (the space between
+  // tiles gives way first), so its picture box is never under MIN_PICTURE.
+  const least = tiles ? MIN_TILE : 16;
+  const gap = Math.min(tiles ? g.gap : g.lineGap, Math.max(0, Math.floor(availH / rows) - least));
+  const side = tiles ? 12 : Math.max(12, t.list.margin);
+  const vpad = tiles ? 6 : 0;
+  const most = (room, n) => Math.floor(room / n) - gap;
+  const cellW = Math.max(least, Math.min(g.cellW ?? most(W - 2 * side, cols), most(W, cols)));
+  const cellH = Math.max(least, Math.min(g.cellH ?? most(availH - 2 * vpad, rows), most(availH, rows)));
+  const colW = cellW + gap;
+  const rowH = cellH + gap;
+  const border = Math.min(g.border, Math.floor(Math.min(cellW, cellH) / 4));
+  const textLine = Math.round(t.font.panel * 1.25);
+  const textPad = g.textPad ?? (tiles ? 6 : Math.max(0, Math.floor((cellH - 2 * border - textLine) / 2)));
+  // With labels under the pictures the box leaves room for two lines of
+  // label (a long name wraps upwards), else for one; when even one line
+  // leaves less than MIN_PICTURE, the labels are left out (and the page
+  // says so).
+  let labels = !tiles || g.labels === 'below';
+  let labelLines = 0;
+  let labelsDropped = false;
+  const imagePadTop = 6;
+  const room = cellH - 2 * border - imagePadTop - textPad;
+  if (tiles && labels) {
+    labelLines = room - 2 * textLine >= MIN_PICTURE ? 2 : room - textLine >= MIN_PICTURE ? 1 : 0;
+    if (!labelLines) {
+      labels = false;
+      labelsDropped = true;
+    }
+  }
+  // The margin round a picture gives way down to 0 before the box goes
+  // under MIN_PICTURE.
+  const inset = (n) => Math.max(0, Math.min(6, Math.floor((n - 2 * border - MIN_PICTURE) / 2)));
+  const pic = tiles
+    ? {
+        w: cellW - 2 * border - 2 * inset(cellW),
+        h: labels ? room - labelLines * textLine : cellH - 2 * border - 2 * inset(cellH),
+      }
+    : null;
+  // The name bar (common/ui/common.c create_grid_panel; the same object as
+  // the main menu's name label, ui_pnl_grid_current_item): a child of the
+  // screen aligned by CURRENT_ITEM_LABEL_ALIGNMENT, here BOTTOM_MID (5) a
+  // few pixels above the footer or TOP_MID (2) under the header and
+  // counter, as wide as the grid unless set. Its text is the focused item's
+  // shown name (muxplore.c, muxcollect.c and muxhistory.c set it on every
+  // move, muxapp.c the app's name), in the panel font, centred in the bar's
+  // inside (inside its frame and paddings) and 2 px up, cut with dots when
+  // too long (LV_LABEL_LONG_DOT, set by create_grid_panel whatever
+  // CURRENT_ITEM_LABEL_LABEL_LONG_MODE says; it never scrolls). It is drawn
+  // over the cells, under the header, the footer and the counter (the order
+  // the frontend creates them in, common.c init_ui_common_screen).
+  const bar = g.bar === 'off' ? null : {
+    align: g.bar === 'top' ? 2 : 5,
+    textAlign: { left: 1, center: 2, right: 3 }[g.barAlign],
+    w: Math.min(W, g.barW ?? (tiles ? cols * colW - gap : cellW)),
+    h: barH,
+    offsetX: 0,
+    offsetY: g.bar === 'top' ? under + 2 : -(fh + 4),
+    radius: g.barRadius ?? Math.min(g.radius, Math.floor(barH / 2)),
+    border: Math.min(g.barBorder, Math.floor(barH / 4)),
+    padLeft: 8, padRight: 8, padTop: 0, padBottom: 0,
+  };
+  return {
+    layout: g.layout, tiles, cols, rows, gap, cellW, cellH, colW, rowH, bar,
+    x: Math.floor((W - cols * colW) / 2),
+    y: top + Math.floor((availH - rows * rowH) / 2),
+    radius: Math.min(g.radius, Math.floor(Math.min(cellW, cellH) / 2)),
+    border, labels, labelLines, labelsDropped, textLine, textPad, textPadSide: 6,
+    imagePadTop: tiles && labels ? imagePadTop : 0, pic,
+    carousel: isCarousel(cols, rows),
+    // [grid] NAVIGATION_TYPE: 2 for tiles (left and right step, up and down
+    // jump a row, after the axis swap), 0 for labels (up and down step).
+    nav: tiles ? 2 : 0,
+  };
+}
+// The smallest tile and picture box the layout makes.
+export const MIN_TILE = 48;
+export const MIN_PICTURE = 24;
 
 // The quick editor's grid and name-label values, applied on top of the
 // layout worked out above.
@@ -1551,6 +1726,86 @@ export function launchIni(t, motion = motionOn(t)) {
   return bg + section('grid', pairs) + '\n';
 }
 
+// The content grid for one module (web/tiles.js; the frontend's rules are
+// there and at contentGridLayout): every [grid] key, so nothing falls back
+// to the compiled defaults. The cells take the tile parts' colours; with
+// tiles the normal picture shows at full opacity and the focused one
+// replaces it (CELL_FOCUS_IMAGE_ALPHA 0, so the normal picture is not
+// drawn under the focused one); with labels no picture shows. The name bar
+// (CURRENT_ITEM_LABEL) is invisible unless the theme asks for it (see
+// contentGridLayout's bar). [glyph] GRID 0 keeps PNG
+// pictures at their own size.
+// The name bar's keys, every one of them, so nothing falls back to the
+// compiled defaults (a 5 px frame, shadows 10 px off).
+function barPairs(t, b) {
+  return [
+    ['CURRENT_ITEM_LABEL_ALIGNMENT', b.align], ['CURRENT_ITEM_LABEL_WIDTH', b.w], ['CURRENT_ITEM_LABEL_HEIGHT', b.h],
+    ['CURRENT_ITEM_LABEL_OFFSET_X', b.offsetX], ['CURRENT_ITEM_LABEL_OFFSET_Y', b.offsetY],
+    ['CURRENT_ITEM_LABEL_RADIUS', b.radius], ['CURRENT_ITEM_LABEL_BORDER_WIDTH', b.border],
+    ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'tileBar.border'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', b.border ? col(t, 'tileBar.borderAlpha') : 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'tileBar.fill'))], ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', col(t, 'tileBar.fillAlpha')],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'tileBar.fillEnd'))],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_START', 0], ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_STOP', 255],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'tileBar')],
+    ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+    ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
+    ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
+    ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'tileBar.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', 255],
+    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', b.textAlign], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', b.padTop], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', b.padBottom],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', b.padLeft], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', b.padRight],
+  ];
+}
+
+export function gridIni(t) {
+  const L = layout(t);
+  const g = L.cgrid;
+  if (!g) return '';
+  const textAlpha = g.labels ? 255 : 0;
+  const imageAlpha = g.tiles ? 255 : 0;
+  const pairs = [
+    ['NAVIGATION_TYPE', g.nav],
+    ['BACKGROUND', ini(col(t, 'screen.background'))], ['BACKGROUND_ALPHA', 0],
+    ['ALIGNMENT', 0], ['ALIGNMENT_X_OFFSET', 0], ['ALIGNMENT_Y_OFFSET', 0],
+    ['LOCATION_X', g.x], ['LOCATION_Y', g.y],
+    ['COLUMN_COUNT', g.cols], ['COLUMN_WIDTH', g.colW], ['COLUMN_PADDING', 0],
+    ['ROW_COUNT', g.rows], ['ROW_HEIGHT', g.rowH], ['ROW_PADDING', 0],
+    ['CELL_COLUMN_ALIGN', 1], ['CELL_ROW_ALIGN', 1],
+    ['CELL_WIDTH', g.cellW], ['CELL_HEIGHT', g.cellH],
+    ['CELL_RADIUS', g.radius], ['CELL_BORDER_WIDTH', g.border],
+    ['CELL_SHADOW', '000000'], ['CELL_SHADOW_WIDTH', 0], ['CELL_SHADOW_X_OFFSET', 0], ['CELL_SHADOW_Y_OFFSET', 0],
+    ['CELL_IMAGE_PADDING_TOP', g.imagePadTop],
+    ['CELL_TEXT_PADDING_BOTTOM', g.textPad], ['CELL_TEXT_PADDING_SIDE', g.textPadSide], ['CELL_TEXT_LINE_SPACING', 0],
+    ['CELL_DEFAULT_BACKGROUND', ini(col(t, 'tile.fill'))], ['CELL_DEFAULT_BACKGROUND_ALPHA', t.contentGrid.cellAlpha],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'tile.fillEnd'))],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_START', 0], ['CELL_DEFAULT_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_DEFAULT_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'tile')],
+    ['CELL_DEFAULT_BORDER', ini(col(t, 'tile.mark'))], ['CELL_DEFAULT_BORDER_ALPHA', col(t, 'tile.markAlpha')],
+    ['CELL_DEFAULT_IMAGE_ALPHA', imageAlpha],
+    ['CELL_DEFAULT_IMAGE_RECOLOUR', ini(col(t, 'tile.ink'))], ['CELL_DEFAULT_IMAGE_RECOLOUR_ALPHA', 0],
+    ['CELL_DEFAULT_TEXT', ini(col(t, 'tile.text'))], ['CELL_DEFAULT_TEXT_ALPHA', textAlpha],
+    ['CELL_FOCUS_BACKGROUND', ini(col(t, 'tileFocus.fill'))], ['CELL_FOCUS_BACKGROUND_ALPHA', col(t, 'tileFocus.fillAlpha')],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'tileFocus.fillEnd'))],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_START', 0], ['CELL_FOCUS_BACKGROUND_GRADIENT_STOP', 255],
+    ['CELL_FOCUS_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'tileFocus')],
+    ['CELL_FOCUS_BORDER', ini(col(t, 'tileFocus.mark'))], ['CELL_FOCUS_BORDER_ALPHA', g.border ? 255 : 0],
+    ['CELL_FOCUS_IMAGE_ALPHA', 0],
+    ['CELL_FOCUS_IMAGE_RECOLOUR', ini(col(t, 'tileFocus.ink'))], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', 0],
+    ['CELL_FOCUS_TEXT', ini(col(t, 'tileFocus.text'))], ['CELL_FOCUS_TEXT_ALPHA', textAlpha],
+    ...(g.bar ? barPairs(t, g.bar) : [
+      ['CURRENT_ITEM_LABEL_ALIGNMENT', 5], ['CURRENT_ITEM_LABEL_WIDTH', 0], ['CURRENT_ITEM_LABEL_HEIGHT', 0],
+      ['CURRENT_ITEM_LABEL_OFFSET_X', 0], ['CURRENT_ITEM_LABEL_OFFSET_Y', 0],
+      ['CURRENT_ITEM_LABEL_RADIUS', 0], ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
+      ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'tile.mark'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
+      ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'tile.fill'))], ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', 0],
+      ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', 0],
+      ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+      ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'tile.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', 0],
+    ]),
+  ];
+  return section('grid', pairs) + '\n\n' + section('glyph', [['GRID', 0]]) + '\n';
+}
+
 export function exploreIni(t) {
   const L = layout(t);
   return (
@@ -1569,7 +1824,12 @@ export function schemeFiles(input, motion) {
     [`${base}/default.ini`]: defaultIni(t, motion ?? motionOn(t)),
     [`${base}/muxlaunch.ini`]: launchIni(t, motion ?? motionOn(t)),
   };
-  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) files[`${base}/${m}.ini`] = exploreIni(t);
+  // The content grid goes into the content lists' files (and Applications'
+  // with labels, when asked for); a theme that keeps lists gets the files
+  // it always got.
+  const grid = gridIni(t);
+  for (const m of ['muxplore', 'muxhistory', 'muxcollect']) files[`${base}/${m}.ini`] = exploreIni(t) + (grid ? '\n' + grid : '');
+  if (grid && t.contentGrid.layout === 'labels' && t.contentGrid.apps) files[`${base}/muxapp.ini`] = grid;
   return files;
 }
 
@@ -1637,7 +1897,7 @@ export function splashJson(t) {
 // same musth.json.
 function trimLater(saved) {
   // Colours of later parts that are still what their defaults work out to.
-  const later = (id) => /^(wall|deco|boot)\./.test(id);
+  const later = (id) => /^(wall|deco|boot|tile|tileFocus|tileBar)\./.test(id);
   const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
   // A later slot may follow another later slot (the boot pictures' bottom
   // colour follows their top colour): a link is left out only if the file
@@ -1663,6 +1923,10 @@ function trimLater(saved) {
     else for (const b of Object.values(saved.boot)) b.image = '';
   }
   if (saved.sounds && !Object.keys(saved.sounds).length) delete saved.sounds;
+  // The content grid came later: a theme that keeps its lists saves without
+  // it, whatever its grid controls were left at (they do nothing then).
+  if (saved.contentGrid && (saved.contentGrid.layout === 'list' || JSON.stringify(saved.contentGrid) === JSON.stringify(defaultContentGrid()))) delete saved.contentGrid;
+  if (saved.contentGrid) for (const [k, v] of Object.entries(defaultGridBar())) if (saved.contentGrid[k] === v) delete saved.contentGrid[k];
   // The icon set and its switches, and the header icon size, came later too.
   if (saved.icons) {
     const d = DEFAULT_THEME.icons;
@@ -1764,6 +2028,20 @@ export function themeEntries(input, assets = {}) {
     }
   }
 
+  // The content grid's pictures (web/tiles.js tileFiles), drawn by the page
+  // at their tile size, a drawn tile or one's own picture drawn again
+  // (assets.tiles: { file: PNG bytes }), never passed on as stored; and the
+  // labels layout's transparent focused picture, a fixed SVG.
+  for (const f of tileFiles(t)) {
+    if (f.blank) {
+      add(f.file, BLANK_SVG);
+      continue;
+    }
+    const bytes = assets.tiles && assets.tiles[f.file];
+    if (!bytes) throw new Error('The content grid\'s tiles are drawn by the page (export from the builder page).');
+    add(f.file, bytes);
+  }
+
   // Icons: built-in line icons as white SVG the frontend recolours, or, with
   // tinting off, drawn in their final colour. A user icon replaces the file
   // under the same name; .svg is looked up before .png, so only one is shipped.
@@ -1856,6 +2134,7 @@ export function themeEntries(input, assets = {}) {
   // The pictures themselves are in the archive; the settings file stays small.
   saved.menu.own = {};
   saved.menu.backdrop = '';
+  if (saved.contentGrid) saved.contentGrid.own = {};
   trimLater(saved);
   add('musth.json', JSON.stringify(saved, null, 2) + '\n');
   return entries;
