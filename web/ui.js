@@ -5,14 +5,14 @@
 // these on the page.
 
 import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
-import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter } from './render.js';
+import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole } from './render.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
 import { drawScreen as composeScreenOn } from './compose.js';
 import { composeMenuPicture, composeWallpaper, composeWall, composeSplash, exportMedia, exportEntries, encodePicture } from './pictures.js';
 import { MENU_ITEMS, ITEM_TEXT, TEXT_LIMITS, TEMPLATES, navMove, navWarning, DECOR, SPLASH, SPLASH_ROLES } from './scene.js';
 import { SOUNDS } from './wav.js';
-import { MAX_FONT_BYTES } from './ttf.js';
+import { MAX_FONT_BYTES, fontInfo } from './ttf.js';
 import { fontById } from './fonts.js';
 import { makeZip } from './zip.js';
 import { makeMp4, mp4VideoCodec } from './mp4.js';
@@ -25,6 +25,7 @@ import { createHistory } from './history.js';
 import { partReset } from './reset.js';
 import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
 import { rebuildSvg, svgDataUrl, SvgRefused } from './svg-rebuild.js';
+import { consoleAssetStore, pngIconFit } from './console-assets.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
 import { memoRetry, checkPictures, fontHash, draftFontDecision, rememberFontAnswer } from './media.js';
@@ -589,7 +590,7 @@ function motionPhase(t) {
 // and return the hit regions in 640x480 coordinates. `live` adds what only
 // the main preview shows: the moving background, scrolling names and the
 // counter hiding.
-export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false } = {}) {
+export async function draw(canvas, { t = state.theme, screen = state.screen, overlay = state.overlay, focus, scale = 1, live = false, console: withConsole = true } = {}) {
   const [font, customIcons, wallpaper, menuImages, wallImages, bootImages, chargeFont] = await Promise.all([loadThemeFont(t), customIconMap(t), wallpaperCanvas(t), menuImageMap(t), wallImageMap(t), bootImageMap(t), t.font.charge ? loadThemeFont(t, 'charge') : null]);
   // The screen is drawn at 640x480 into a frame of its own, the console's
   // way (web/exact/), and then shown at `scale`.
@@ -632,15 +633,18 @@ export async function draw(canvas, { t = state.theme, screen = state.screen, ove
     }
     markDrawing(true);
   }
+  // A connected console's settings and own files, for this frame only (the
+  // exported pictures are composed without them, by compose.js).
+  const shown = applyConsole(t, env, withConsole ? consoleView() : null);
   try {
     env.pictures = await framePictures(t, screen, overlay, env.focus, { font, wp: wallpaper, wallImages, bootImages });
-    drawScreen(frame, t, screen, env);
+    drawScreen(frame, shown, screen, env);
     frame.toCanvas(canvas, scale);
     regions.notes = [...frame.notes];
   } catch (e) {
     // Never a blank preview: the classic drawing, with a note.
     regions.length = 0;
-    await composeFallback(canvas, t, screen, overlay, env, scale);
+    await composeFallback(canvas, shown, screen, overlay, env, scale);
     regions.notes = [`This screen could not be drawn the console’s way (${String((e && e.message) || e).slice(0, 80)}); the classic drawing is shown.`];
   } finally {
     if (live) markDrawing(false);
@@ -1874,6 +1878,62 @@ export async function checkConsole() {
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
   emit('console');
+  consoleStore.update(next);
+}
+
+// ---------------------------------------------------------------- the console's own files
+
+// The console's own fonts and icons (assets in console-rules.json), for the
+// preview only: kept in memory by console-assets.js, tied to the connection
+// they were read on. They are never put in the theme, the draft, an export
+// or a saved file, and never sent anywhere; they are dropped when the
+// console goes away, is forgotten or is replaced.
+const consoleStore = consoleAssetStore({ transport, wanted: (s) => wantedAssets(s), accept: (...a) => acceptAsset(...a), changed: () => emit('preview') });
+export const consoleAssets = consoleStore.assets;
+
+// The level of the preview's volume and brightness bars (60 %), as the
+// frontend names its icons (common/ui/common.c, progress_glyph).
+export const BAR_LEVEL = 2;
+
+// What the preview needs: the system font in System font mode, the font
+// of the passcode digits, and the two bar icons.
+export function wantedAssets(s) {
+  const want = ['font-default', `bar-volume-${BAR_LEVEL}`, `bar-bright-${BAR_LEVEL}`];
+  if (s.font === '2') want.unshift('font-system');
+  return want;
+}
+
+// A pulled file as the page accepts it, or an Error: a font as an own font
+// is checked, an SVG is rebuilt as an own icon is; a PNG must be no larger
+// than the screen by its header, and is kept redrawn at the size used.
+export async function acceptAsset(name, kind, bytes) {
+  try {
+    if (name.startsWith('font-')) {
+      fontInfo(bytes);
+      return { kind, bytes };
+    }
+    if (bytes.length > MAX_ICON_BYTES) throw new Error('it is larger than an icon may be');
+    if (kind === 'svg') {
+      // Rebuilt as an icon of one's own is (svg-rebuild.js): only the
+      // rebuilt form is kept and drawn.
+      return { kind, svg: rebuildSvg(new TextDecoder('utf-8', { fatal: true }).decode(bytes)).svg };
+    }
+    // A PNG: its size read from the header before anything is decoded
+    // (console-assets.js pngIconFit), and kept at the size the preview uses.
+    const fit = pngIconFit(bytes, SCREEN);
+    if (fit instanceof Error) throw fit;
+    const blob = new Blob([bytes], { type: 'image/png' });
+    const img = fit.scaled ? await createImageBitmap(blob, { resizeWidth: fit.w, resizeHeight: fit.h, resizeQuality: 'high' }) : await createImageBitmap(blob);
+    return { kind, img };
+  } catch (e) {
+    return e instanceof Error ? e : new Error(String(e));
+  }
+}
+
+// What the frame needs from the console, or null when none is connected:
+// its further settings, font mode and the files read from it.
+export function consoleView(s = consoleState.status) {
+  return consoleStore.view(s);
 }
 
 export function consoleLine(s = consoleState.status) {

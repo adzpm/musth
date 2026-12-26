@@ -647,3 +647,68 @@ test('CFF: every operator stb reads, and a font whose subroutines fan out is ref
   assert.equal(tinyTtf(fan, 20).glyph(0x41).w, 1, 'drawn empty, at once');
   assert.ok(performance.now() - t0 < 2000);
 });
+
+test('a connected console: its settings and own files change the frame only, never the theme', async () => {
+  const { drawScreen, fontMetrics, applyConsole, statusPositions } = await import('../web/render.js');
+  const { normalize, layout } = await import('../web/scheme.js');
+  const { fontById } = await import('../web/fonts.js');
+  const t = normalize(JSON.parse(await readFile(join(root, 'web', 'variants', '1-paper.json'), 'utf8')));
+  const before = JSON.stringify(t);
+  const f = fontById(t.font.id);
+  const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+  const sys = new Uint8Array(await readFile(join(root, 'web', 'fonts', 'atkinson', 'AtkinsonHyperlegible-Regular.ttf')));
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>';
+  const render = (con, screen = 'settings', overlay = 'none') => {
+    const env = { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay, focus: 0, showTitle: true, status: {} };
+    const shown = applyConsole(t, env, con);
+    const p = new Painter(640, 480);
+    drawScreen(p, shown, screen, env);
+    return { p, shown, env, notes: [...p.notes] };
+  };
+  const con = (settings = {}, font = '1', fonts = {}, icons = {}) => ({ settings, font, fonts, icons, read: [], refused: [] });
+  const base = render(null);
+  const row = (p, y0, y1, x0 = 0, x1 = 640) => {
+    let n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) n += p.data[(y * 640 + x) * 4] !== base.p.data[(y * 640 + x) * 4] ? 1 : 0;
+    return n;
+  };
+  assert.equal(base.env.console, null);
+  // Clock off and title off: the header loses them; nothing else moves.
+  const L = layout(t);
+  const quiet = render(con({ clock: 0, headerTitle: 0, battery: 2 }));
+  assert.ok(row(quiet.p, 0, L.header.h, 0, 320) > 0);
+  assert.equal(row(quiet.p, L.header.h, 480), 0);
+  assert.match(quiet.notes[0], /Read from the console for this preview, kept in memory only: its settings \(clock off, screen title off, battery as text and an icon\)\./);
+  // Battery as text only: the percentage ends where the icon ended.
+  const p2 = statusPositions(t, L, 40, {}, { icon: false, text: true });
+  const p0 = statusPositions(t, L, 40, {}, { icon: true, text: true });
+  assert.equal(p2.textX + 40 + 2, p0.iconX + L.header.glyph);
+  assert.deepEqual(statusPositions(t, L, 40, { bluetooth: true }, { icon: false, text: false }).icons.map((i) => i.x + p0.size), [640 - L.headerText.statusRight]);
+  // List icons off: the theme's own switch, in a copy.
+  const flat = render(con({ listGlyph: 0 }));
+  assert.equal(flat.shown.list.glyphs, false);
+  assert.equal(t.list.glyphs, true);
+  // System font mode: the console's font at its sizes, its scale applied.
+  const system = render(con({ fontScale: 150, fontHeader: 18 }, '2', { 'font-system': { kind: 'ttf', bytes: sys } }));
+  assert.deepEqual([system.shown.font.header, system.shown.font.list], [27, Math.trunc((t.font.list * 150) / 100)]);
+  assert.equal(system.env.fontBytes, sys);
+  assert.ok(row(system.p, 0, 480) > 0);
+  assert.match(system.notes[0], /its system font/);
+  const missing = render(con({}, '2'));
+  assert.ok(missing.notes.some((n) => /system font, which could not be read/.test(n)));
+  // The bar icon from the console replaces the stand-in, and says so.
+  const bar = render(con({}, '1', {}, { 'bar-volume-2': { kind: 'svg', svg } }), 'main', 'volume');
+  assert.ok(!bar.notes.some((n) => /a stand-in is shown/.test(n)));
+  // ...and is drawn: against an icon that draws nothing, the square shows.
+  assert.ok(!bar.notes.some((n) => /features the preview does not draw/.test(n)), bar.notes.join(' | '));
+  const blank = render(con({}, '1', {}, { 'bar-volume-2': { kind: 'svg', svg: svg.replace(/<path[^>]*\/>/, '') } }), 'main', 'volume');
+  let drawn = 0;
+  for (let i = 0; i < bar.p.data.length; i += 4) if (bar.p.data[i] !== blank.p.data[i] || bar.p.data[i + 1] !== blank.p.data[i + 1] || bar.p.data[i + 2] !== blank.p.data[i + 2]) drawn++;
+  assert.ok(drawn >= 16 * 16, `the console's icon is drawn (${drawn} pixels)`);
+  // Passcode digits in the console's font.
+  const pass = render(con({}, '1', { 'font-default': { kind: 'ttf', bytes: sys } }), 'passcode');
+  assert.ok(pass.notes.some((n) => /where the rollers put them/.test(n)));
+  // The theme is untouched and holds no bytes from the console.
+  assert.equal(JSON.stringify(t), before);
+  for (const r of [quiet, flat, system, bar, pass]) assert.ok(!JSON.stringify(r.shown).includes('"0":'), 'no byte arrays in the theme drawn');
+});

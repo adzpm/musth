@@ -108,7 +108,25 @@ def quote(value):
 
 
 PLACEHOLDER_RE = {k: re.compile(RULES["patterns"][v]) for k, v in RULES["placeholders"].items()}
-FIXED = {"prefix": PREFIX, "themeDir": THEME_DIR, "activeFile": RULES["activeFile"]}
+FIXED = {k: RULES[k] for k in RULES["fixedKeys"]}
+PATTERN_RE = {k: re.compile(v) for k, v in RULES["patterns"].items()}
+SETTING_INT = re.compile(r"[0-9]{1,4}")
+ASSETS = RULES["assets"]["names"]
+# What an asset may be, by the file name the script found it under.
+# Where an asset is copied before it is pulled, what it may be and how
+# large: all from assets in the rules, as web/console-rules.js reads them.
+ASSET_KINDS = {k: tuple(v) for k, v in RULES["assets"]["kinds"].items()}
+
+
+def asset_file(name):
+    """The /tmp file an asset is copied to before it is pulled."""
+    return RULES["assets"]["file"].replace("{name}", name)
+
+
+def asset_limit(name):
+    return int(RULES[RULES["assets"]["limits"]["font" if name.startswith("font-") else "icon"]])
+
+
 RESERVED = set(RULES["reservedFolders"])
 ASCII_INT = re.compile(r"-?[0-9]{1,4}")
 
@@ -216,8 +234,8 @@ def _ascii_strip(s):
 
 
 def parse_status(out):
-    """active, font, and the console's own glyph sizes (statusLines in the
-    rules): any that is not the default overrides the theme, so the console
+    """active, font, the console's own glyph sizes and the further settings
+    (statusLines and settingLines in the rules): any that is not the default overrides the theme, so the console
     can draw icons at another size than the preview. Split on \\n only; the
     active line loses trailing \\r only (folder names may end in spaces),
     the others lose spaces, tabs and \\r; numbers are ASCII digits. The
@@ -232,7 +250,19 @@ def parse_status(out):
         v = values.get(key, "")
         if ASCII_INT.fullmatch(v) and int(v) != RULES["glyphSettings"]["default"]:
             glyphs[part] = int(v)
-    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs}
+    # The further settings (settingLines): integers only as ASCII digits
+    # within their range, text only when it matches its pattern.
+    settings = {}
+    for name, rule in RULES["settingLines"].items():
+        if name == "comment":
+            continue
+        v = values.get(name, "")
+        if "pattern" in rule:
+            if PATTERN_RE[rule["pattern"]].fullmatch(v):
+                settings[name] = v
+        elif SETTING_INT.fullmatch(v) and rule["min"] <= int(v) <= rule["max"]:
+            settings[name] = int(v)
+    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs, "settings": settings}
 
 
 class ConsoleError(Exception):
@@ -272,6 +302,13 @@ class Console:
         self.popen = popen or (subprocess.Popen if runner is subprocess.run else _runner_popen(runner))
         # The one device status() found; every later command goes to it.
         self.serial = None
+        # Which plugging-in of which console that is: a new number when the
+        # device changes or comes back after it was gone. Status answers and
+        # assets carry it, so the page drops what it read from a console that
+        # has since gone.
+        self.link = 0
+        self._linked = None
+        self.transports = {}
 
     @property
     def adb(self):
@@ -280,10 +317,21 @@ class Console:
             self._adb_path = find_adb()
         return self._adb_path
 
-    def _adb(self, *args, timeout=60, check=True):
+    def _pin(self):
+        """How adb is told which device: by adb's transport id when it is
+        known (a console swapped for another with the same serial between two
+        status checks then fails the command instead of being read), else by
+        serial."""
+        tid = self.transports.get(self.serial) if self.serial else None
+        if tid:
+            return ["-t", tid]
+        return ["-s", self.serial] if self.serial else []
+
+    def _adb(self, *args, timeout=60, check=True, pin=None):
         if not self.adb:
             raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
-        pin = ["-s", self.serial] if self.serial and args and args[0] != "devices" else []
+        if pin is None:
+            pin = ["-s", self.serial] if self.serial and args and args[0] != "devices" else []
         try:
             proc = self.run([self.adb, *pin, *args], capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -295,22 +343,30 @@ class Console:
         return proc
 
     def devices(self):
-        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ..."""
-        out = self._adb("devices", timeout=15).stdout
+        """(serial, state) pairs; state is 'device', 'unauthorized', 'offline', ...
+        adb's transport id of each (`devices -l`), new on every reconnect, is
+        kept in self.transports."""
+        out = self._adb("devices", "-l", timeout=15).stdout
         pairs = []
+        self.transports = {}
         for ln in out.splitlines():
-            parts = ln.split("\t")
-            if len(parts) == 2 and not ln.startswith(("*", "List of")):
-                pairs.append((parts[0].strip(), parts[1].strip()))
+            if ln.startswith(("*", "List of")):
+                continue
+            m = re.match(r"^(\S+)\s+(\S+)(.*)$", ln.strip())
+            if not m:
+                continue
+            pairs.append((m.group(1), m.group(2)))
+            t = re.search(r"(?:^|\s)transport_id:([0-9]{1,9})(?:\s|$)", m.group(3))
+            self.transports[m.group(1)] = t.group(1) if t else None
         return pairs
 
-    def shell(self, command, timeout=60):
+    def shell(self, command, timeout=60, pin=None):
         """Run a script; its exit code comes back on the last line. muOS's adbd
         has no shell protocol, so `adb shell` itself always exits 0 there, and
         it runs commands under a PTY (\r\n line ends). The output is read
         with a cap (SHELL_CAP), as WebUSB reads it: none of these scripts
         prints more than a few lines."""
-        return self.shell_capped(command, SHELL_CAP, timeout=timeout, too_much=SHELL_TOO_MUCH)
+        return self.shell_capped(command, SHELL_CAP, timeout=timeout, too_much=SHELL_TOO_MUCH, pin=pin)
 
     def status(self):
         """What is going on with the console, as one of these states:
@@ -327,6 +383,15 @@ class Console:
             return {**base, "state": "error", "message": str(e)}
         ready = [d for d in devs if d[1] == "device"]
         self.serial = ready[0][0] if len(ready) == 1 else None
+        # A connection is the serial and adb's transport id, which adb gives
+        # anew on every reconnect, so a replug between two checks (even of
+        # another console with the same serial) is a new link.
+        ident = (self.serial, self.transports.get(self.serial)) if self.serial else None
+        if ident is None:
+            self._linked = None
+        elif self._linked != ident:
+            self._linked = ident
+            self.link += 1
         if not devs:
             return {**base, "state": "no-device"}
         if len(ready) > 1:
@@ -340,7 +405,7 @@ class Console:
             return {**base, "state": "slow", "message": str(e)}
         except ConsoleError as e:
             return {**base, "state": "error", "message": str(e)}
-        return {**base, "state": "ok", "connected": True, "serial": self.serial, **parse_status(out)}
+        return {**base, "state": "ok", "connected": True, "serial": self.serial, "link": self.link, **parse_status(out)}
 
     def install(self, slug, archive_bytes):
         """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap
@@ -384,22 +449,50 @@ class Console:
         folder_for(folder[len(PREFIX):])
         self.shell(script("remove", folder=folder))
 
+    def asset(self, name):
+        """(kind, bytes) of one of the console's own files the rules list
+        (assets in the rules), read into memory: copied by the asset script
+        from its fixed folder to a /tmp/musth- file, read back as hex text by
+        readTmp with a cap on what is read, decoded, and removed. Nothing
+        is written on this computer: no name or tree from the console
+        reaches its filesystem."""
+        if name not in ASSETS:
+            raise ConsoleError("refused: not an asset musth reads")
+        path = asset_file(name)
+        # Every command of one read goes to the same connection (by transport
+        # id when adb gives one).
+        pin = self._pin()
+        try:
+            kind = self.shell(script("asset", asset=name, path=path), timeout=30, pin=pin).strip().lower()
+            allowed = ASSET_KINDS["font" if name.startswith("font-") else "icon"]
+            if kind not in allowed:
+                raise ConsoleError("the console answered with an unexpected file")
+            text = self.shell_capped(script("readTmp", path=path, limit=str(asset_limit(name))), hex_cap(asset_limit(name)), timeout=60, pin=pin)
+            return kind, decode_hex(text, asset_limit(name))
+        finally:
+            try:
+                self.shell(script("rmTmp", path=path), pin=pin)
+            except ConsoleError:
+                pass
+
     def screenshot(self):
         """PNG of what the console shows now (the frontend's own capture tool),
         written to /tmp on the console, read back by readTmp as hex text with
         a cap on what is read, decoded in memory, and removed. Nothing is
-        written on this computer."""
+        written on this computer. Every command goes to the same connection
+        (by adb's transport id when it gives one)."""
+        pin = self._pin()
         try:
-            self.shell(script("shot", shot=SHOT), timeout=30)
-            text = self.shell_capped(script("readTmp", path=SHOT, limit=str(SHOT_LIMIT)), hex_cap(SHOT_LIMIT), timeout=30)
+            self.shell(script("shot", shot=SHOT), timeout=30, pin=pin)
+            text = self.shell_capped(script("readTmp", path=SHOT, limit=str(SHOT_LIMIT)), hex_cap(SHOT_LIMIT), timeout=30, pin=pin)
             return decode_hex(text, SHOT_LIMIT)
         finally:
             try:
-                self.shell(script("rmTmp", path=SHOT))
+                self.shell(script("rmTmp", path=SHOT), pin=pin)
             except ConsoleError:
                 pass
 
-    def shell_capped(self, command, cap, timeout=60, too_much=None):
+    def shell_capped(self, command, cap, timeout=60, too_much=None, pin=None):
         """Run a script with its output read as a stream and stopped past
         `cap` bytes (the console is cut off, not waited for). Returns the text
         before the exit marker; a non-zero exit code is an error, and no
@@ -407,7 +500,8 @@ class Console:
         if not self.adb:
             raise ConsoleError("adb not found (install Android platform-tools or set MUSTH_ADB)")
         marker = RULES["exitMarker"]
-        pin = ["-s", self.serial] if self.serial else []
+        if pin is None:
+            pin = ["-s", self.serial] if self.serial else []
         try:
             proc = self.popen([self.adb, *pin, "shell", f'({command}); echo "{marker}$?"'],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)

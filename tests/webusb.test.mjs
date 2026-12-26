@@ -297,6 +297,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   await mkdir(p('theme'), { recursive: true });
   await mkdir(p('tmp'));
   await mkdir(p('bin'));
+  await mkdir(p('fonts'));
+  await mkdir(p('stock', 'glyph', 'bar'), { recursive: true });
   for (const t of themes) {
     await mkdir(p('theme', t));
     await writeFile(p('theme', t, 'version.txt'), '2606.0\n');
@@ -304,7 +306,7 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   await writeFile(p('active'), active);
   await writeFile(p('font'), font);
   await writeFile(p('service.sh'), [
-    `GET_VAR() { case "$2" in theme/active) cat '${p('active')}' ;; settings/advanced/font) cat '${p('font')}' ;; esac; }`,
+    `GET_VAR() { case "$2" in theme/active) cat '${p('active')}' ;; settings/advanced/font) cat '${p('font')}' ;; settings/font/name) cat '${p('fontname')}' 2>/dev/null ;; esac; }`,
     `SET_VAR() { case "$2" in theme/active) printf %s "$3" > '${p('active')}' ;; settings/advanced/font) printf %s "$3" > '${p('font')}' ;; esac; }`,
     `FRONTEND() { echo "$*" >> '${p('frontend.log')}'; }`,
   ].join('\n'));
@@ -319,6 +321,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   const paths = new Map([
     [RULES.themeDir, p('theme')],
     [RULES.activeFile, p('active')],
+    [RULES.fontDir, p('fonts')],
+    [RULES.glyphTheme, p('stock')],
     ['/opt/muos/script/var/service.sh', p('service.sh')],
     ['/opt/muos/frontend/mufbset', p('mufbset')],
     ['/tmp/musth-', p('tmp', 'musth-')],
@@ -642,7 +646,7 @@ for (const shellV2 of [true, false]) test(`a script's exit code becomes its mess
 test('status parsing matches musth/console.py parse_status, Glyph Sizes included', () => {
   const R = makeRules(RULES);
   // Measured on the console on 2026-12-24 (PTY line ends).
-  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 } });
+  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 }, settings: {} });
   assert.deepEqual(R.parseStatus('Stock\n1\n-2\n-2\n-2\n-2\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\nx;y\n').glyphOverrides, {});
@@ -651,7 +655,7 @@ test('status parsing matches musth/console.py parse_status, Glyph Sizes included
 test('status parsing gives the shared vectors exactly (same rules as musth/console.py)', async () => {
   const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'status.json'), 'utf8'));
   const R = makeRules(RULES);
-  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides }, c.name);
+  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides, settings: c.settings }, c.name);
 });
 
 test('scripts fail closed: unknown values, values for fixed keys and unknown placeholders are refused', () => {
@@ -1104,6 +1108,222 @@ test('capture: read as capped hex text and decoded as the local server decodes i
     await assert.rejects(t.capture(), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
     assert.equal(asked, 1);
     assert.ok(removed >= 1, 'the copy is removed even so');
+    t.close();
+  }
+});
+test('the status script reads the listed settings, in the order of statusLines', () => {
+  const vars = [...RULES.scripts.status.matchAll(/GET_VAR config ([a-z_/]+)\)/g)].map((m) => m[1]);
+  const fixedVars = ['theme/active', 'settings/advanced/font', 'settings/theme/glyph_size_list', 'settings/theme/glyph_size_header', 'settings/theme/glyph_size_footer', 'settings/theme/glyph_size_grid'];
+  const further = Object.entries(RULES.settingLines).filter(([k]) => k !== 'comment');
+  assert.deepEqual(vars, [...fixedVars, ...further.map(([, r]) => r.var)]);
+  assert.deepEqual(RULES.statusLines.slice(fixedVars.length), further.map(([k]) => k));
+  for (const [k, r] of further) assert.ok(r.pattern ? RULES.patterns[r.pattern] : Number.isInteger(r.min) && Number.isInteger(r.max) && r.min <= r.max, k);
+});
+
+test('assets: only the listed names, only /tmp/musth- files, the same limits as musth/console.py', () => {
+  const R = makeRules(RULES);
+  assert.deepEqual(R.assets, RULES.assets.names);
+  assert.ok(R.assets.length <= RULES.assets.maxPerRead);
+  for (const name of R.assets) {
+    assert.match(R.assetFile(name), new RegExp(RULES.patterns.tmp, 'u'));
+    assert.ok(R.script('asset', { asset: name, path: R.assetFile(name) }).includes(`A='${name}'`));
+  }
+  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, path: '/tmp/musth-a.bin' }), /bad value for asset/);
+  assert.throws(() => R.script('asset', { asset: 'font-default', path: '/etc/musth-a.bin' }), /bad value for path/);
+  assert.deepEqual([R.assetKinds('font-system'), R.assetKinds('bar-volume-1')], [['ttf', 'otf'], ['svg', 'png']]);
+  assert.equal(R.assetLimit('font-default'), 2 * 1024 * 1024);
+  assert.equal(R.assetLimit('bar-bright-0'), 256 * 1024);
+});
+
+for (const shellV2 of [true, false]) test(`assets: the console's own font and icon come into memory and nothing is left behind (${shellV2 ? 'shell protocol' : 'old adbd, plain shell'})`, async () => {
+  const con = await scratchConsole({ shellV2 });
+  try {
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
+    // Every byte value, as a font holds them: the hex read keeps them intact
+    // whatever the PTY does to line ends.
+    const ttf = new Uint8Array([0, 1, 0, 0, ...Array.from({ length: 1024 }, (_, i) => i % 256), 10, 13, 10, 13, 13, 10]);
+    await writeFile(con.p('fonts', 'Noto Sans.ttf'), ttf);
+    await writeFile(con.p('fonts', 'Inter.ttf'), new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 1, 2, 3]));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>';
+    await writeFile(con.p('stock', 'glyph', 'bar', 'volume_2.svg'), svg);
+    const plain = ({ kind, bytes }) => ({ kind, bytes });
+    assert.deepEqual(plain(await t.asset('font-default')), { kind: 'ttf', bytes: ttf });
+    assert.deepEqual(plain(await t.asset('font-system')), { kind: 'ttf', bytes: ttf }, 'no name set: Noto Sans');
+    await writeFile(con.p('fontname'), 'Inter');
+    assert.equal((await t.asset('font-system')).bytes[0], 0x4f);
+    const icon = await t.asset('bar-volume-2');
+    assert.deepEqual([icon.kind, new TextDecoder().decode(icon.bytes)], ['svg', svg]);
+    await assert.rejects(t.asset('bar-volume-1'), new RegExp(RULES.exitCodes['13']));
+    await assert.rejects(t.asset('font-x'), /not an asset musth reads/);
+    await writeFile(con.p('stock', 'glyph', 'bar', 'bright_0.svg'), '<svg>' + ' '.repeat(Number(RULES.maxGlyphBytes)) + '</svg>');
+    await assert.rejects(t.asset('bar-bright-0'), new RegExp(RULES.exitCodes['14']));
+    assert.deepEqual(await con.ls('tmp'), [], 'the copies are removed');
+    assert.deepEqual(con.fake.violations, []);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+test('nothing read from a console goes into an export: exported pictures are composed without it', async () => {
+  const ui = await readFile(join(root, 'web', 'ui.js'), 'utf8');
+  const body = (name) => {
+    const at = ui.indexOf(name);
+    assert.ok(at >= 0, name);
+    return ui.slice(at, ui.indexOf('\n}\n', at));
+  };
+  // The archive's pictures come from compose.js, the classic drawing, which
+  // knows nothing of the console; the frame engine is not used for them.
+  const build = body('export async function buildArchive');
+  assert.doesNotMatch(build, /await draw\(|consoleView|consoleAssets|applyConsole/);
+  assert.doesNotMatch(body('export async function drawPicture'), /consoleView|consoleAssets|applyConsole/);
+  // web/pictures.js composes them from the theme and its own media alone.
+  const pictures = await readFile(join(root, 'web', 'pictures.js'), 'utf8');
+  assert.doesNotMatch(pictures, /console(View|Assets)|applyConsole|from '\.\/(ui|render|console)\.js'/);
+  // The files read stay in one in-memory object that saving never touches.
+  for (const fn of ['function save()', 'function saveSoon()', 'export function saveJson()']) assert.doesNotMatch(body(fn), /consoleAssets/, fn);
+});
+
+// What is read from a console belongs to the connection it was read on
+// (web/console-assets.js): a read that answers after the console was
+// unplugged keeps nothing, and a console plugged in later (here with the
+// same serial) never sees the first one's files.
+test('assets: a read that answers after an unplug or a swap keeps nothing from the console that went', async () => {
+  const { consoleAssetStore, pngIconFit, BAR_ICON_PX } = await import('../web/console-assets.js');
+  const a = await scratchConsole();
+  const b = await scratchConsole();
+  try {
+    const fontA = new Uint8Array([0, 1, 0, 0, ...new Array(40).fill(0xaa)]);
+    const fontB = new Uint8Array([0, 1, 0, 0, ...new Array(40).fill(0xbb)]);
+    await writeFile(a.p('fonts', 'Noto Sans.ttf'), fontA);
+    await writeFile(b.p('fonts', 'Noto Sans.ttf'), fontB);
+    const usb = fakeUsb([a.fake.device]);
+    const t = usbTransport({ usb, storage: memoryStorage(), rules: RULES });
+    // The page's checks are held at a gate, so the read can be made to
+    // answer at the worst moment.
+    let gate = null;
+    const accept = async (name, kind, bytes) => {
+      if (gate) {
+        gate.reached = true;
+        await gate.promise;
+      }
+      return { kind, bytes };
+    };
+    // Waits on a condition, not on the clock.
+    const reached = async () => {
+      while (!(gate && gate.reached)) await new Promise((r) => setImmediate(r));
+    };
+    const hold = () => {
+      let open;
+      gate = { promise: new Promise((r) => (open = r)) };
+      gate.open = () => {
+        const g = gate;
+        gate = null;
+        open();
+        return g;
+      };
+    };
+    let changes = 0;
+    const store = consoleAssetStore({ transport: t, wanted: () => ['font-default'], accept, changed: () => changes++ });
+
+    // 1. Unplugged while the read is still being checked.
+    hold();
+    const s1 = await t.status();
+    assert.equal(s1.state, 'ok');
+    assert.ok(Number.isInteger(s1.link));
+    const reading = store.update(s1);
+    await reached();
+    a.fake.unplug();
+    usb.fire('disconnect', a.fake.device);
+    const gone = await t.status();
+    assert.equal(gone.connected, false);
+    store.update(gone);
+    gate.open();
+    await reading;
+    assert.equal(store.assets.key, '', 'the late answer is dropped');
+    assert.deepEqual(store.assets.fonts, {});
+    assert.equal(store.view(gone), null);
+
+    // 2. Read in full, then swapped for another console with the same
+    // serial: dropped at once, and the new one's own font comes in.
+    a.fake.unplugged = false;
+    a.fake.device.gone = false;
+    const s2 = await t.status();
+    assert.notEqual(s2.link, s1.link, 'plugged in again: a new link');
+    await store.update(s2);
+    assert.deepEqual(store.view(s2).fonts['font-default'].bytes, fontA);
+    a.fake.unplug();
+    usb.fire('disconnect', a.fake.device);
+    usb.allowed = [b.fake.device];
+    hold();
+    const s3 = await t.status();
+    assert.equal(s3.state, 'ok');
+    assert.equal(s3.serial, s2.serial);
+    assert.notEqual(s3.link, s2.link, 'another console: a new link');
+    const swap = store.update(s3);
+    assert.equal(store.view(s3), null, 'the first console\'s files are gone before the second one is read');
+    assert.deepEqual(store.assets.fonts, {});
+    gate.open();
+    await swap;
+    assert.deepEqual(store.view(s3).fonts['font-default'].bytes, fontB);
+
+    // 3. A late answer from the old connection, after a new one began, is
+    // discarded too.
+    hold();
+    const pending = store.update({ ...s3, active: 'Other' });
+    await reached();
+    store.update({ ...s3, link: s3.link + 1, active: 'Other' });
+    gate.open();
+    await pending;
+    assert.equal(store.view({ ...s3, link: s3.link + 1, active: 'Other' }), null);
+    assert.ok(changes > 0);
+    assert.deepEqual([...a.fake.violations, ...b.fake.violations], []);
+    t.close();
+
+    // A PNG icon is judged by its header before it is decoded: larger than
+    // the console's screen is refused, the rest is kept at the size used.
+    const png = (w, h) => {
+      const head = new Uint8Array(24);
+      head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      new DataView(head.buffer).setUint32(16, w);
+      new DataView(head.buffer).setUint32(20, h);
+      return head;
+    };
+    assert.ok(pngIconFit(png(16000, 16000)) instanceof Error);
+    assert.ok(pngIconFit(png(641, 10)) instanceof Error);
+    assert.ok(pngIconFit(png(0, 10)) instanceof Error);
+    assert.ok(pngIconFit(new Uint8Array([1, 2, 3])) instanceof Error);
+    assert.deepEqual(pngIconFit(png(24, 24)), { w: 24, h: 24, scaled: false });
+    assert.deepEqual(pngIconFit(png(640, 320)), { w: BAR_ICON_PX, h: BAR_ICON_PX / 2, scaled: true });
+  } finally {
+    await a.cleanup();
+    await b.cleanup();
+  }
+});
+
+// The read of an asset is a stream of hex text with a cap, on both
+// transports (readTmp in the rules): decoded the same way as the local
+// server decodes it, and cut off past the cap when a console prints more.
+test('assets: read as capped hex text, cut off past the cap', async () => {
+  const R = makeRules(RULES);
+  for (const shellV2 of [true, false]) {
+    let asked = 0;
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => {
+        if (cmd.includes('od -An -v')) {
+          asked++;
+          // The console checks the size against the font limit before od starts.
+          assert.ok(cmd.includes(R.script('readTmp', { path: R.assetFile('font-default'), limit: String(R.assetLimit('font-default')) })), cmd);
+          return { out: '2097152\n' + ' 41'.repeat(1 << 22), code: 0 };
+        }
+        if (cmd.includes('K=icon')) return { out: shellV2 ? 'ttf\n' : `ttf\n${RULES.exitMarker}0\n`, code: 0 };
+        return { out: shellV2 ? '' : `${RULES.exitMarker}0\n`, code: 0 };
+      },
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    await assert.rejects(t.asset('font-default'), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
+    assert.equal(asked, 1);
     t.close();
   }
 });

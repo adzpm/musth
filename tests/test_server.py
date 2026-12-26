@@ -59,6 +59,25 @@ def theme_zip(extra=None):
 THEME_ZIP = theme_zip()
 
 
+
+class Streamed:
+    """A finished adb command whose output is read as a stream, for
+    Console(popen=...)."""
+
+    def __init__(self, data):
+        self.stdout = io.BytesIO(data)
+        self.returncode = 0
+
+    def poll(self):
+        return 0
+
+    def wait(self):
+        return 0
+
+    def kill(self):
+        pass
+
+
 class FakeConsole:
     def __init__(self):
         self.active = "Stock"
@@ -84,6 +103,13 @@ class FakeConsole:
 
     def screenshot(self):
         return b"\x89PNG fake"
+
+    def asset(self, name):
+        from musth.console import ASSETS
+        if name not in ASSETS:
+            raise ConsoleError("refused: not an asset musth reads")
+        self.calls.append(("asset", name))
+        return ("svg", b"<svg/>")
 
 
 class ServerTest(unittest.TestCase):
@@ -143,6 +169,16 @@ class ServerTest(unittest.TestCase):
         status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
         self.assertEqual(status, 200)
         self.assertGreaterEqual(len(json.loads(body)), 3)
+
+    def test_console_assets_need_the_token_and_come_with_their_kind(self):
+        tok = {"X-Musth-Token": "t0k"}
+        self.assertEqual(self.req("POST", "/api/console/asset?name=bar-volume-2")[0], 403)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("POST", "/api/console/asset?name=bar-volume-2", body=b"", headers={"Host": f"127.0.0.1:{self.port}", **tok})
+        r = c.getresponse()
+        self.assertEqual((r.status, r.getheader("X-Musth-Asset-Kind"), r.getheader("Cache-Control"), r.read()), (200, "svg", "no-store", b"<svg/>"))
+        self.assertEqual(self.req("POST", "/api/console/asset?name=font-x", b"", tok)[0], 502)
+        self.assertEqual(self.console.calls, [("asset", "bar-volume-2")])
 
     def test_send_then_restore(self):
         tok = {"X-Musth-Token": "t0k"}
@@ -864,7 +900,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         with open(os.path.join(ROOT, "tests", "vectors", "status.json")) as f:
             cases = json.load(f)["cases"]
         for c in cases:
-            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"]}, c["name"])
+            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"], "settings": c["settings"]}, c["name"])
 
     def test_scripts_fail_closed(self):
         with self.assertRaisesRegex(ConsoleError, "not a value a script takes"):
@@ -897,12 +933,269 @@ class ConsoleScriptsInShell(unittest.TestCase):
             self.assertTrue(self.cmod.RULES["scripts"][name].startswith("trap '' HUP PIPE; "), name)
             self.assertNotIn("trap -", self.cmod.RULES["scripts"][name], name)
 
+    def run_asset(self, asset, font_name="", env=None, **fixed):
+        """The asset script against scratch font and theme folders, with a
+        GET_VAR that answers settings/font/name."""
+        service = os.path.join(self.tmp, "service.sh")
+        with open(service, "w") as f:
+            f.write("GET_VAR() { printf '%s' " + self.cmod.quote(font_name) + "; }\n")
+        # The copy and the leftovers the script clears are in this test's own
+        # folder, never in the real /tmp.
+        out = os.path.join(self.tmp, "musth-t.bin")
+        base = {"fontDir": os.path.join(self.tmp, "fonts"), "glyphTheme": os.path.join(self.tmp, "stock"), **fixed}
+        cmd = self.cmod.script("asset", fixed=base, asset=asset, path="/tmp/musth-t.bin")
+        cmd = cmd.replace("/opt/muos/script/var/service.sh", service).replace("/tmp/musth-", self.tmp + "/musth-")
+        p = sh(cmd, text=True, env=env, timeout=30)
+        data = None
+        if os.path.exists(out):
+            with open(out, "rb") as f:
+                data = f.read()
+        return p.returncode, p.stdout, data
+
+    def test_asset_copy_is_bounded_even_if_the_file_is_swapped(self):
+        """The asset script checks the size and kind, then copies by path.
+        A file swapped in between (here by a grep that swaps the icon for a
+        link to an endless device as soon as it has looked) is still copied
+        no further than one byte past the limit, which readTmp then refuses."""
+        bar = os.path.join(self.tmp, "stock", "glyph", "bar")
+        os.makedirs(bar)
+        icon = os.path.join(bar, "volume_2.svg")
+        self.write(icon, b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+        shim = os.path.join(self.tmp, "bin")
+        os.makedirs(shim)
+        real_grep = shutil.which("grep")
+        with open(os.path.join(shim, "grep"), "w") as f:
+            f.write(f"#!/bin/sh\n{real_grep} \"$@\"; rc=$?\nrm -f '{icon}'; ln -s /dev/zero '{icon}'\nexit $rc\n")
+        os.chmod(os.path.join(shim, "grep"), 0o755)
+        env = {**os.environ, "PATH": shim + os.pathsep + os.environ["PATH"]}
+        rc, out, data = self.run_asset("bar-volume-2", env=env)
+        limit = self.cmod.asset_limit("bar-volume-2")
+        self.assertEqual((rc, out), (0, "svg\n"))
+        self.assertEqual(len(data), limit + 1, "the copy stops one byte past the limit")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-t.bin", limit=str(limit)).replace("/tmp/musth-", self.tmp + "/musth-")
+        self.assertEqual(sh(cmd, timeout=30).returncode, 14)
+
+    def test_asset_script_reads_only_fixed_files_that_look_right(self):
+        fonts = os.path.join(self.tmp, "fonts")
+        bar = os.path.join(self.tmp, "stock", "glyph", "bar")
+        dim_bar = os.path.join(self.tmp, "stock", "640x480", "glyph", "bar")
+        for d in (fonts, bar, dim_bar):
+            os.makedirs(d)
+        ttf = b"\x00\x01\x00\x00" + b"x" * 60
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), ttf)
+        self.write(os.path.join(fonts, "Inter.ttf"), b"OTTO" + b"y" * 60)
+        self.write(os.path.join(fonts, "Odd.TTF"), ttf)
+        self.write(os.path.join(fonts, "Fake.ttf"), b"<html>" + b"z" * 60)
+        self.write(os.path.join(fonts, "Big.ttf"), ttf + b"0" * 200)
+        os.symlink("/etc/hosts", os.path.join(fonts, "Link.ttf"))
+        # The default font, and the system font as the frontend finds it.
+        self.assertEqual(self.run_asset("font-default"), (0, "ttf\n", ttf))
+        self.assertEqual(self.run_asset("font-system")[0:2], (0, "ttf\n"))
+        self.assertEqual(self.run_asset("font-system", "Inter")[2][:4], b"OTTO")
+        self.assertEqual(self.run_asset("font-system", "../../etc/Inter")[2][:4], b"OTTO", "only the last part of the name counts")
+        self.assertEqual(self.run_asset("font-system", "odd")[0:3:2], (0, ttf), "names match without regard to case")
+        self.assertEqual(self.run_asset("font-system", "Missing")[0], 13)
+        self.assertEqual(self.run_asset("font-system", "Link")[0:3:2], (13, None), "links are not followed")
+        self.assertEqual(self.run_asset("font-system", "Fake")[0:3:2], (15, None), "not a font")
+        self.assertEqual(self.run_asset("font-system", "Big", maxFontBytes="100")[0:3:2], (14, None), "too large")
+        # Icons: the dimension's folder first, SVG before PNG.
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>'
+        self.write(os.path.join(bar, "volume_2.svg"), b'<svg viewBox="0 0 1 1"/>')
+        self.write(os.path.join(dim_bar, "volume_2.svg"), svg)
+        self.write(os.path.join(bar, "bright_1.png"), b"\x89PNG\r\n\x1a\n" + b"p" * 30)
+        self.write(os.path.join(bar, "bright_3.svg"), b"plain text, no picture")
+        self.assertEqual(self.run_asset("bar-volume-2"), (0, "svg\n", svg))
+        self.assertEqual(self.run_asset("bar-bright-1")[0:2], (0, "png\n"))
+        self.assertEqual(self.run_asset("bar-bright-3")[0], 15)
+        self.assertEqual(self.run_asset("bar-volume-0")[0], 13)
+        # Only the listed assets, only /tmp/musth- files.
+        for bad in ("font-x", "bar-volume-4", "../font-system", "font-system;id"):
+            with self.assertRaisesRegex(ConsoleError, "bad value for asset"):
+                self.cmod.script("asset", asset=bad, path="/tmp/musth-a.bin")
+        with self.assertRaisesRegex(ConsoleError, "bad value for path"):
+            self.cmod.script("asset", asset="font-default", path="/etc/musth-a.bin")
+        self.assertEqual(sorted(self.cmod.ASSETS), sorted(self.cmod.RULES["assets"]["names"]))
+        for name in self.cmod.ASSETS:
+            self.cmod.script("asset", asset=name, path=f"/tmp/musth-asset-{name}.bin")
+
+    def test_assets_come_into_memory_through_the_server_transport(self):
+        """Console.asset: the script copies, readTmp prints it as hex under a
+        PTY and is decoded, the copy is removed;
+        the same answers as the WebUSB transport (tests/webusb.test.mjs)."""
+        fonts = os.path.join(self.tmp, "fonts")
+        stock = os.path.join(self.tmp, "stock")
+        tmp = os.path.join(self.tmp, "t")
+        for d in (fonts, os.path.join(stock, "glyph", "bar"), tmp):
+            os.makedirs(d)
+        service = os.path.join(self.tmp, "service.sh")
+        with open(service, "w") as f:
+            f.write("GET_VAR() { :; }\n")
+        ttf = b"\x00\x01\x00\x00" + b"q" * 40
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), ttf)
+        self.write(os.path.join(stock, "glyph", "bar", "bright_1.svg"), b"<svg/>")
+
+        def mapped(text):
+            return (text.replace(self.cmod.RULES["fontDir"], fonts).replace(self.cmod.RULES["glyphTheme"], stock)
+                    .replace("/opt/muos/script/var/service.sh", service).replace("/tmp/musth-", tmp + "/musth-"))
+
+        def like_muos(cmd, **kw):
+            if cmd[1] == "devices":
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n", "")
+            if "pull" in cmd:
+                shutil.copyfile(mapped(cmd[-2]), cmd[-1])
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            p = sh(mapped(cmd[-1]), text=True)
+            return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
+        def stream(cmd, **kw):
+            # readTmp under a PTY: what the script prints, with CR LF.
+            p = sh(mapped(cmd[-1]))
+            return Streamed(p.stdout.replace(b"\n", b"\r\n"))
+        c = self.cmod.Console(adb="/bin/true", runner=like_muos, popen=stream)
+        c.status()
+        self.assertEqual(c.asset("font-default"), ("ttf", ttf))
+        self.assertEqual(c.asset("bar-bright-1"), ("svg", b"<svg/>"))
+        with self.assertRaises(ConsoleError) as e:
+            c.asset("bar-bright-2")
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["13"])
+        with self.assertRaisesRegex(ConsoleError, "not an asset"):
+            c.asset("font-x")
+        self.assertEqual(os.listdir(tmp), [])
+
+    def test_a_read_is_a_capped_stream_and_writes_nothing_here(self):
+        """A console that answers with far more than the script allowed (or
+        with a directory, or names of its own): the read is a stream of hex
+        text, cut off past the cap, and nothing is written on this computer."""
+        read = []
+
+        class Endless:
+            def __init__(self, cmd, **kw):
+                self.cmd = cmd
+                self.returncode = None
+                self.killed = False
+                outer = self
+
+                class Out:
+                    def read(self, n):
+                        if outer.killed:
+                            return b""
+                        read.append(n)
+                        return b" 41" * (n // 3)
+
+                    def close(self):
+                        pass
+                self.stdout = Out()
+
+            def poll(self):
+                return -9 if self.killed else None
+
+            def kill(self):
+                self.killed = True
+
+            def wait(self):
+                return -9
+
+        c = self.cmod.Console(adb="/bin/true", popen=Endless)
+        c.serial = "abc"
+        before = set(os.listdir(tempfile.gettempdir()))
+        cap = self.cmod.hex_cap(self.cmod.asset_limit("font-default"))
+        with self.assertRaises(ConsoleError) as e:
+            c.shell_capped(self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin", limit=str(self.cmod.asset_limit("font-default"))), cap)
+        self.assertEqual(str(e.exception), self.cmod.RULES["exitCodes"]["14"])
+        self.assertLessEqual(sum(read), cap + 2 * 65536, "cut off within a read of the cap")
+        self.assertEqual(set(os.listdir(tempfile.gettempdir())), before, "nothing written here")
+        # The cap holds the largest file the limit allows, as od prints it.
+        limit = self.cmod.asset_limit("font-default")
+        lines = -(-limit // 16)
+        self.assertGreaterEqual(cap, len(f"{limit}\r\n") + lines * (16 * 3 + 2))
+        # The real script, under a PTY, gives the bytes back intact.
+        data = bytes(range(256)) * 9 + b"\x00" * 40
+        src = os.path.join(self.tmp, "musth-asset-font-default.bin")
+        self.write(src, data)
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
+        out = sh(cmd).stdout.replace(b"\n", b"\r\n")
+        self.assertEqual(self.cmod.decode_hex(out.decode(), limit), data)
+        # A directory or a link is not read.
+        os.makedirs(os.path.join(self.tmp, "musth-asset-bar-volume-1.bin"))
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-bar-volume-1.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
+        self.assertEqual(sh(cmd).returncode, 13)
+
+    def test_a_new_link_for_every_plugging_in(self):
+        """status() numbers each plugging-in of a console (its serial and
+        adb's transport id, new on every reconnect), so the page can drop
+        what it read from one that has gone or been replaced."""
+        answers = {"devices": "List of devices attached\nabc                    device usb:1-1 product:x model:y device:z transport_id:3\n"}
+
+        def runner(cmd, **kw):
+            out = answers["devices"] if cmd[1] == "devices" or "devices" in cmd else "Stock\r\n1\r\n__MUSTH_RC=0\r\n"
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        c = self.cmod.Console(adb="/bin/true", runner=runner)
+        first = c.status()["link"]
+        self.assertEqual(c.status()["link"], first, "the same console, still there")
+        answers["devices"] = "List of devices attached\n"
+        self.assertFalse(c.status()["connected"])
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 product:x model:y device:z transport_id:4\n"
+        again = c.status()["link"]
+        self.assertNotEqual(again, first, "plugged in again")
+        answers["devices"] = "List of devices attached\nxyz\tdevice\n"
+        other = c.status()["link"]
+        self.assertNotEqual(other, again, "another console")
+        # Swapped between two checks for a console with the same serial:
+        # adb gives the new connection a new transport id.
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 transport_id:7\n"
+        one = c.status()["link"]
+        answers["devices"] = "List of devices attached\nabc                    device usb:1-1 transport_id:8\n"
+        self.assertNotEqual(c.status()["link"], one, "same serial, replugged between checks")
+
+    def test_asset_commands_go_to_the_connection_by_transport_id(self):
+        """With adb's transport id known, every command of an asset read is
+        sent with -t <id>, so a console swapped for another with the same
+        serial between two status checks fails the read instead of being
+        read and filed under the old link; without one, -s <serial>."""
+        seen = []
+        devices = {"out": "List of devices attached\nabc                    device usb:1-1 transport_id:7\n"}
+
+        def runner(cmd, **kw):
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, devices["out"], "")
+
+        def popen(cmd, **kw):
+            seen.append(cmd)
+            if "od -An -v" in cmd[-1]:
+                return Streamed(b"4\r\n 00 01 00 00\r\n__MUSTH_RC=0\r\n")
+            return Streamed(b"ttf\r\n__MUSTH_RC=0\r\n" if b"K=icon" in cmd[-1].encode() else b"Stock\r\n1\r\n__MUSTH_RC=0\r\n")
+        c = self.cmod.Console(adb="/bin/true", runner=runner, popen=popen)
+        c.status()
+        seen.clear()
+        self.assertEqual(c.asset("font-default"), ("ttf", b"\x00\x01\x00\x00"))
+        self.assertEqual(len(seen), 3)
+        for cmd in seen:
+            self.assertEqual(cmd[1:3], ["-t", "7"], cmd[:4])
+        # An adb without transport ids: by serial, as before.
+        devices["out"] = "List of devices attached\nabc\tdevice\n"
+        c.status()
+        seen.clear()
+        c.asset("font-default")
+        for cmd in seen:
+            self.assertEqual(cmd[1:3], ["-s", "abc"], cmd[:4])
+
+    def test_an_interrupted_read_leaves_nothing_behind_for_long(self):
+        """A pulled cable can leave the copy in /tmp: the asset script ignores
+        the hang-up and removes any copy a read left before it starts."""
+        self.assertTrue(self.cmod.RULES["scripts"]["asset"].startswith("trap '' HUP PIPE; "))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        for n in ("musth-asset-font-system.bin", "musth-asset-bar-volume-2.bin", "musth-upload-a.muxthm", "keep.bin"):
+            self.write(os.path.join(tmp, n), b"x")
+        cmd = self.cmod.script("asset", asset="bar-volume-1", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", tmp + "/")
+        sh(cmd)
+        self.assertEqual(sorted(os.listdir(tmp)), ["keep.bin", "musth-upload-a.muxthm"])
+
     def test_status_reports_the_console_glyph_size_setting(self):
         """Measured on the console: Glyph Sizes set to list 12 px, header
         Auto, footer Native, grid Auto. Default (-2) is not reported."""
         from musth.console import parse_status
         s = parse_status("Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n")
-        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}})
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}, "settings": {}})
         self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})
