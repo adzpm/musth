@@ -449,9 +449,10 @@ test('the top bar: every control names what it does, in groups; the Console and 
   await p.waitFor('document.querySelector("input.name").value === "Paper"', 'undone');
   await p.click('[...document.querySelectorAll("#top .history-btn")].find((b) => b.textContent === "Redo")');
   await p.waitFor('document.querySelector("input.name").value === "Paperz"', 'redone');
-  await p.clickAt(700, 780);
+  await p.clickEmpty();
   await p.key('/');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .find input")'), true);
+  assert.deepEqual(p.problems(), []);
 });
 
 test('the top bar fits a narrow window with every control still there', T, async (t) => {
@@ -518,6 +519,7 @@ test('messages: an error from opening a wrong file appears with its kind, subjec
   assert.equal(await p.js('document.querySelectorAll(".messages .msg").length'), 0);
   assert.equal(await p.js('document.querySelector(".messages .msg-empty").hidden'), false);
   assert.equal(await p.js('[...document.querySelectorAll(".messages-head button")].find((b) => b.textContent === "Clear").disabled'), true);
+  assert.deepEqual(p.problems(), []);
 });
 
 test('messages: what the preview could not draw the console\u2019s way is a note in the panel, not a line above the preview', T, async (t) => {
@@ -552,6 +554,7 @@ test('the loading screen: shown while the editor loads, gone the moment it is us
   // On a fast load it never shows: it fades in only after a moment.
   const delay = await p.js('getComputedStyle(document.querySelector(".boot-card")).animationDelay');
   assert.ok(parseFloat(delay) >= 0.3, delay);
+  assert.deepEqual(p.problems(), []);
 });
 
 test('the loading screen with reduced motion: no sliding bar, and it still appears on a slow load', T, async (t) => {
