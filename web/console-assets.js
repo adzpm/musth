@@ -15,7 +15,14 @@
 //   changed()   called when what is held changes
 
 const linkOf = (s) => JSON.stringify([s.serial || '', s.link ?? '']);
-const empty = () => ({ key: '', fonts: {}, icons: {}, read: [], refused: [], epoch: -1 });
+const empty = () => ({ key: '', fonts: {}, icons: {}, read: [], refused: [], tries: {}, epoch: -1 });
+
+// How many times in all a file is read for one connection, theme and font
+// mode. A file that was not read (the read failed on the way, or the
+// console or the page refused it) is tried again on the next status answers
+// (the page asks every 15 s and after each console action), keeping what
+// was read meanwhile; one that the console truly lacks is then let be.
+export const ASSET_TRIES = 3;
 
 export function consoleAssetStore({ transport, wanted, accept, changed = () => {} }) {
   const assets = empty();
@@ -45,13 +52,20 @@ export function consoleAssetStore({ transport, wanted, accept, changed = () => {
 
   async function read(s) {
     const key = JSON.stringify([linkOf(s), s.active, s.font, (s.settings && s.settings.fontName) || '']);
-    if (key === assets.key || run || !transport || !transport.asset) return;
+    if (run || !transport || !transport.asset) return;
+    const all = wanted(s);
+    const again = key === assets.key;
+    const names = again ? all.filter((n) => assets.refused.includes(n) && (assets.tries[n] || 0) < ASSET_TRIES) : all;
+    if (!names.length) return;
     const mine = epoch;
     // Still the connection the read started on.
     const current = (answered) => mine === epoch && status.connected && (answered === undefined || s.link === undefined || answered === s.link);
     run = (async () => {
-      const next = { key, fonts: {}, icons: {}, read: [], refused: [] };
-      for (const name of wanted(s)) {
+      const next = again
+        ? { key, fonts: { ...assets.fonts }, icons: { ...assets.icons }, read: [...assets.read], refused: assets.refused.filter((n) => !names.includes(n)), tries: { ...assets.tries } }
+        : { key, fonts: {}, icons: {}, read: [], refused: [], tries: {} };
+      for (const name of names) {
+        next.tries[name] = (next.tries[name] || 0) + 1;
         let got;
         try {
           const { kind, bytes, link: answered } = await transport.asset(name);
@@ -68,7 +82,8 @@ export function consoleAssetStore({ transport, wanted, accept, changed = () => {
         }
       }
       if (!current()) return false;
-      Object.assign(assets, next, { epoch: mine });
+      const order = (list) => all.filter((n) => list.includes(n));
+      Object.assign(assets, next, { read: order(next.read), refused: order(next.refused), epoch: mine });
       return true;
     })();
     try {

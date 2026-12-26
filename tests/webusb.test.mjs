@@ -1410,6 +1410,61 @@ test('assets: a read that answers after an unplug or a swap keeps nothing from t
   }
 });
 
+// Observed once on a real console: three of four files read, and the
+// fourth never asked for again on that connection. A file not read is now
+// tried again on the next status answers, keeping what was read meanwhile;
+// one the console lacks is let be after ASSET_TRIES tries.
+test('assets: a file whose read failed is read again on the next status, and one the console lacks is let be after a few tries', async () => {
+  const { consoleAssetStore, ASSET_TRIES } = await import('../web/console-assets.js');
+  const con = await scratchConsole();
+  try {
+    const font = new Uint8Array([0, 1, 0, 0, ...new Array(40).fill(0xcc)]);
+    await writeFile(con.p('fonts', 'Noto Sans.ttf'), font);
+    await writeFile(con.p('stock', 'glyph', 'bar', 'volume_2.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
+    // The first read of the system font fails on the way (the console's
+    // packets stop checking out, and the connection is dropped); the reads
+    // after it connect again on the same plugging-in.
+    const asked = [];
+    let cut = true;
+    const transport = {
+      asset: async (name) => {
+        asked.push(name);
+        if (name !== 'font-system' || !cut) return t.asset(name);
+        cut = false;
+        con.fake.badChecksum = true;
+        try {
+          return await t.asset(name);
+        } finally {
+          con.fake.badChecksum = false;
+        }
+      },
+    };
+    const store = consoleAssetStore({ transport, wanted: () => ['font-system', 'font-default', 'bar-volume-2', 'bar-bright-2'], accept: async (name, kind, bytes) => ({ kind, bytes }) });
+    const s1 = await t.status();
+    await store.update(s1);
+    assert.deepEqual(store.assets.read, ['font-default', 'bar-volume-2'], 'the reads after the failed one still came in');
+    assert.deepEqual(store.assets.refused, ['font-system', 'bar-bright-2']);
+    const s2 = await t.status();
+    assert.equal(s2.link, s1.link, 'the same plugging-in');
+    await store.update(s2);
+    assert.deepEqual(store.assets.read, ['font-system', 'font-default', 'bar-volume-2'], 'the lost read came in on the next status');
+    assert.deepEqual(store.view(s2).fonts['font-system'].bytes, font);
+    assert.deepEqual(store.assets.refused, ['bar-bright-2']);
+    for (let i = 0; i < ASSET_TRIES + 2; i++) await store.update(await t.status());
+    const count = (name) => asked.filter((n) => n === name).length;
+    assert.equal(count('bar-bright-2'), ASSET_TRIES, 'a file the console lacks is tried ASSET_TRIES times, then let be');
+    assert.equal(count('font-default'), 1, 'what was read is not read again');
+    assert.equal(count('font-system'), 2);
+    assert.deepEqual(store.assets.refused, ['bar-bright-2']);
+    assert.deepEqual(await con.ls('tmp'), [], 'the copies are removed');
+    assert.deepEqual(con.fake.violations, []);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
 // The read of an asset is a stream of hex text with a cap, on both
 // transports (readTmp in the rules): decoded the same way as the local
 // server decodes it, and cut off past the cap when a console prints more.
