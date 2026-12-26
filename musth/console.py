@@ -477,7 +477,7 @@ class Console:
     def asset(self, name):
         """(kind, bytes) of one of the console's own files the rules list
         (assets in the rules), read into memory: copied by the asset script
-        from its fixed folder to a /tmp/musth- file, read back as hex text by
+        from its fixed folder into a fresh /tmp/musth- folder, read back as hex text by
         readTmp with a cap on what is read, decoded, and removed. Nothing
         is written on this computer: no name or tree from the console
         reaches its filesystem."""
@@ -488,7 +488,7 @@ class Console:
         # id when adb gives one).
         pin = self._pin()
         try:
-            kind = self.shell(script("asset", asset=name, path=path), timeout=30, pin=pin).strip().lower()
+            kind = self.shell(script("asset", asset=name, copy=path), timeout=30, pin=pin).strip().lower()
             allowed = ASSET_KINDS["font" if name.startswith("font-") else "icon"]
             if kind not in allowed:
                 raise ConsoleError("the console answered with an unexpected file")

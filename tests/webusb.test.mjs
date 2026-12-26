@@ -1146,7 +1146,7 @@ test('install lock states: held ones refuse an install and show as installing, s
         assert.equal(r.code, 0, `${c.name}: ${r.out}`);
         assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-v'], c.name);
         assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], `${c.name}: the lock let go`);
-        assert.equal(await readFile(con.p('tmp', 'musth-install.last'), 'utf8'), 'musth-upload-0a1b2c3d.muxthm 0\n', c.name);
+        assert.equal(await readFile(con.p('tmp', 'musth-install.last', 'answer'), 'utf8'), 'musth-upload-0a1b2c3d.muxthm 0\n', c.name);
       }
     } finally {
       await con.cleanup();
@@ -1483,10 +1483,15 @@ test('assets: only the listed names, only /tmp/musth- files, the same limits as 
   assert.ok(R.assets.length <= RULES.assets.maxPerRead);
   for (const name of R.assets) {
     assert.match(R.assetFile(name), new RegExp(RULES.patterns.tmp, 'u'));
-    assert.ok(R.script('asset', { asset: name, path: R.assetFile(name) }).includes(`A='${name}'`));
+    assert.ok(R.script('asset', { asset: name, copy: R.assetFile(name) }).includes(`A='${name}'`));
   }
-  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, path: '/tmp/musth-a.bin' }), /bad value for asset/);
-  assert.throws(() => R.script('asset', { asset: 'font-default', path: '/etc/musth-a.bin' }), /bad value for path/);
+  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, copy: '/tmp/musth-a/copy.bin' }), /bad value for asset/);
+  // The copy goes into a folder of its own, which the script removes and
+  // makes afresh: never a path straight in /tmp, never outside it.
+  for (const bad of ['/etc/musth-a/copy.bin', '/tmp/musth-a.bin', '/tmp/musth-a/b/copy.bin', '/tmp/musth-a/../copy.bin', '/tmp/copy.bin']) {
+    assert.throws(() => R.script('asset', { asset: 'font-default', copy: bad }), /bad value for copy/, bad);
+    assert.throws(() => R.script('shot', { shot: bad.replace('.bin', '.png') }), /bad value for shot/, bad);
+  }
   assert.deepEqual([R.assetKinds('font-system'), R.assetKinds('bar-volume-1')], [['ttf', 'otf'], ['svg', 'png']]);
   assert.equal(R.assetLimit('font-default'), 2 * 1024 * 1024);
   assert.equal(R.assetLimit('bar-bright-0'), 256 * 1024);

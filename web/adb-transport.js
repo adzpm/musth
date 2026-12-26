@@ -494,14 +494,14 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
     // One of the console's own fonts or icons (assets in the rules), read
     // into memory for the preview: copied by the asset script from its fixed
-    // folder to a /tmp/musth- file, read back by readTmp as hex text with
+    // folder into a fresh /tmp/musth- folder, read back by readTmp as hex text with
     // a cap on what is read (the same path as musth/console.py), decoded and
     // removed. { kind, bytes, link }; nothing is stored.
     asset: (name) => action(async (c) => {
       if (!R.assets.includes(name)) throw new Error('refused: not an asset musth reads');
       const path = R.assetFile(name);
       try {
-        const kind = (await run(c, 'asset', { asset: name, path })).trim().toLowerCase();
+        const kind = (await run(c, 'asset', { asset: name, copy: path })).trim().toLowerCase();
         if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
         let text;
         try {

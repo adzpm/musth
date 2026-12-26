@@ -377,11 +377,13 @@ The rules:
   names the console's boot and the shell holding it: a lock left by a
   console that lost power or restarted (another boot id), or by an install
   killed outright (its holder gone), no longer counts and is replaced by the
-  next install; one older than an hour of uptime is never trusted. The
-  install's own answer, kept in `/tmp` by a fixed name, is never written
-  through whatever is there (it is moved into place from a folder of the
-  script's own), and the asset copies and the screenshot are written the
-  same way.
+  next install; one older than an hour of uptime is never trusted. Nothing
+  with a fixed name in `/tmp` is written through whatever is there: the
+  install's own answer, each asset copy and the screenshot are written
+  inside a folder that the script removes and makes afresh, root's alone
+  (`mkdir -m 700`, which refuses anything in its way, a link included).
+  When that folder cannot be made, the answer is simply not kept, and a
+  capture or an asset read fails with a message.
 - **A lost answer is settled once the console has finished.** If the answer
   to an install does not arrive (a time limit, a pulled cable, a closed page
   that comes back), the page says so and that it will wait. The note is

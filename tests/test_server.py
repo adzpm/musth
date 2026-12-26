@@ -709,7 +709,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 self.assertEqual(p.returncode, 0, f"{c['name']}: {p.stderr}")
                 self.assertEqual(os.listdir(self.T), ["musth-v"], c["name"])
                 self.assertFalse(os.path.lexists(lock), c["name"])
-                with open(result) as f:
+                with open(os.path.join(result, "answer")) as f:
                     self.assertEqual(f.read(), "musth-upload-0a1b2c3d.muxthm 0\n", c["name"])
                 self.assertEqual(self.status_of()["lastInstall"], {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 0}, c["name"])
 
@@ -766,13 +766,13 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(a.wait(timeout=30), 0)
         self.assertEqual(os.listdir(self.T), ["musth-a"])
         self.assertFalse(os.path.lexists(lock), "let go when it ends")
-        with open(result) as f:
+        with open(os.path.join(result, "answer")) as f:
             self.assertEqual(f.read(), "musth-upload-aaaaaaaa.muxthm 0\n")
         # A refusal of the script's own (not a zip) lets go too, and says so.
         self.write(os.path.join(self.tmp, "musth-upload-cccccccc.muxthm"), b"not a zip")
         self.assertEqual(sh(self.install_cmd("musth-a", "/tmp/musth-upload-cccccccc.muxthm"), env=env, text=True).returncode, 10)
         self.assertFalse(os.path.lexists(lock))
-        with open(result) as f:
+        with open(os.path.join(result, "answer")) as f:
             self.assertEqual(f.read(), "musth-upload-cccccccc.muxthm 10\n")
         # Stopped with TERM while it unpacks: it lets go on the way out.
         os.unlink(gate)
@@ -782,7 +782,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.write(gate, b"")
         c.wait(timeout=30)
         self.assertFalse(os.path.lexists(lock), "let go after TERM")
-        with open(result) as f:
+        with open(os.path.join(result, "answer")) as f:
             self.assertEqual(f.read(), "musth-upload-dddddddd.muxthm 143\n")
         # Killed outright, no trap runs: the lock stays, but its holder is
         # gone, so it no longer counts and the next install goes ahead at once.
@@ -800,78 +800,142 @@ class ConsoleScriptsInShell(unittest.TestCase):
 
     # ---- files with a fixed name in /tmp are never written through what is there
 
+    def shim(self, name, body):
+        """A stand-in for a command the scripts run, first on PATH; it may
+        plant something, then runs the real command."""
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        path = os.path.join(bin_dir, name)
+        self.write(path, f"#!/bin/sh\n{body}\nexec '{shutil.which(name)}' \"$@\"\n".encode())
+        os.chmod(path, 0o755)
+        return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+    def victims(self):
+        """A file and a folder elsewhere that nothing may write to."""
+        target, folder = os.path.join(self.tmp, "someone-elses-file"), os.path.join(self.tmp, "someone-elses-folder")
+        self.write(target, b"keep me\n")
+        os.makedirs(folder, exist_ok=True)
+        return target, folder
+
+    def assert_untouched(self, target, folder, what):
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"keep me\n", f"{what}: the file elsewhere is untouched")
+        self.assertEqual(os.listdir(folder), [], f"{what}: nothing put in the folder elsewhere")
+
     @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
-    def test_the_install_answer_is_never_written_through_a_link_a_fifo_or_a_folder(self):
+    def test_the_install_answer_is_never_written_through_what_is_planted_at_its_name(self):
         """Fails without the fix: the answer was written by its fixed name,
-        so a link planted there had its target overwritten as root, and a
-        FIFO held every status (and the install's own way out)."""
+        so a link planted there had its target overwritten as root, a FIFO
+        held every status, and a link to a folder took the file into it."""
         self.console_files()
         q = self.fixed()["installResult"]
-        target = os.path.join(self.tmp, "someone-elses-file")
-        for planted in ("link", "fifo", "folder"):
+        target, folder = self.victims()
+        for planted in ("link to a file", "link to a folder", "fifo", "folder"):
             with self.subTest(planted):
-                self.write(target, b"keep me\n")
-                if os.path.lexists(q):
-                    shutil.rmtree(q) if os.path.isdir(q) and not os.path.islink(q) else os.unlink(q)
-                if planted == "link":
+                if os.path.islink(q) or os.path.isfile(q) or os.path.exists(q) and not os.path.isdir(q):
+                    os.unlink(q)
+                elif os.path.isdir(q):
+                    shutil.rmtree(q)
+                if planted == "link to a file":
                     os.symlink(target, q)
+                elif planted == "link to a folder":
+                    os.symlink(folder, q)
                 elif planted == "fifo":
                     os.mkfifo(q)
                 else:
                     os.makedirs(os.path.join(q, "inside"))
-                # The status reads it only as a regular file: no hang on a FIFO.
+                # The status reads it only as a folder of root's with a regular
+                # file in it: no hang on a FIFO, nothing read through a link.
                 self.assertIsNone(self.status_of()["lastInstall"], planted)
                 p = sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True)
                 self.assertEqual(p.returncode, 0, f"{planted}: {p.stderr}")
-                with open(target, "rb") as f:
-                    self.assertEqual(f.read(), b"keep me\n", f"{planted}: the target is untouched")
-                self.assertTrue(os.path.isfile(q) and not os.path.islink(q), planted)
-                with open(q) as f:
+                self.assert_untouched(target, folder, planted)
+                self.assertTrue(os.path.isdir(q) and not os.path.islink(q), planted)
+                self.assertEqual(os.listdir(q), ["answer"], planted)
+                with open(os.path.join(q, "answer")) as f:
                     self.assertEqual(f.read(), "musth-upload-0a1b2c3d.muxthm 0\n", planted)
                 self.assertEqual(self.status_of()["lastInstall"], {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 0}, planted)
-                self.assertEqual(sorted(n for n in os.listdir(self.tmp) if n.startswith("musth-install.last.")), [], f"{planted}: no folder of its own left")
 
-    def test_an_asset_copy_and_a_capture_are_never_written_through_a_link_planted_after_the_cleanup(self):
-        """Fails without the fix: the copy and the capture were written by
-        their fixed names right after removing them, so a link planted in
-        between (here by a stand-in od, and by a stand-in capture tool) had
-        its target overwritten as root."""
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_link_to_a_folder_planted_at_the_answer_in_the_last_instant_takes_nothing_into_it(self):
+        """A racer plants a link to a folder at the answer's name between the
+        script's clean-up and its write (stand-ins for mkdir and mv do it at
+        that instant). Fails without the fix: mv onto a link to a folder
+        moved the answer into that folder. Now nothing is moved: the folder
+        of its own cannot be made, so the answer is not written."""
+        self.console_files()
+        q = self.fixed()["installResult"]
+        target, folder = self.victims()
+        plant = f'for a in "$@"; do [ "$a" = \'{q}\' ] && ln -s \'{folder}\' \'{q}\' 2>/dev/null; done'
+        env = self.shim("mkdir", plant)
+        env = self.shim("mv", plant)
+        p = sh(self.install_cmd("musth-v", self.upload()), env=env, timeout=20, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(os.listdir(self.T), ["musth-v"], "the install itself went through")
+        self.assert_untouched(target, folder, "racer")
+        self.assertIsNone(self.status_of()["lastInstall"], "no answer read through the link")
+        self.assertFalse(os.path.lexists(self.fixed()["installLock"]))
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_lock_that_reads_back_as_another_link_is_not_taken(self):
+        """ln -sn onto a folder planted at the lock's name in that instant
+        makes the link inside the folder and reports success (a stand-in ln
+        plants the folder). Fails without the check that the lock reads back
+        as the script's own: the install went ahead without holding it."""
+        self.console_files()
+        lock = self.fixed()["installLock"]
+        env = self.shim("ln", f'for a in "$@"; do [ "$a" = \'{lock}\' ] && mkdir \'{lock}\' 2>/dev/null; done')
+        p = sh(self.install_cmd("musth-v", self.upload()), env=env, timeout=20, text=True)
+        self.assertEqual(p.returncode, 16, p.stderr)
+        self.assertEqual(os.listdir(self.T), [], "nothing installed without the lock")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), "the upload removed")
+
+    def test_an_asset_copy_and_a_capture_take_nothing_through_what_is_planted_in_tmp(self):
+        """A racer plants a link to a folder (and, in turn, to a file) at the
+        names an asset copy and the capture use in /tmp, after the script's
+        clean-up and before its write (here a stand-in od and a stand-in
+        capture tool do it at that instant). Fails without the fix: the copy
+        and the capture were moved onto, or written by, their fixed names,
+        so the link was followed as root."""
         fonts = os.path.join(self.tmp, "fonts")
         os.makedirs(fonts)
         font = b"\x00\x01\x00\x00" + bytes(range(256)) * 4
         self.write(os.path.join(fonts, "Noto Sans.ttf"), font)
-        target = os.path.join(self.tmp, "someone-elses-file")
-        self.write(target, b"keep me\n")
-        bin_dir = os.path.join(self.tmp, "bin")
-        os.makedirs(bin_dir)
-        copy = os.path.join(self.tmp, "musth-asset-font-default.bin")
-        self.write(os.path.join(bin_dir, "od"), f"#!/bin/sh\nln -s '{target}' '{copy}' 2>/dev/null\nexec '{shutil.which('od')}' \"$@\"\n".encode())
-        os.chmod(os.path.join(bin_dir, "od"), 0o755)
-        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-        cmd = self.cmod.script("asset", fixed={"fontDir": fonts}, asset="font-default", path="/tmp/musth-asset-font-default.bin").replace("/tmp/musth-", self.tmp + "/musth-")
-        p = sh(cmd, env=env, timeout=20, text=True)
-        self.assertEqual((p.returncode, p.stdout.strip()), (0, "ttf"), p.stderr)
-        with open(target, "rb") as f:
-            self.assertEqual(f.read(), b"keep me\n", "the target is untouched")
-        self.assertFalse(os.path.islink(copy))
-        with open(copy, "rb") as f:
-            self.assertEqual(f.read(), font)
-        os.unlink(copy)
-        # The capture tool writes where it is told; a link planted at the
-        # capture's name meanwhile is replaced, not followed.
-        shot = os.path.join(self.tmp, "musth-shot.png")
-        tool = os.path.join(bin_dir, "capture")
-        self.write(tool, f"#!/bin/sh\nln -s '{target}' '{shot}' 2>/dev/null\nprintf '\\211PNG' > \"$2\"\n".encode())
-        os.chmod(tool, 0o755)
-        cmd = self.cmod.script("shot", shot="/tmp/musth-shot.png").replace("/opt/muos/frontend/mufbset", tool).replace("/tmp/musth-", self.tmp + "/musth-")
-        p = sh(cmd, timeout=20, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        with open(target, "rb") as f:
-            self.assertEqual(f.read(), b"keep me\n", "the target is untouched")
-        self.assertFalse(os.path.islink(shot))
-        with open(shot, "rb") as f:
-            self.assertEqual(f.read(), b"\x89PNG")
-        self.assertEqual(sorted(n for n in os.listdir(self.tmp) if n.startswith("musth-shot.png.")), [], "no folder of its own left")
+        target, folder = self.victims()
+
+        def in_tmp(path):
+            """Where a racer without root can plant: the name itself when it
+            lies straight in /tmp, else its folder's name."""
+            local = path.replace("/tmp/musth-", self.tmp + "/musth-")
+            return local, (local if os.path.dirname(local) == self.tmp else os.path.dirname(local))
+        for victim in (folder, target):
+            with self.subTest(victim=os.path.basename(victim)):
+                copy, spot = in_tmp(self.cmod.asset_file("font-default"))
+                env = self.shim("od", f"ln -s '{victim}' '{spot}' 2>/dev/null")
+                cmd = self.cmod.script("asset", fixed={"fontDir": fonts}, asset="font-default", copy=self.cmod.asset_file("font-default")).replace("/tmp/musth-", self.tmp + "/musth-")
+                p = sh(cmd, env=env, timeout=20, text=True)
+                self.assertEqual((p.returncode, p.stdout.strip()), (0, "ttf"), p.stderr)
+                self.assert_untouched(target, folder, "asset")
+                self.assertFalse(os.path.islink(copy) or os.path.islink(os.path.dirname(copy)))
+                with open(copy, "rb") as f:
+                    self.assertEqual(f.read(), font)
+                sh(self.cmod.script("rmTmp", path=self.cmod.asset_file("font-default")).replace("/tmp/musth-", self.tmp + "/musth-"))
+                self.assertFalse(os.path.lexists(spot), "rmTmp removes the copy and its folder")
+                # The capture tool writes where it is told.
+                shot, spot = in_tmp(self.cmod.SHOT)
+                tool = os.path.join(self.tmp, "bin", "capture")
+                self.write(tool, f"#!/bin/sh\nln -s '{victim}' '{spot}' 2>/dev/null\nprintf '\\211PNG' > \"$2\"\n".encode())
+                os.chmod(tool, 0o755)
+                cmd = self.cmod.script("shot", shot=self.cmod.SHOT).replace("/opt/muos/frontend/mufbset", tool).replace("/tmp/musth-", self.tmp + "/musth-")
+                p = sh(cmd, timeout=20, text=True)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assert_untouched(target, folder, "capture")
+                self.assertFalse(os.path.islink(shot) or os.path.islink(os.path.dirname(shot)))
+                with open(shot, "rb") as f:
+                    self.assertEqual(f.read(), b"\x89PNG")
+                sh(self.cmod.script("rmTmp", path=self.cmod.SHOT).replace("/tmp/musth-", self.tmp + "/musth-"))
+                self.assertFalse(os.path.lexists(spot), "rmTmp removes the capture and its folder")
+                shutil.rmtree(os.path.join(self.tmp, "bin"))
 
     def test_install_and_apply_survive_a_hangup(self):
         """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
@@ -1207,9 +1271,9 @@ class ConsoleScriptsInShell(unittest.TestCase):
             f.write("GET_VAR() { printf '%s' " + self.cmod.quote(font_name) + "; }\n")
         # The copy and the leftovers the script clears are in this test's own
         # folder, never in the real /tmp.
-        out = os.path.join(self.tmp, "musth-t.bin")
+        out = os.path.join(self.tmp, "musth-t", "copy.bin")
         base = {"fontDir": os.path.join(self.tmp, "fonts"), "glyphTheme": os.path.join(self.tmp, "stock"), **fixed}
-        cmd = self.cmod.script("asset", fixed=base, asset=asset, path="/tmp/musth-t.bin")
+        cmd = self.cmod.script("asset", fixed=base, asset=asset, copy="/tmp/musth-t/copy.bin")
         cmd = cmd.replace("/opt/muos/script/var/service.sh", service).replace("/tmp/musth-", self.tmp + "/musth-")
         p = sh(cmd, text=True, env=env, timeout=30)
         data = None
@@ -1238,7 +1302,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         limit = self.cmod.asset_limit("bar-volume-2")
         self.assertEqual((rc, out), (0, "svg\n"))
         self.assertEqual(len(data), limit + 1, "the copy stops one byte past the limit")
-        cmd = self.cmod.script("readTmp", path="/tmp/musth-t.bin", limit=str(limit)).replace("/tmp/musth-", self.tmp + "/musth-")
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-t/copy.bin", limit=str(limit)).replace("/tmp/musth-", self.tmp + "/musth-")
         self.assertEqual(sh(cmd, timeout=30).returncode, 14)
 
     def test_asset_script_reads_only_fixed_files_that_look_right(self):
@@ -1277,12 +1341,17 @@ class ConsoleScriptsInShell(unittest.TestCase):
         # Only the listed assets, only /tmp/musth- files.
         for bad in ("font-x", "bar-volume-4", "../font-system", "font-system;id"):
             with self.assertRaisesRegex(ConsoleError, "bad value for asset"):
-                self.cmod.script("asset", asset=bad, path="/tmp/musth-a.bin")
-        with self.assertRaisesRegex(ConsoleError, "bad value for path"):
-            self.cmod.script("asset", asset="font-default", path="/etc/musth-a.bin")
+                self.cmod.script("asset", asset=bad, copy="/tmp/musth-a/copy.bin")
+        # The copy goes into a folder of its own, which the script removes
+        # and makes afresh: never a path straight in /tmp, never outside it.
+        for bad in ("/etc/musth-a/copy.bin", "/tmp/musth-a.bin", "/tmp/musth-a/b/copy.bin", "/tmp/musth-a/../copy.bin", "/tmp/copy.bin"):
+            with self.assertRaisesRegex(ConsoleError, "bad value for copy"):
+                self.cmod.script("asset", asset="font-default", copy=bad)
+            with self.assertRaisesRegex(ConsoleError, "bad value for shot"):
+                self.cmod.script("shot", shot=bad.replace(".bin", ".png"))
         self.assertEqual(sorted(self.cmod.ASSETS), sorted(self.cmod.RULES["assets"]["names"]))
         for name in self.cmod.ASSETS:
-            self.cmod.script("asset", asset=name, path=f"/tmp/musth-asset-{name}.bin")
+            self.cmod.script("asset", asset=name, copy=self.cmod.asset_file(name))
 
     def test_assets_come_into_memory_through_the_server_transport(self):
         """Console.asset: the script copies, readTmp prints it as hex under a
@@ -1452,8 +1521,14 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp)
         for n in ("musth-asset-font-system.bin", "musth-asset-bar-volume-2.bin", "musth-upload-a.muxthm", "keep.bin"):
             self.write(os.path.join(tmp, n), b"x")
-        cmd = self.cmod.script("asset", asset="bar-volume-1", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", tmp + "/")
+        os.makedirs(os.path.join(tmp, "musth-asset-font-default"))
+        cmd = self.cmod.script("asset", asset="bar-volume-1", copy="/tmp/musth-asset-bar-volume-1/copy.bin").replace("/tmp/", tmp + "/")
         sh(cmd)
+        # Its own folder stays until the transport's rmTmp (no icon here, so
+        # nothing in it); every other read's copy and folder are gone.
+        self.assertEqual(sorted(os.listdir(tmp)), ["keep.bin", "musth-asset-bar-volume-1", "musth-upload-a.muxthm"])
+        self.assertEqual(os.listdir(os.path.join(tmp, "musth-asset-bar-volume-1")), [])
+        sh(self.cmod.script("rmTmp", path="/tmp/musth-asset-bar-volume-1/copy.bin").replace("/tmp/", tmp + "/"))
         self.assertEqual(sorted(os.listdir(tmp)), ["keep.bin", "musth-upload-a.muxthm"])
 
     def test_status_reports_the_console_glyph_size_setting(self):
