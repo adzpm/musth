@@ -403,6 +403,14 @@ function consoleFont(env, size, panel = false) {
 
 // The line height LVGL lays a label out with (the browser's metrics for a
 // font the port does not read).
+// Where LVGL's flex layout puts an item centred on the cross axis of its
+// track (lv_flex.c): the track's size rounded up to even, less the item's,
+// halved toward zero. An odd track puts an even item half a pixel lower
+// than plain halving would.
+function flexCentre(track, item) {
+  return Math.trunc((((track + 1) & ~1) - item) / 2);
+}
+
 function lineHeightOf(env, size, panel = false) {
   const f = consoleFont(env, size, panel);
   return f ? f.lineHeight : lineBox(env.metrics, size).height;
@@ -1221,7 +1229,7 @@ function hintRow(ctx, t, env, items, x, y, w, h, textY = null) {
       continue;
     }
     cx += sp;
-    drawGlyph(ctx, t, 'footer', p.g, cx, y + Math.floor((h - px) / 2), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
+    drawGlyph(ctx, t, 'footer', p.g, cx, y + flexCentre(h, px), px, col(t, `hint.${p.g}.glyph`), px, col(t, `hint.${p.g}.glyph`));
     cx += px + 6;
     if (textY === null) label(ctx, env, p.text, size, cx, y, h, col(t, `hint.${p.g}.text`), 'left');
     else label(ctx, env, p.text, size, cx, textY, lineHeightOf(env, size), col(t, `hint.${p.g}.text`), 'left');
@@ -1522,14 +1530,15 @@ function drawKeyboard(ctx, t, L, env) {
   // With the footer hints hidden their glyphs are hidden too, and a hidden
   // glyph takes no room in the row (NAV_*_GLYPH_ALPHA 0, osk.c).
   const gw = glyphs ? px + 7 : 0;
+  const lh = lineHeightOf(env, size);
   const hints = [['a', 'Type'], ['b', 'Backspace'], ['x', 'Cancel'], ['y', 'Space']].map(([g, text]) => ({ g, text, w: textWidth(ctx, env, text, size) }));
   const rowW = hints.reduce((n, p) => n + gw + p.w, 0) + 23 * (hints.length - 1);
   let hx = Math.floor((SCREEN.w - rowW) / 2);
   const hy = y + h + 5;
   for (const p of hints) {
     const gc = col(t, `hint.${p.g}.glyph`);
-    if (glyphs) drawGlyph(ctx, t, 'footer', p.g, hx, hy + Math.floor((hh - px) / 2), px, gc, px, gc);
-    label(ctx, env, p.text, size, hx + gw, hy, hh, col(t, 'osk.text'), 'left');
+    if (glyphs) drawGlyph(ctx, t, 'footer', p.g, hx, hy + flexCentre(hh, px), px, gc, px, gc);
+    label(ctx, env, p.text, size, hx + gw, hy + flexCentre(hh, lh), lh, col(t, 'osk.text'), 'left');
     hx += gw + p.w + 23;
   }
   hit('ovKeyField', x, ey, w, eh);

@@ -141,13 +141,12 @@
   "main": "Pixels one level off at a few text and icon edges (the console rounds a blend one level differently there); on Mustard the four corners of the focused cell's rounded border, up to three levels off (60 pixels in all).",
   "config": "Pixels one level off at text and icon edges (most on Mustard's icons, 50); on Marquee a few pixels of row text blended over its dithered background gradient, up to 48 levels off (11).",
   "explore": "Pixels one level off at text and icon edges (most on Mustard's icons, 77); on Marquee the text of the row peeking at the top, blended over the dithered gradient (22 pixels more than two levels off); on Paper the hook of the J of Juniper Line, which the console cuts off at the start of its label and the preview draws (8).",
-  "help": "Pixels one level off at edges; on Amber the glyph of the Close hint sits one pixel lower on the console than in the preview (213 pixels).",
-  "keyboard": "Pixels one level off at the edges of the key labels; on Mustard the hint labels under the keyboard sit one pixel higher on the console (about 2100 pixels).",
+  "help": "Pixels one level off at text and icon edges.",
+  "keyboard": "Pixels one level off at the edges of the key labels and hints.",
   "volume": "The progress bar sits a pixel or two from where the console puts it, at its ends (up to 88 pixels), and on Amber the whole bar one pixel higher (1085): the console lays the bar out in a row with its own volume icon, whose size the preview knows only from a connected console."
  },
  "remaindersComment": "What the pixels each state may differ by are, by kind of screen.",
- "margin": 0,
- "marginComment": "Each state's bounds (any, over) are what it measures plus this margin: the most pixels that may differ from the capture at all, and by more than two levels in a channel. A regression in any one state fails.",
+ "countsComment": "For each state, any is the number of pixels that differ from the capture, and over the number that differ by more than two levels in a channel, as measured; the test asserts both exactly, so a regression fails and an improvement has to be written down here too.",
  "states": {
   "1-paper": {
    "main-0": {
@@ -434,8 +433,8 @@
     ]
    },
    "keyboard": {
-    "any": 2105,
-    "over": 2016,
+    "any": 5,
+    "over": 0,
     "blank": [
      ["clock", 21, 0, 85, 40],
      ["battery", 529, 0, 90, 40],
@@ -1983,8 +1982,8 @@
     ]
    },
    "help": {
-    "any": 213,
-    "over": 199,
+    "any": 5,
+    "over": 0,
     "blank": [
      ["clock", 541, 0, 86, 24],
      ["clock", 608, 24, 19, 16],

@@ -98,9 +98,9 @@ volume overlay), drawn by the exact engine from the themes as they were
 exported and compared pixel by pixel. `tests/reference/states.json` records
 what each capture shows and, for every state, the boxes left out (the
 console's clock, battery, help text, the Search screen's rows and its own
-volume icon, all blanked in the captures) as numbers, and the most pixels
-that may differ, which is what that state measures; what those pixels are is
-described by kind of screen. `tools/reference.mjs` made the committed set
+volume icon, all blanked in the captures) as numbers, and how many pixels
+differ, which the test asserts exactly; what those pixels are is described
+by kind of screen. `tools/reference.mjs` made the committed set
 from the captures and the exported archives, and wrote those numbers.
 
 ## The page

@@ -339,8 +339,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
   }
   pictureCache.clear();
-  // Each state's boxes and what it measures, pinned as numbers; the bound
-  // is the measure plus MARGIN (the same for every state).
+  // Each state's boxes and what it measures, pinned as numbers.
   const states = {};
   for (const variant of Object.keys(rec.variants)) {
     states[variant] = {};
@@ -352,7 +351,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       mkdirSync(dirname(to), { recursive: true });
       writeFileSync(to, writePng(cap));
       const got = compare(cap, fr.data, blank);
-      states[variant][screen] = { any: got.any + rec.margin, over: got.over + rec.margin, blank: blank.map((b) => [b.id, b.x, b.y, b.w, b.h]) };
+      states[variant][screen] = { any: got.any, over: got.over, blank: blank.map((b) => [b.id, b.x, b.y, b.w, b.h]) };
     }
   }
   writeFileSync(join(REF, 'states.json'), JSON.stringify({ ...rec, states }, null, 1).replace(/\[\n\s+("[a-zA-Z]+"),\n\s+(-?\d+),\n\s+(-?\d+),\n\s+(-?\d+),\n\s+(-?\d+)\n\s+\]/g, '[$1, $2, $3, $4, $5]') + '\n');
