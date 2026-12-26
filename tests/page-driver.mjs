@@ -148,7 +148,9 @@ function makePage(b, { hold, close, port, problems, broken }) {
     soon: (expr, what) => waitFor(expr, what, 5000),
     // Whether every control of the top bar is inside the window and the bar
     // does not overflow: { over, right } in CSS pixels (both <= 0 to fit).
-    barFit: () => js(`(() => {
+    barFit: () => js(`(async () => {
+      // After the next frame: the bar refits itself before painting.
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const t = document.getElementById('top');
       // The bar's controls: buttons, fields and the draft mark (not the
       // button inside it), as drawn.

@@ -907,9 +907,9 @@ export function menuAt(anchor, menu) {
 }
 
 // A control the bar hides at some widths names the one that stands in for
-// it then (Save and the File menu, for instance). When the window crosses
-// such a step, a menu whose button is gone closes, and the focus on a
-// control that is gone moves to its stand-in instead of to the page.
+// it then (Save and the File menu, for instance). When the bar takes such a
+// step, a menu whose button is gone closes, and the focus on a control that
+// is gone moves to its stand-in instead of to the page.
 const standIns = new Map();
 export function standIn(control, other) {
   standIns.set(control, other);
@@ -923,7 +923,8 @@ document.addEventListener('focusin', (e) => (lastFocus = e.target));
 document.addEventListener('focusout', (e) => {
   if (e.target === lastFocus && shown(e.target)) lastFocus = null;
 });
-addEventListener('resize', () => {
+// Called when the bar has changed which controls it shows (app.js fitBar).
+export function followHidden() {
   if (popAnchor && !shown(popAnchor)) {
     const to = standIns.get(popAnchor);
     closePop();
@@ -932,7 +933,7 @@ addEventListener('resize', () => {
   }
   const a = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
   if (a && !shown(a) && shown(standIns.get(a))) standIns.get(a).focus();
-});
+}
 
 // A small panel opened by a named button that is not a menu (a dialog that
 // does not block the page: help, a note): a second click or Esc closes it

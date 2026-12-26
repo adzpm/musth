@@ -315,10 +315,6 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .lib-tile.replaced { border-color: var(--signal); }
 .lib-tile .mini { font-size: 10.5px; padding: 1px 6px; }
 .library > .dim { margin: 8px 0 0; }
-@media (max-width: 1360px) {
-  .console-text { max-width: 110px; }
-  .top input.name { width: 120px; }
-}
 .file-pick { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
 @media (max-width: 1360px) { .stage-bar > .dim { display: none; } }
 .start-from { display: flex; align-items: center; gap: 8px; padding: 8px 0 10px; border-bottom: 1px solid var(--line-soft); }
@@ -438,40 +434,24 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .keys dt { color: var(--ink); font-weight: 700; white-space: nowrap; }
 .keys dd { margin: 0; color: var(--muted); }
 .help-menu a.menu-item { border-top: 1px solid var(--line-soft); border-radius: 0 0 var(--r-control) var(--r-control); }
-/* Narrower windows: the bar gives way in steps, every control stays. */
+/* Narrower windows: the bar gives way in steps, every control stays. The
+   page applies the steps one after another, measuring, until every control
+   is inside the bar and none overlaps another, and takes them back when
+   there is room (app.js fitBar); each step is a class on the bar. */
 .file-menu-btn { display: none; }
-@media (max-width: 1360px) {
-  .storage-text { display: none; }
-}
-@media (max-width: 1400px) {
-  .console-text { display: none; }
-}
-/* With the draft mark in the bar the steps come earlier. */
-@media (max-width: 1480px) {
-  .top:has(.storage-warn:not([hidden])) .storage-text { display: none; }
-}
-@media (max-width: 1400px) {
-  .top:has(.storage-warn:not([hidden])) .top-files > .ghost, .top:has(.storage-warn:not([hidden])) .top-files > .mini { display: none; }
-  .top:has(.storage-warn:not([hidden])) .file-menu-btn { display: inline-flex; }
-}
-@media (max-width: 1280px) {
-  .top .find { width: 180px; }
-  .top-files > .ghost, .top-files > .mini { display: none; }
-  .file-menu-btn { display: inline-flex; }
-}
-@media (max-width: 1200px) {
-  .top { gap: var(--s2); }
-  .send-more { display: none; }
-  .top .find { width: 150px; min-width: 120px; }
-}
-@media (max-width: 1120px) {
-  .brand { display: none; }
-  .top input.name { width: 110px; }
-  .history-btn { padding: 3px 5px; }
-}
-@media (max-width: 1060px) {
-  .messages-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
+.top.fold-console-cut .console-text { max-width: 96px; }
+.top.fold-mark-text .storage-text { display: none; }
+.top.fold-console-text .console-text { display: none; }
+.top.fold-files .top-files > .ghost, .top.fold-files .top-files > .mini { display: none; }
+.top.fold-files .file-menu-btn { display: inline-flex; }
+.top.fold-send .send-more { display: none; }
+.top.fold-tight { gap: var(--s2); }
+.top.fold-tight .find { width: 150px; min-width: 120px; }
+.top.fold-tight input.name { width: 120px; }
+.top.fold-brand .brand { display: none; }
+.top.fold-brand input.name { width: 110px; }
+.top.fold-brand .history-btn { padding: 3px 5px; }
+.top.fold-bell .messages-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* ---------------------------------------------------------- messages */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -529,16 +509,8 @@ html[data-editor="failed"] .boot-card { display: none; }
 .menu-checkmark { width: 14px; height: 14px; border: 1px solid var(--line); border-radius: 3px; background: var(--raised); flex: none; display: grid; place-items: center; }
 .menu-check[aria-checked="true"] .menu-checkmark { background: var(--signal); border-color: var(--signal); }
 .menu-check[aria-checked="true"] .menu-checkmark::after { content: "" / ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
-/* What can give way does, before anything is pushed out: the console's
-   short state and the draft mark's words are cut with dots. */
-.top > .console { flex-shrink: 1; min-width: auto; }
-.console-btn { min-width: 0; flex-shrink: 1; }
-/* While the draft mark stands it says what matters most; the console's
-   short state stays in its menu and its name. */
-.top:has(.storage-warn:not([hidden])) .console-text { display: none; }
-.console-btn .console-text { min-width: 0; flex: 0 1 auto; }
-.top-theme { flex-shrink: 0; }
-.storage-warn { flex-shrink: 1; min-width: 0; }
-.storage-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Nothing in the bar shrinks below its content but the search field: the
+   steps above make room, so what is measured is what is drawn. */
+.console-btn .console-text { min-width: 0; }
 .preview-notes { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .preview-notes .bi { width: 12px; height: 12px; }

@@ -93,12 +93,58 @@ function buildTop() {
   const page = el('div', 'top-group top-page');
   page.append(K.messagesButton(), helpMenu());
   top.append(el('span', 'brand', 'musth'), theme, el('span', 'top-sep'), files, el('span', 'top-sep'), find, el('span', 'spacer'), K.consoleWidget(), el('span', 'top-sep'), page);
+  // The bar fits whatever it holds: measured whenever its width or its
+  // contents change (the console's state, the count, the draft mark).
+  const refit = () => fitBar(top);
+  new ResizeObserver(refit).observe(top);
+  new MutationObserver(refit).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  document.fonts.addEventListener('loadingdone', refit);
+  refit();
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !e.target.closest('input, select, textarea')) {
       e.preventDefault();
       find.focusInput();
     }
   });
+}
+
+// The steps by which the bar makes room, in order (style.css): the
+// console's short state is cut, the draft mark's words go, the short state
+// goes, the file actions fold into File, Send to console becomes Send, the
+// gaps and the search field narrow, the brand goes, Messages keeps its bell.
+const BAR_STEPS = ['fold-console-cut', 'fold-mark-text', 'fold-console-text', 'fold-files', 'fold-send', 'fold-tight', 'fold-brand', 'fold-bell'];
+
+// Whether every control of the bar is inside it and none is drawn over
+// another (the draft mark counts as one control).
+function barFits(top) {
+  if (top.scrollWidth > top.clientWidth) return false;
+  const edge = top.getBoundingClientRect().right - parseFloat(getComputedStyle(top).paddingRight) + 0.5;
+  const boxes = [...top.querySelectorAll('button, input, .storage-warn')]
+    .filter((e) => e.offsetParent && !e.parentElement.closest('.storage-warn'))
+    .map((e) => e.getBoundingClientRect());
+  for (const r of boxes) if (r.right > edge) return false;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) return false;
+    }
+  }
+  return true;
+}
+
+// From no step up, the fewest steps with which the bar fits, applied
+// before the next paint. The same contents at the same width always give
+// the same steps, so nothing flickers between two of them.
+function fitBar(top) {
+  const apply = (n) => BAR_STEPS.forEach((c, i) => top.classList.toggle(c, i < n));
+  let n = 0;
+  apply(0);
+  while (n < BAR_STEPS.length && !barFits(top)) apply(++n);
+  if (top.dataset.fold !== String(n)) {
+    top.dataset.fold = String(n);
+    K.followHidden();
+  }
 }
 
 // What the page offers beyond the theme: its keys, and the classic page.

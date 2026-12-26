@@ -511,9 +511,11 @@ test('the top bar: every control names what it does, in groups; the Console and 
 });
 
 test('the top bar fits a narrow window with every control still there', T, async (t) => {
-  const p = await page(t, { width: 1100, height: 760 });
+  // The WebUSB page at 1000 px, the narrowest the page is made for: the
+  // bar has folded the file actions into File.
+  const p = await page(t, { width: 1000, height: 760, console: 'usb' });
   if (!p) return;
-  assert.equal(await p.js('document.getElementById("top").scrollWidth <= document.getElementById("top").clientWidth'), true, 'nothing cut off');
+  assert.equal(barOk(await p.js(BAR_CHECK)), true, 'nothing cut off or drawn over');
   const shown = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent).map((b) => b.getAttribute('aria-label') || b.textContent.trim())`);
   for (const want of ['Undo', 'Redo', 'File', 'Messages', 'Help']) assert.ok(shown.some((v) => v.startsWith(want)), `${want} in ${shown}`);
   // The file actions, folded into the File menu, and reached by keys.
@@ -528,7 +530,7 @@ test('the top bar fits a narrow window with every control still there', T, async
   assert.ok(shown.some((v) => v.startsWith('Console')));
   // The right end of the bar stays inside the window.
   const r = await p.box('#top .top-page');
-  assert.ok(r.x + r.w <= 1100, `${r.x + r.w}`);
+  assert.ok(r.x + r.w <= 1000, `${r.x + r.w}`);
 });
 
 // ---------------------------------------------------------------- messages
@@ -686,32 +688,132 @@ test('messages.js: a condition replaces itself and goes when it ends; events sta
 const CONNECTED = { state: 'ok', connected: true, adb: true, serial: 'X1', link: 1, active: 'musth-a-really-long-theme-name-here', font: '1', glyphOverrides: {}, settings: {}, installing: null, lastInstall: null };
 const UNAUTHORIZED = { state: 'unauthorized', adb: true, connected: false, message: 'device is unauthorized' };
 
-// Widths for the bar: every 5 px from 1030 to 1500, and each step of the
-// bar (where it changes) with the pixels on both sides.
-const BAR_WIDTHS = [...new Set([
-  ...Array.from({ length: 95 }, (_, i) => 1030 + i * 5),
-  ...[1060, 1120, 1200, 1250, 1280, 1360].flatMap((w) => [w - 1, w, w + 1]),
-])].sort((a, b) => a - b);
+// The bar's own check, in the page, a frame after any change: whether it
+// overflows, any control is past its edge or two are drawn over each
+// other; whether one step fewer would also fit (it must not: the console's
+// short state and the rest show whenever there is room); and whether the
+// steps hold still over the next frames when nothing changes (sampled at
+// each frame, after poking the bar's contents with the same text).
+const BAR_CHECK = `(async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  await frame();
+  await frame();
+  const t = document.getElementById('top');
+  const measure = () => {
+    const edge = t.getBoundingClientRect().right - parseFloat(getComputedStyle(t).paddingRight) + 0.5;
+    const all = [...t.querySelectorAll('button, input, .storage-warn')].filter((e) => e.offsetParent && !e.parentElement.closest('.storage-warn'));
+    const boxes = all.map((e) => ({ e, r: e.getBoundingClientRect() }));
+    const name = (e) => (e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 24);
+    const past = boxes.filter((b) => b.r.right > edge).map((b) => name(b.e));
+    const overlaps = [];
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i].r;
+      const b = boxes[j].r;
+      const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (x > 0.5 && y > 0.5) overlaps.push(name(boxes[i].e) + ' / ' + name(boxes[j].e));
+    }
+    return { over: t.scrollWidth - t.clientWidth, past, overlaps };
+  };
+  const now = measure();
+  const steps = [...t.classList].filter((c) => c.startsWith('fold-'));
+  let fewerFits = false;
+  if (steps.length) {
+    const last = steps[steps.length - 1];
+    t.classList.remove(last);
+    const m = measure();
+    fewerFits = m.over <= 0 && !m.past.length && !m.overlaps.length;
+    t.classList.add(last);
+  }
+  const ct = t.querySelector('.console-text');
+  if (ct) ct.textContent = ct.textContent;
+  const seen = new Set();
+  for (let i = 0; i < 5; i++) {
+    await frame();
+    seen.add([...t.classList].filter((c) => c.startsWith('fold-')).join(' '));
+  }
+  return { ...now, steps, fewerFits, stable: seen.size === 1 && [...seen][0] === steps.join(' ') };
+})()`;
+const barOk = (c) => c.over <= 0 && !c.past.length && !c.overlaps.length && !c.fewerFits && c.stable;
 
-test('the top bar fits from 1030 px up in every console state: every control inside the window, none drawn over another', { timeout: 600000 }, async (t) => {
+// A small seeded random source, so that a failing combination can be run
+// again: MUSTH_BAR_SEED=<seed>.
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('the top bar fits by construction: random theme names, console states, counts, the draft mark and widths from 1000 to 1600 px', { timeout: 600000 }, async (t) => {
+  const seed = Number(process.env.MUSTH_BAR_SEED) || Math.floor(Math.random() * 2 ** 31);
+  const rand = rng(seed);
+  const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+  const words = (n) => Array.from({ length: n }, () => pick(['moss', 'amber', 'a', 'very', 'long', 'theme', 'name', 'night', 'paper', 'x'])).join('-');
+  let status = { state: 'no-device', adb: true, connected: false };
+  const pages = {
+    off: await page(t, { console: 'off', problems: true }),
+    usb: await page(t, { console: 'usb', problems: true }),
+    server: await page(t, { console: 'server', api: { '/api/console': () => status }, problems: true }),
+  };
+  if (!pages.off) return;
+  const consoles = {
+    off: [null],
+    usb: [null],
+    server: ['connected', 'unauthorized', 'offline', 'no-adb', 'error', 'no-device'],
+  };
+  for (let i = 0; i < 90; i++) {
+    const kind = pick(Object.keys(pages));
+    const p = pages[kind];
+    const con = pick(consoles[kind]);
+    const combo = {
+      kind,
+      console: con,
+      active: con === 'connected' ? `musth-${words(1 + Math.floor(rand() * 8))}` : '',
+      name: words(1 + Math.floor(rand() * 6)).slice(0, 48),
+      count: pick([0, 1, 99]),
+      mark: rand() < 0.5,
+      width: 1000 + Math.floor(rand() * 601),
+    };
+    if (kind === 'server') {
+      status = con === 'connected'
+        ? { state: 'ok', connected: true, adb: true, serial: 'X1', link: 1, active: combo.active, font: '1', glyphOverrides: {}, settings: {}, installing: null, lastInstall: null }
+        : { state: con, adb: con !== 'no-adb', connected: false, message: `device is ${con}` };
+      await p.state('K.checkConsole()');
+    }
+    // The contents as the page would show them: the theme's name, warnings
+    // to count, and the draft mark.
+    await p.js(`(async () => {
+      const K = await import('/ui.js');
+      const M = await import('/messages.js');
+      K.commit({ ...K.state.theme, name: ${JSON.stringify(combo.name)} });
+      M.clear();
+      for (let i = 0; i < ${combo.count}; i++) M.post('warning', 'warning ' + i);
+      document.querySelector('#top .storage-warn').hidden = ${!combo.mark};
+    })()`);
+    await p.resize(combo.width);
+    const c = await p.js(BAR_CHECK);
+    assert.ok(barOk(c), `seed ${seed}, combination ${i}: ${JSON.stringify(combo)} → ${JSON.stringify(c)}`);
+  }
+});
+
+test('the top bar in the cases a review found, every pixel across them: a count with a connected console, a console not authorised, a theme too large to keep', { timeout: 600000 }, async (t) => {
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const dir = await mkdtemp(join(tmpdir(), 'musth-page-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const big = await bigTheme(dir);
-  const states = {
-    'console off': { console: 'off' },
-    'WebUSB with Connect': { console: 'usb' },
-    'local server, unreachable (an error, a count on Messages)': { console: 'server' },
-    'local server, connected, a long theme name': { console: 'server', api: { '/api/console': CONNECTED } },
-    'local server, not authorised': { console: 'server', api: { '/api/console': UNAUTHORIZED } },
-    'WebUSB, a theme too large to keep': { console: 'usb', big: true },
-    'local server, not authorised, too large to keep': { console: 'server', api: { '/api/console': UNAUTHORIZED }, big: true },
-    'local server, connected with a long name, too large to keep': { console: 'server', api: { '/api/console': CONNECTED }, big: true },
-  };
-  for (const [name, o] of Object.entries(states)) {
-    // The page asks a connected console for its own fonts and icons, which
-    // this test's server does not have (404s, logged by the browser).
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const cases = [
+    ['connected, a long name, one unread warning (its own icon sizes)', { console: 'server', api: { '/api/console': { ...CONNECTED, glyphOverrides: { list: 48 } } } }, range(1395, 1430)],
+    ['local server, not authorised', { console: 'server', api: { '/api/console': UNAUTHORIZED } }, range(1280, 1375)],
+    ['WebUSB, a theme too large to keep', { console: 'usb', big: true }, range(1280, 1365)],
+    ['connected, a long name, too large to keep', { console: 'server', api: { '/api/console': CONNECTED }, big: true }, range(1280, 1475).filter((w) => w % 2 === 0)],
+  ];
+  for (const [name, o, widths] of cases) {
     const p = await page(t, { ...o, problems: true });
     if (!p) return;
     await p.waitFor('!document.querySelector("#top .console-text") || document.querySelector("#top .console-text").textContent !== "checking…"', 'the console checked');
@@ -719,29 +821,59 @@ test('the top bar fits from 1030 px up in every console state: every control ins
       await p.chooseFile('[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Open…")', big);
       await p.waitFor('!document.querySelector("#top .storage-warn").hidden', 'the too-large mark');
     }
-    for (const w of BAR_WIDTHS) {
+    for (const w of widths) {
       await p.resize(w);
-      const fit = await p.barFit();
-      assert.ok(fit.over <= 0 && fit.right <= 0 && !fit.overlaps.length, `${name} at ${w} px: ${JSON.stringify(fit)}`);
+      const c = await p.js(BAR_CHECK);
+      assert.ok(barOk(c), `${name} at ${w} px: ${JSON.stringify(c)}`);
     }
-    // Send (or Connect) and Help are there at the narrowest.
-    await p.resize(1030);
+    // Help and the console's action are there at the narrowest.
+    await p.resize(1000);
+    assert.equal(barOk(await p.js(BAR_CHECK)), true);
     assert.equal(await p.js('Boolean([...document.querySelectorAll("#top button")].find((b) => b.offsetParent && b.textContent.startsWith("Help")))'), true, `${name}: Help`);
   }
 });
 
-test('crossing a step of the bar: an open File menu closes and the focus goes to the buttons; the focus on a hidden button goes to the File menu', T, async (t) => {
-  const p = await page(t, { width: 1270 });
+test('the console\u2019s short state shows whenever there is room for it, and goes back to the steps when there is not', T, async (t) => {
+  const p = await page(t, { console: 'server', api: { '/api/console': UNAUTHORIZED }, problems: true });
   if (!p) return;
+  await p.soon('document.querySelector("#top .console-text").textContent === "not authorised"', 'the short state');
+  const visible = () => p.js('(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return Boolean(document.querySelector("#top .console-text").offsetParent); })()');
+  await p.resize(1500);
+  assert.equal(await visible(), true);
+  await p.resize(1000);
+  assert.equal(await visible(), false, 'no room at 1000 px');
+  // Room again: the draft mark gone and a narrower bar than before.
+  await p.resize(1500);
+  assert.equal(await visible(), true, 'back when there is room');
+});
+
+test('crossing a step of the bar: an open File menu closes and the focus goes to the buttons; the focus on a hidden button goes to the File menu', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  // Where the bar folds the file actions into File, as measured by the page.
+  const folded = () => p.js('(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return Boolean(document.querySelector("#top .file-menu-btn").offsetParent); })()');
+  let narrow = 1500;
+  for (; narrow > 900; narrow -= 10) {
+    await p.resize(narrow);
+    if (await folded()) break;
+  }
+  assert.ok(narrow > 900, 'the bar folds the file actions in a narrow window');
+  let wide = narrow;
+  do {
+    wide += 10;
+    await p.resize(wide);
+  } while (await folded());
+  await p.resize(narrow);
+  await folded();
   await p.click('#top .file-menu-btn');
   await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the File menu open');
-  await p.resize(1320);
+  await p.resize(wide);
   await p.soon('!document.querySelector(".pop")', 'the menu closed');
   const focused = () => p.js('document.activeElement.textContent.trim()');
   assert.equal(await focused(), 'Open…', 'the focus on the first of the buttons');
   await p.key('Tab');
   assert.equal(await focused(), 'Save');
-  await p.resize(1250);
+  await p.resize(narrow);
   await p.soon('document.activeElement === document.querySelector("#top .file-menu-btn")', 'the focus on the File menu');
 });
 
