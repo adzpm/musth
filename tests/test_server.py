@@ -416,7 +416,8 @@ class ArchiveCrossCheck(unittest.TestCase):
             with open(os.path.join(vdir, name)) as f:
                 v = json.load(f)
                 drawn_boot = any((b or {}).get("kind", "console") != "console" for b in v.get("boot", {}).values())
-                pictures = v.get("launcher", {}).get("layout") == "pictures" or bool(v.get("wallpaper", {}).get("decor")) or drawn_boot
+                tiles = v.get("contentGrid", {}).get("layout") == "tiles"
+                pictures = v.get("launcher", {}).get("layout") == "pictures" or bool(v.get("wallpaper", {}).get("decor")) or drawn_boot or tiles
             if pictures:
                 # Drawn menu, wallpaper and boot pictures need the page: the
                 # command line says so, and the scheme files still parse.
@@ -441,6 +442,10 @@ class ArchiveCrossCheck(unittest.TestCase):
                 wall["decor"] = False
                 for sl in wall.get("screens", {}).values():
                     sl["kind"] = "same"
+                # The content grid's tiles are drawn by the page too; the
+                # labels layout still writes every [grid] key.
+                if tiles:
+                    v["contentGrid"]["layout"] = "labels"
             with tempfile.TemporaryDirectory() as tmp:
                 src = os.path.join(tmp, "t.json")
                 with open(src, "w") as f:
