@@ -1,5 +1,5 @@
 {
-  "comment": "Install lock states, run against the real install and status scripts by both test suites (tests/test_server.py, tests/webusb.test.mjs). The console's boot id and uptime are files the tests write (boot, uptime); lock is the text of the /tmp/musth-install.lock link (null: no lock; lockDir: a directory in its place). held: the status script reports an install running for age seconds, and an install is refused with exit 16 and changes nothing; otherwise the status reports none and an install replaces the lock, runs, and lets it go. installLockMaxAge in the rules is 900.",
+  "comment": "Install lock states, run against the real install and status scripts by both test suites (tests/test_server.py, tests/webusb.test.mjs). The console's boot id and uptime are files the tests write (boot, uptime); lock is the text of the /tmp/musth-install.lock link (null: no lock; lockDir: a directory in its place), where {live} stands for the pid of a process that runs (the test's own) and {dead} for one that has ended. held: the status script reports an install running for age seconds, and an install is refused with exit 16 and changes nothing; otherwise the status reports none and an install replaces the lock, runs, and lets it go. installLockMaxAge in the rules is 3600.",
   "cases": [
     {
       "name": "no lock",
@@ -9,10 +9,10 @@
       "held": false
     },
     {
-      "name": "taken 40 s ago in this boot",
+      "name": "taken 40 s ago in this boot by a holder that runs",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 960",
+      "lock": "0b0e-1 960 {live}",
       "held": true,
       "age": 40
     },
@@ -20,45 +20,59 @@
       "name": "taken just now",
       "boot": "0b0e-1",
       "uptime": "1000.99 5.00",
-      "lock": "0b0e-1 1000",
+      "lock": "0b0e-1 1000 {live}",
       "held": true,
       "age": 0
+    },
+    {
+      "name": "its holder has ended: an install killed outright frees it at once",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 999 {dead}",
+      "held": false
     },
     {
       "name": "taken in another boot: the console lost power or restarted",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "7f7f-2 960",
+      "lock": "7f7f-2 960 {live}",
       "held": false
     },
     {
       "name": "no boot id on the console: taken later than its uptime means it restarted since",
       "boot": null,
       "uptime": "30.00 5.00",
-      "lock": "none 960",
+      "lock": "none 960 {live}",
       "held": false
     },
     {
-      "name": "no boot id on the console: taken 40 s ago",
+      "name": "no boot id on the console: taken 40 s ago by a holder that runs",
       "boot": null,
       "uptime": "1000.00 5.00",
-      "lock": "none 960",
+      "lock": "none 960 {live}",
       "held": true,
       "age": 40
     },
     {
-      "name": "exactly the longest an install is taken to run",
+      "name": "exactly the backstop age, holder running",
       "boot": "0b0e-1",
-      "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 100",
+      "uptime": "3700.25 5.00",
+      "lock": "0b0e-1 100 {live}",
       "held": true,
-      "age": 900
+      "age": 3600
     },
     {
-      "name": "older than that: an install killed outright",
+      "name": "older than the backstop: a pid used again is not trusted",
+      "boot": "0b0e-1",
+      "uptime": "3700.25 5.00",
+      "lock": "0b0e-1 99 {live}",
+      "held": false
+    },
+    {
+      "name": "the form before holders were named (two fields)",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 99",
+      "lock": "0b0e-1 960",
       "held": false
     },
     {
@@ -72,21 +86,28 @@
       "name": "not of the form: a letter in the time",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 9x0",
+      "lock": "0b0e-1 9x0 {live}",
       "held": false
     },
     {
-      "name": "not of the form: a third field",
+      "name": "not of the form: a letter in the pid",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 960 1",
+      "lock": "0b0e-1 960 1x",
+      "held": false
+    },
+    {
+      "name": "not of the form: a fourth field",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 960 {live} 1",
       "held": false
     },
     {
       "name": "not of the form: ten digits",
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
-      "lock": "0b0e-1 0000000960",
+      "lock": "0b0e-1 0000000960 {live}",
       "held": false
     },
     {

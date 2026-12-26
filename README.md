@@ -373,10 +373,15 @@ The rules:
   (`/tmp/musth-install.lock`) before it touches the theme folder and lets it
   go on every way out. A second install while it is held is refused and
   changes nothing, and the page refuses Send before pushing anything while
-  the console reports an install running; the status line says so. A lock
-  left by a console that lost power or restarted (another boot id, or a time
-  later than its uptime) or by an install killed outright (older than 15
-  minutes of uptime) is stale and is replaced by the next install.
+  the console reports an install running; the status line says so. The lock
+  names the console's boot and the shell holding it: a lock left by a
+  console that lost power or restarted (another boot id), or by an install
+  killed outright (its holder gone), no longer counts and is replaced by the
+  next install; one older than an hour of uptime is never trusted. The
+  install's own answer, kept in `/tmp` by a fixed name, is never written
+  through whatever is there (it is moved into place from a folder of the
+  script's own), and the asset copies and the screenshot are written the
+  same way.
 - **A lost answer is settled once the console has finished.** If the answer
   to an install does not arrive (a time limit, a pulled cable, a closed page
   that comes back), the page says so and that it will wait. The note is

@@ -990,6 +990,9 @@ test('the page says in plain words what a running install and a settled lost ans
 });
 
 const LOCK_VECTORS = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'install-lock.json'), 'utf8'));
+// A lock's holder: this test process runs; a shell that has ended does not.
+const DEAD_PID = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim();
+const lockText = (t) => t && t.replace('{live}', String(process.pid)).replace('{dead}', DEAD_PID);
 const stored = (storage) => JSON.parse(storage.getItem('musth.console.v1:CONSOLE42') || '{}');
 
 // Fails on main: there the status settled the pending note at once, while
@@ -1061,6 +1064,33 @@ test('a second send while an install still runs is refused before anything is pu
   }
 });
 
+// An install killed outright runs no trap and leaves its lock, but the lock
+// names its holder: with the holder gone it no longer counts, and Send is
+// free at once (not after the backstop age).
+test('an install killed outright frees Send at once', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
+    assert.equal((await t.status()).installing, 0);
+    const holder = Number((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2]);
+    process.kill(holder, 'SIGKILL');
+    await waitFor(async () => (await t.status()).installing === null, 'the lock no longer counting once its holder is gone');
+    assert.equal((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2], String(holder), 'no trap ran: the lock is still there');
+    await writeFile(con.p('go'), '');
+    await rm(con.p('slow'));
+    assert.deepEqual(await t.send('other', await okZip(), 'p'), { installed: 'musth-other' });
+    await assert.rejects(readlink(con.p('tmp', 'musth-install.lock')), 'the new install replaced it and let it go');
+    t.close();
+  } finally {
+    await writeFile(con.p('go'), '');
+    await con.done();
+    await con.cleanup();
+  }
+});
+
 // The lock itself, in the install script: an install that finds it held
 // (here taken between the page's status check and the install) is refused
 // with its own exit code and changes nothing; that is a refusal, not a
@@ -1072,14 +1102,14 @@ test('an install that finds the lock held is refused with its own message, chang
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES });
     const orig = con.fake.shell;
     con.fake.shell = async (cmd, f, mode) => {
-      if (cmd.includes('.incoming')) await symlink('0b0e-1 990', con.p('tmp', 'musth-install.lock'));
+      if (cmd.includes('.incoming')) await symlink(`0b0e-1 990 ${process.pid}`, con.p('tmp', 'musth-install.lock'));
       return orig(cmd, f, mode);
     };
     await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }), (e) => e.message === RULES.exitCodes['16']);
     assert.deepEqual(stored(storage), {}, 'a refusal keeps no note');
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-one']);
     assert.deepEqual(await con.ls('tmp'), ['musth-install.lock'], 'the upload removed, the other install\'s lock left alone');
-    assert.equal(await readlink(con.p('tmp', 'musth-install.lock')), '0b0e-1 990');
+    assert.equal(await readlink(con.p('tmp', 'musth-install.lock')), `0b0e-1 990 ${process.pid}`);
     t.close();
   } finally {
     await con.cleanup();
@@ -1097,7 +1127,7 @@ test('install lock states: held ones refuse an install and show as installing, s
       if (c.boot === null) await rm(con.p('boot_id'));
       else await writeFile(con.p('boot_id'), `${c.boot}\n`);
       await writeFile(con.p('uptime'), `${c.uptime}\n`);
-      if (c.lock) await symlink(c.lock, lock);
+      if (c.lock) await symlink(lockText(c.lock), lock);
       if (c.lockDir) await mkdir(lock);
       const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
       const st = await t.status();
@@ -1110,7 +1140,7 @@ test('install lock states: held ones refuse an install and show as installing, s
       if (c.held) {
         assert.equal(r.code, 16, c.name);
         assert.deepEqual(await con.ls('theme'), ['Stock'], c.name);
-        assert.equal(await readlink(lock), c.lock, `${c.name}: the holder's lock is untouched`);
+        assert.equal(await readlink(lock), lockText(c.lock), `${c.name}: the holder's lock is untouched`);
         assert.deepEqual(await con.ls('tmp'), ['musth-install.lock'], `${c.name}: the upload removed`);
       } else {
         assert.equal(r.code, 0, `${c.name}: ${r.out}`);

@@ -658,7 +658,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
     def status_of(self):
         from musth.console import parse_status
         cmd = self.cmod.script("status", fixed=self.fixed()).replace("/opt/muos/script/var/service.sh", os.path.join(self.tmp, "service.sh"))
-        return parse_status(sh(cmd, text=True).stdout)
+        return parse_status(sh(cmd, timeout=10, text=True).stdout)
 
     def upload(self, name="musth-upload-0a1b2c3d.muxthm"):
         """An upload in this test's own folder, under the name a real one has
@@ -679,6 +679,11 @@ class ConsoleScriptsInShell(unittest.TestCase):
             cases = json.load(f)["cases"]
         lock = self.fixed()["installLock"]
         result = self.fixed()["installResult"]
+        # A lock's holder: this test process runs; a shell that has ended does not.
+        dead = subprocess.run(["sh", "-c", "echo $$"], capture_output=True, text=True, timeout=10).stdout.strip()
+
+        def text(t):
+            return t and t.replace("{live}", str(os.getpid())).replace("{dead}", dead)
         for c in cases:
             for leftover in (lock, result):
                 if os.path.islink(leftover) or os.path.isfile(leftover):
@@ -689,7 +694,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             os.makedirs(self.T)
             self.console_files(c["boot"], c["uptime"])
             if c.get("lock"):
-                os.symlink(c["lock"], lock)
+                os.symlink(text(c["lock"]), lock)
             if c.get("lockDir"):
                 os.makedirs(lock)
             self.assertEqual(self.status_of()["installing"], c.get("age") if c["held"] else None, c["name"])
@@ -698,7 +703,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
             if c["held"]:
                 self.assertEqual(p.returncode, 16, c["name"])
                 self.assertEqual(os.listdir(self.T), [], c["name"])
-                self.assertEqual(os.readlink(lock), c["lock"], c["name"])
+                self.assertEqual(os.readlink(lock), text(c["lock"]), c["name"])
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), c["name"])
             else:
                 self.assertEqual(p.returncode, 0, f"{c['name']}: {p.stderr}")
@@ -779,18 +784,94 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertFalse(os.path.lexists(lock), "let go after TERM")
         with open(result) as f:
             self.assertEqual(f.read(), "musth-upload-dddddddd.muxthm 143\n")
-        # Killed outright, no trap runs: the lock stays, as a held one, until
-        # it is older than the longest install or the console restarts
-        # (the stale cases of the shared vectors).
+        # Killed outright, no trap runs: the lock stays, but its holder is
+        # gone, so it no longer counts and the next install goes ahead at once.
         os.unlink(gate)
         os.unlink(started)
         k = first("musth-upload-eeeeeeee.muxthm")
+        self.assertEqual(self.status_of()["installing"], 0, "held while its holder runs")
         os.killpg(k.pid, signal.SIGKILL)
         k.wait(timeout=30)
-        self.assertTrue(os.path.islink(lock))
-        self.assertEqual(self.status_of()["installing"], 0)
-        self.console_files(uptime="2000.00 5.00")
-        self.assertIsNone(self.status_of()["installing"], "past installLockMaxAge: stale")
+        self.assertTrue(os.path.islink(lock), "no trap ran")
+        self.assertIsNone(self.status_of()["installing"], "its holder is gone: Send is free at once")
+        self.write(gate, b"")
+        self.assertEqual(sh(self.install_cmd("musth-a", self.upload("musth-upload-ffffffff.muxthm")), env=env, text=True).returncode, 0)
+        self.assertFalse(os.path.lexists(lock))
+
+    # ---- files with a fixed name in /tmp are never written through what is there
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_the_install_answer_is_never_written_through_a_link_a_fifo_or_a_folder(self):
+        """Fails without the fix: the answer was written by its fixed name,
+        so a link planted there had its target overwritten as root, and a
+        FIFO held every status (and the install's own way out)."""
+        self.console_files()
+        q = self.fixed()["installResult"]
+        target = os.path.join(self.tmp, "someone-elses-file")
+        for planted in ("link", "fifo", "folder"):
+            with self.subTest(planted):
+                self.write(target, b"keep me\n")
+                if os.path.lexists(q):
+                    shutil.rmtree(q) if os.path.isdir(q) and not os.path.islink(q) else os.unlink(q)
+                if planted == "link":
+                    os.symlink(target, q)
+                elif planted == "fifo":
+                    os.mkfifo(q)
+                else:
+                    os.makedirs(os.path.join(q, "inside"))
+                # The status reads it only as a regular file: no hang on a FIFO.
+                self.assertIsNone(self.status_of()["lastInstall"], planted)
+                p = sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True)
+                self.assertEqual(p.returncode, 0, f"{planted}: {p.stderr}")
+                with open(target, "rb") as f:
+                    self.assertEqual(f.read(), b"keep me\n", f"{planted}: the target is untouched")
+                self.assertTrue(os.path.isfile(q) and not os.path.islink(q), planted)
+                with open(q) as f:
+                    self.assertEqual(f.read(), "musth-upload-0a1b2c3d.muxthm 0\n", planted)
+                self.assertEqual(self.status_of()["lastInstall"], {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 0}, planted)
+                self.assertEqual(sorted(n for n in os.listdir(self.tmp) if n.startswith("musth-install.last.")), [], f"{planted}: no folder of its own left")
+
+    def test_an_asset_copy_and_a_capture_are_never_written_through_a_link_planted_after_the_cleanup(self):
+        """Fails without the fix: the copy and the capture were written by
+        their fixed names right after removing them, so a link planted in
+        between (here by a stand-in od, and by a stand-in capture tool) had
+        its target overwritten as root."""
+        fonts = os.path.join(self.tmp, "fonts")
+        os.makedirs(fonts)
+        font = b"\x00\x01\x00\x00" + bytes(range(256)) * 4
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), font)
+        target = os.path.join(self.tmp, "someone-elses-file")
+        self.write(target, b"keep me\n")
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir)
+        copy = os.path.join(self.tmp, "musth-asset-font-default.bin")
+        self.write(os.path.join(bin_dir, "od"), f"#!/bin/sh\nln -s '{target}' '{copy}' 2>/dev/null\nexec '{shutil.which('od')}' \"$@\"\n".encode())
+        os.chmod(os.path.join(bin_dir, "od"), 0o755)
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        cmd = self.cmod.script("asset", fixed={"fontDir": fonts}, asset="font-default", path="/tmp/musth-asset-font-default.bin").replace("/tmp/musth-", self.tmp + "/musth-")
+        p = sh(cmd, env=env, timeout=20, text=True)
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "ttf"), p.stderr)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"keep me\n", "the target is untouched")
+        self.assertFalse(os.path.islink(copy))
+        with open(copy, "rb") as f:
+            self.assertEqual(f.read(), font)
+        os.unlink(copy)
+        # The capture tool writes where it is told; a link planted at the
+        # capture's name meanwhile is replaced, not followed.
+        shot = os.path.join(self.tmp, "musth-shot.png")
+        tool = os.path.join(bin_dir, "capture")
+        self.write(tool, f"#!/bin/sh\nln -s '{target}' '{shot}' 2>/dev/null\nprintf '\\211PNG' > \"$2\"\n".encode())
+        os.chmod(tool, 0o755)
+        cmd = self.cmod.script("shot", shot="/tmp/musth-shot.png").replace("/opt/muos/frontend/mufbset", tool).replace("/tmp/musth-", self.tmp + "/musth-")
+        p = sh(cmd, timeout=20, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"keep me\n", "the target is untouched")
+        self.assertFalse(os.path.islink(shot))
+        with open(shot, "rb") as f:
+            self.assertEqual(f.read(), b"\x89PNG")
+        self.assertEqual(sorted(n for n in os.listdir(self.tmp) if n.startswith("musth-shot.png.")), [], "no folder of its own left")
 
     def test_install_and_apply_survive_a_hangup(self):
         """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
