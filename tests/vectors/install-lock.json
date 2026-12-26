@@ -1,5 +1,5 @@
 {
-  "comment": "Install lock states, run against the real install and status scripts by both test suites (tests/test_server.py, tests/webusb.test.mjs). The console's boot id and uptime are files the tests write (boot, uptime); lock is the text of the /tmp/musth-install.lock link (null: no lock; lockDir: a directory in its place), where {live} stands for the pid of a process that runs (the test's own) and {dead} for one that has ended. held: the status script reports an install running for age seconds, and an install is refused with exit 16 and changes nothing; otherwise the status reports none and an install replaces the lock, runs, and lets it go. installLockMaxAge in the rules is 3600.",
+  "comment": "Install lock states, run against the real install and status scripts by both test suites (tests/test_server.py, tests/webusb.test.mjs). The console's boot id and uptime are files the tests write (boot, uptime); lock is the text of the /tmp/musth-install.lock link (null: no lock; lockDir: a directory in its place), unzipLock the text of the /tmp/musth-install.lock.unzip link the install keeps while its unzip runs,, where {live} stands for the pid of a process that runs (the test's own) and {dead} for one that has ended. held: the status script reports an install running for age seconds, an install is refused with exit 16 and changes nothing, and clearUploads leaves every upload alone; otherwise the status reports none and an install replaces the lock, runs, and lets it go. installLockMaxAge in the rules is 3600.",
   "cases": [
     {
       "name": "no lock",
@@ -115,6 +115,40 @@
       "boot": "0b0e-1",
       "uptime": "1000.25 5.00",
       "lockDir": true,
+      "held": false
+    },
+    {
+      "name": "its shell killed outright, its unzip still running",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 960 {dead}",
+      "unzipLock": "0b0e-1 960 {live}",
+      "held": true,
+      "age": 40
+    },
+    {
+      "name": "its shell killed outright, its unzip ended too",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 960 {dead}",
+      "unzipLock": "0b0e-1 960 {dead}",
+      "held": false
+    },
+    {
+      "name": "no lock, but an unzip of an earlier install still running",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": null,
+      "unzipLock": "0b0e-1 990 {live}",
+      "held": true,
+      "age": 10
+    },
+    {
+      "name": "an unzip link from another boot",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": null,
+      "unzipLock": "7f7f-2 990 {live}",
       "held": false
     }
   ]

@@ -300,6 +300,30 @@ class ConsoleCommandTest(unittest.TestCase):
             Console(adb="/bin/true", runner=refusing).shell("true")
         self.assertEqual(e.exception.code, 16)
 
+    def test_no_error_text_carries_what_the_console_printed(self):
+        """A read cut off before its exit marker (the adb call killed in the
+        middle), and a script with an exit code the rules do not know: the
+        error says what happened, never the stream (here a read's hex). Fails
+        without the fix: the first hex lines were in the error text."""
+        hexed = "631052\n 00 01 00 00 00 10 01 00 00 04 00 00 47 44 45 46\n 00 11 22 33\n"
+
+        def run_with(out, err=""):
+            def runner(cmd, **kw):
+                return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else out, err)
+            return Console(adb="/bin/true", runner=runner)
+        for out, err in ((hexed, ""), (hexed, "some text from the console\n"), (hexed + "__MUSTH_RC=99\n", "")):
+            with self.assertRaises(ConsoleError) as e:
+                run_with(out, err).shell("od")
+            self.assertNotIn("00 01", str(e.exception))
+            self.assertNotIn("631052", str(e.exception))
+            self.assertNotIn("console\n", str(e.exception))
+        with self.assertRaises(ConsoleError) as e:
+            run_with(hexed, "error: device offline\n").shell("od")
+        self.assertEqual(str(e.exception), "the console did not finish the command (was the cable pulled?) (error: device offline)")
+        with self.assertRaises(ConsoleError) as e:
+            run_with(hexed + "__MUSTH_RC=99\n").shell("od")
+        self.assertEqual(str(e.exception), "the command failed on the console (exit 99)")
+
     def test_remove_refuses_other_themes(self):
         c, seen = self.run_console()
         for folder in ("MustardOS", "active", "override", "musth-", "musth-../x"):
@@ -686,7 +710,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         def text(t):
             return t and t.replace("{live}", str(os.getpid())).replace("{dead}", dead)
         for c in cases:
-            for leftover in (lock, result):
+            for leftover in (lock, lock + ".unzip", result):
                 if os.path.islink(leftover) or os.path.isfile(leftover):
                     os.unlink(leftover)
                 elif os.path.isdir(leftover):
@@ -698,13 +722,24 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 os.symlink(text(c["lock"]), lock)
             if c.get("lockDir"):
                 os.makedirs(lock)
+            if c.get("unzipLock"):
+                os.symlink(text(c["unzipLock"]), lock + ".unzip")
             self.assertEqual(self.status_of()["installing"], c.get("age") if c["held"] else None, c["name"])
+            old = os.path.join(self.tmp, "musth-upload-00000000.muxthm")
+            self.write(old, b"an upload")
+            sh(self.cmod.script("clearUploads", fixed=self.fixed()).replace("/tmp/musth-upload-", self.tmp + "/musth-upload-"), timeout=20)
+            self.assertEqual(os.path.exists(old), c["held"], f"{c['name']}: clearUploads")
+            if os.path.exists(old):
+                os.unlink(old)
             up = self.upload()
             p = sh(self.install_cmd("musth-v", up), text=True)
             if c["held"]:
                 self.assertEqual(p.returncode, 16, c["name"])
                 self.assertEqual(os.listdir(self.T), [], c["name"])
-                self.assertEqual(os.readlink(lock), text(c["lock"]), c["name"])
+                if c.get("lock"):
+                    self.assertEqual(os.readlink(lock), text(c["lock"]), c["name"])
+                if c.get("unzipLock"):
+                    self.assertEqual(os.readlink(lock + ".unzip"), text(c["unzipLock"]), c["name"])
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), c["name"])
             else:
                 self.assertEqual(p.returncode, 0, f"{c['name']}: {p.stderr}")
@@ -763,6 +798,12 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(b.returncode, 16)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-bbbbbbbb.muxthm")), "the refused upload removed")
         self.assertTrue(os.path.isdir(os.path.join(self.T, ".musth-a.incoming")), "the first one's folder untouched")
+        # The clean-up of old uploads before a push leaves every upload
+        # alone while an install holds the lock (fails without that: it
+        # removed the running install's upload).
+        clear = self.cmod.script("clearUploads", fixed=self.fixed()).replace("/tmp/musth-upload-", self.tmp + "/musth-upload-")
+        self.assertEqual(sh(clear, timeout=20).returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "musth-upload-aaaaaaaa.muxthm")), "the running install's upload is kept")
         self.write(gate, b"")
         self.assertEqual(a.wait(timeout=30), 0)
         self.assertEqual(os.listdir(self.T), ["musth-a"])
@@ -775,16 +816,43 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertFalse(os.path.lexists(lock))
         with open(os.path.join(result, "answer")) as f:
             self.assertEqual(f.read(), "musth-upload-cccccccc.muxthm 10\n")
-        # Stopped with TERM while it unpacks: it lets go on the way out.
+        # With no install running, old uploads are cleared.
+        self.write(os.path.join(self.tmp, "musth-upload-0000aaaa.muxthm"), b"left over")
+        sh(clear, timeout=20)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0000aaaa.muxthm")))
+        # TERM to the install's shell alone while it unpacks: acted on at
+        # once (the gate stays shut), its unzip ended by its recorded pid,
+        # and every way out removes the upload (fails without that: the
+        # TERM path left it in /tmp, which is memory on the console).
         os.unlink(gate)
         os.unlink(started)
         c = first("musth-upload-dddddddd.muxthm")
-        os.killpg(c.pid, signal.SIGTERM)
-        self.write(gate, b"")
-        c.wait(timeout=30)
+        holder = int(os.readlink(lock).split(" ")[2])
+        unzip = int(os.readlink(lock + ".unzip").split(" ")[2])
+        os.kill(holder, signal.SIGTERM)
+        self.assertEqual(c.wait(timeout=30), 143)
         self.assertFalse(os.path.lexists(lock), "let go after TERM")
+        self.assertFalse(os.path.lexists(lock + ".unzip"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-dddddddd.muxthm")), "the upload removed")
         with open(os.path.join(result, "answer")) as f:
             self.assertEqual(f.read(), "musth-upload-dddddddd.muxthm 143\n")
+        self.wait_gone(unzip)
+        # The shell killed outright: no trap runs and its unzip lives on by
+        # itself. The lock stays held until that unzip ends (fails without
+        # that: the next install could clear and unpack into the folder the
+        # orphan still writes), then counts as free at once.
+        os.unlink(started)
+        o = first("musth-upload-99999999.muxthm")
+        holder = int(os.readlink(lock).split(" ")[2])
+        unzip = int(os.readlink(lock + ".unzip").split(" ")[2])
+        os.kill(holder, signal.SIGKILL)
+        o.wait(timeout=30)
+        os.kill(unzip, 0)  # still running, at its gate
+        self.assertEqual(self.status_of()["installing"], 0, "held while the orphaned unzip runs")
+        self.assertEqual(sh(self.install_cmd("musth-a", self.upload("musth-upload-88888888.muxthm")), env=env, text=True).returncode, 16)
+        self.write(gate, b"")
+        self.wait_gone(unzip)
+        self.assertIsNone(self.status_of()["installing"], "free once the unzip has ended")
         # Killed outright, no trap runs: the lock stays, but its holder is
         # gone, so it no longer counts and the next install goes ahead at once.
         os.unlink(gate)
@@ -798,6 +866,16 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.write(gate, b"")
         self.assertEqual(sh(self.install_cmd("musth-a", self.upload("musth-upload-ffffffff.muxthm")), env=env, text=True).returncode, 0)
         self.assertFalse(os.path.lexists(lock))
+
+    def wait_gone(self, pid):
+        """Wait until a process has ended (a ceiling only against a hang)."""
+        for _ in range(600):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            threading.Event().wait(0.05)
+        self.fail(f"process {pid} still running")
 
     # ---- files with a fixed name in /tmp are never written through what is there
 

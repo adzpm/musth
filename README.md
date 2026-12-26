@@ -377,7 +377,11 @@ The rules:
   names the console's boot and the shell holding it: a lock left by a
   console that lost power or restarted (another boot id), or by an install
   killed outright (its holder gone), no longer counts and is replaced by the
-  next install; one older than an hour of uptime is never trusted. Nothing
+  next install; one older than an hour of uptime is never trusted. While
+  its unzip runs, the lock also names that unzip, so one that outlives a
+  killed install keeps the lock held until it has finished. Every way out
+  of an install removes its upload, and the clean-up of old uploads before
+  a push leaves them alone while an install runs. Nothing
   with a fixed name in `/tmp` is written through whatever is there: the
   install's own answer, each asset copy and the screenshot are written
   inside a folder that the script removes and makes afresh, root's alone

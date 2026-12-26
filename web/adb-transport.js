@@ -269,7 +269,8 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     }
     if (rc !== 0) {
       // The console's own answer (a refusal), unlike a lost one.
-      const err = new Error(R.exitText(rc) || body.trim() || `the command failed (exit ${rc})`);
+      // Never what the script printed (a read's hex stream, say).
+      const err = new Error(R.exitText(rc) || `the command failed on the console (exit ${rc})`);
       err.exitCode = rc;
       throw err;
     }

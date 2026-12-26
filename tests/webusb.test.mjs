@@ -975,6 +975,24 @@ test('a lost install answer is settled on the next status: the folder is recorde
   }
 });
 
+// No error text carries what a script printed: a read with an exit code
+// the rules do not know, or one cut off before its end, says only that.
+test('no error text carries what the console printed (a read\'s hex stream, say)', async () => {
+  const hexed = '631052\n 00 01 00 00 00 10 01 00 00 04 00 00 47 44 45 46\n';
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => (cmd.includes('od -An') ? (shellV2 ? { out: hexed, code: 99 } : { out: hexed }) : { out: shellV2 ? '' : '__MUSTH_RC=0\n', code: 0 }),
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    const err = await t.capture().then(() => null, (e) => e);
+    assert.ok(err, 'the capture fails');
+    assert.doesNotMatch(err.message, /00 01|631052/, `${shellV2}: ${err.message}`);
+    assert.equal(err.message, shellV2 ? 'the command failed on the console (exit 99)' : 'the console did not finish the command (was the cable pulled?)');
+    t.close();
+  }
+});
+
 // ---- installs: the lock, the installing state, a lost answer -------------
 
 test('the page says in plain words what a running install and a settled lost answer mean', async () => {
@@ -1064,22 +1082,28 @@ test('a second send while an install still runs is refused before anything is pu
   }
 });
 
-// An install killed outright runs no trap and leaves its lock, but the lock
-// names its holder: with the holder gone it no longer counts, and Send is
-// free at once (not after the backstop age).
-test('an install killed outright frees Send at once', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+// An install whose shell is killed outright runs no trap, and its unzip
+// lives on by itself, still writing the incoming folder. The lock names that
+// unzip too, so it stays held until the unzip ends (fails without that: the
+// next install could clear and unpack into the folder still being written),
+// then counts as free at once, with no wait for the backstop age.
+test('an install killed outright keeps the lock while its unzip still runs, then frees Send at once', { skip: !hasUnzip && 'unzip not installed' }, async () => {
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
     await writeFile(con.p('slow'), '');
     await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
-    assert.equal((await t.status()).installing, 0);
+    await waitFor(() => con.exists('unzipping'), 'unzip started');
     const holder = Number((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2]);
     process.kill(holder, 'SIGKILL');
-    await waitFor(async () => (await t.status()).installing === null, 'the lock no longer counting once its holder is gone');
-    assert.equal((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2], String(holder), 'no trap ran: the lock is still there');
+    await waitFor(async () => { try { process.kill(holder, 0); return false; } catch { return true; } }, 'the shell gone');
+    assert.equal((await t.status()).installing, 0, 'held while its unzip still runs');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'installing');
+    // The unzip ends by itself; then the lock no longer counts.
     await writeFile(con.p('go'), '');
+    await waitFor(async () => (await t.status()).installing === null, 'the lock free once the unzip has ended');
+    assert.equal((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2], String(holder), 'no trap ran: the lock is still there');
     await rm(con.p('slow'));
     assert.deepEqual(await t.send('other', await okZip(), 'p'), { installed: 'musth-other' });
     await assert.rejects(readlink(con.p('tmp', 'musth-install.lock')), 'the new install replaced it and let it go');
@@ -1129,6 +1153,7 @@ test('install lock states: held ones refuse an install and show as installing, s
       await writeFile(con.p('uptime'), `${c.uptime}\n`);
       if (c.lock) await symlink(lockText(c.lock), lock);
       if (c.lockDir) await mkdir(lock);
+      if (c.unzipLock) await symlink(lockText(c.unzipLock), `${lock}.unzip`);
       const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
       const st = await t.status();
       assert.equal(st.installing, c.held ? c.age : null, c.name);
@@ -1140,12 +1165,12 @@ test('install lock states: held ones refuse an install and show as installing, s
       if (c.held) {
         assert.equal(r.code, 16, c.name);
         assert.deepEqual(await con.ls('theme'), ['Stock'], c.name);
-        assert.equal(await readlink(lock), lockText(c.lock), `${c.name}: the holder's lock is untouched`);
-        assert.deepEqual(await con.ls('tmp'), ['musth-install.lock'], `${c.name}: the upload removed`);
+        if (c.lock) assert.equal(await readlink(lock), lockText(c.lock), `${c.name}: the holder's lock is untouched`);
+        assert.ok(!(await con.ls('tmp')).some((n) => n.startsWith('musth-upload-')), `${c.name}: the upload removed`);
       } else {
         assert.equal(r.code, 0, `${c.name}: ${r.out}`);
         assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-v'], c.name);
-        assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], `${c.name}: the lock let go`);
+        assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], `${c.name}: the lock and any old unzip link let go`);
         assert.equal(await readFile(con.p('tmp', 'musth-install.last', 'answer'), 'utf8'), 'musth-upload-0a1b2c3d.muxthm 0\n', c.name);
       }
     } finally {

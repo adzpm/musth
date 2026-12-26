@@ -281,6 +281,16 @@ class ConsoleError(Exception):
     pass
 
 
+def _adb_says(stderr):
+    """adb's own complaint (its lines start with "adb:" or "error:"), as a
+    short addition to a message; nothing the console printed."""
+    for line in (stderr or "").splitlines():
+        line = line.strip()
+        if line.startswith(("adb: ", "error: ")):
+            return f" ({line[:120]})"
+    return ""
+
+
 def find_adb():
     """adb from $MUSTH_ADB, then PATH, then the usual Android SDK places."""
     candidates = [os.environ.get("MUSTH_ADB"), shutil.which("adb")]
@@ -583,12 +593,14 @@ class Console:
         stderr = b"".join(err).decode("utf-8", "replace").strip()
         at = out.rfind(marker)
         if at < 0:
-            raise ConsoleError(stderr or out.strip() or "the console did not finish the command (was the cable pulled?)")
+            # Never what the console printed (a read's hex stream, say): only
+            # adb's own complaint, when it gave one.
+            raise ConsoleError("the console did not finish the command (was the cable pulled?)" + _adb_says(stderr))
         m = re.match(r"[0-9]+", out[at + len(marker):])
         rc = int(m.group()) if m else 255
         body = out[:at]
         if rc != 0:
             known = RULES["exitCodes"].get(str(rc))
-            raise ConsoleRefused(known or f"{(body or stderr or 'command failed').strip()} (exit {rc})", rc)
+            raise ConsoleRefused(known or f"the command failed on the console (exit {rc})", rc)
         return body
 
