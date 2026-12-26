@@ -389,7 +389,10 @@ The rules:
   console restarts, captures fail with a message that says so, the
   console's own fonts and icons are not read (the preview shows its
   stand-ins and says they were not read), and installs still go through
-  without keeping their answer.
+  without keeping their answer. A folder holding anything at the lock's
+  name, `/tmp/musth-install.lock`, is left alone too, and every install is
+  then refused with that same message until it is removed or the console
+  restarts.
 - **A lost answer is settled once the console has finished.** If the answer
   to an install does not arrive (a time limit, a pulled cable, a closed page
   that comes back), the page says so and that it will wait. The note is
