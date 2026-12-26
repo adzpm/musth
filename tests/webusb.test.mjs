@@ -802,7 +802,7 @@ test('scripts fail closed: unknown values, values for fixed keys and unknown pla
 
 // A page with document events, for the hide and close behaviour.
 function fakePage() {
-  const handlers = { visibilitychange: [], pagehide: [] };
+  const handlers = { visibilitychange: [], pagehide: [], freeze: [] };
   const doc = { hidden: false, addEventListener: (type, fn) => handlers[type] && handlers[type].push(fn) };
   const saved = { document: globalThis.document, addEventListener: globalThis.addEventListener };
   globalThis.document = doc;
@@ -815,6 +815,9 @@ function fakePage() {
     },
     close() {
       for (const fn of handlers.pagehide) fn();
+    },
+    freeze() {
+      for (const fn of handlers.freeze) fn();
     },
     restore() {
       globalThis.document = saved.document;
@@ -1170,6 +1173,55 @@ test('the grant is forgotten by default on unplug and when the page closes, kept
   assert.equal(d.forgotten, true);
   assert.equal((await td.status()).state, 'no-device-chosen');
   td.close();
+});
+
+// Fails on main: a console chosen through Connect that never connected (the
+// desktop adb held its interface) was known only as the chosen one, and
+// neither pagehide nor the idle let-go forgot it, so its grant outlived the
+// page. Choosing another console left the first one's grant too.
+test('a grant from Connect is forgotten even when it never connected, when another console is chosen, and when the page is frozen', async () => {
+  for (const remember of [false, true]) {
+    const page = fakePage();
+    try {
+      // Connect, but the desktop adb holds the interface: never connected.
+      const a = new FakeAdbd({ busy: true });
+      const storage = memoryStorage();
+      const t = usbTransport({ usb: fakeUsb([], { choose: () => a.device }), storage, rules: RULES, channel: null });
+      t.remember = remember;
+      await t.connect();
+      assert.equal((await t.status()).state, 'claimed');
+      page.close();
+      await ticks();
+      assert.equal(a.forgotten, !remember, `pagehide after a Connect that never connected, remember ${remember}`);
+      t.close();
+      // Another console chosen instead of the first.
+      const b = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      const c = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      let pick = b.device;
+      const tb = usbTransport({ usb: fakeUsb([], { choose: () => pick }), storage, rules: RULES, channel: null });
+      await tb.connect();
+      assert.equal((await tb.status()).state, 'ok');
+      pick = c.device;
+      await tb.connect();
+      await ticks();
+      assert.equal(b.forgotten, !remember, `the console chosen before, remember ${remember}`);
+      assert.equal(b.device.opened, false, 'its connection closed');
+      assert.equal((await tb.status()).state, 'ok', 'the new one connects');
+      assert.equal(c.forgotten, false);
+      tb.close();
+      // A page frozen in the background (it may be discarded with no pagehide).
+      const d = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      const td = usbTransport({ usb: fakeUsb([], { choose: () => d.device }), storage, rules: RULES, channel: null });
+      await td.connect();
+      assert.equal((await td.status()).state, 'ok');
+      page.freeze();
+      await ticks();
+      assert.equal(d.forgotten, !remember, `frozen, remember ${remember}`);
+      td.close();
+    } finally {
+      page.restore();
+    }
+  }
 });
 
 test('a hidden page lets go between actions; one hidden during an action lets go when it ends', async () => {

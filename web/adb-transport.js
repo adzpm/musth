@@ -23,7 +23,8 @@
 // belongs to the page's origin, which other pages may share wherever a copy
 // is hosted, so by default the page forgets the console when it is
 // done with it (USBDevice.forget): when it is unplugged, when the page is
-// closed, and after a while without console actions. "Remember this console
+// closed or frozen, when another console is chosen, and after a while
+// without console actions. "Remember this console
 // in this browser" keeps the grant; it is off unless the user turns it on.
 // Everything read from storage is treated as untrusted input.
 
@@ -113,21 +114,20 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
 
   // Drop the connection; unless the console is remembered, also forget the
   // grant so other pages of the origin cannot reach it.
+  // Every console the page holds a grant for: the one it is connected to,
+  // and the one chosen through Connect, which may never have connected (the
+  // desktop adb holding it, a console not answering) and is then nowhere
+  // else. All are forgotten at once, with no wait before any of them: on
+  // pagehide nothing after a wait is sure to run.
   async function letGo({ forget = !remembered() } = {}) {
-    const d = device;
+    const held = [...new Set([device, preferred].filter(Boolean))];
     if (conn) conn.close();
     conn = null;
-    if (forget && d) {
+    if (forget && held.length) {
       device = null;
       preferred = null;
       linkDevice = null;
-      if (canForget(d)) {
-        try {
-          await d.forget();
-        } catch {
-          // already gone
-        }
-      }
+      await Promise.all(held.filter(canForget).map((d) => d.forget().catch(() => {})));
     }
   }
   const touch = () => {
@@ -182,6 +182,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       else letGo({ forget: false });
     });
     addEventListener('pagehide', () => letGo());
+    // A page frozen in the background may be discarded without a pagehide;
+    // it lets go and forgets (unless remembered) when it is frozen.
+    document.addEventListener('freeze', () => letGo());
   }
 
   // Storage is shared with every page of the origin: what is read from it is
@@ -349,10 +352,16 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     // device chooser, so requestDevice is the first thing it does.
     async connect() {
       const d = await usb.requestDevice({ filters: USB_FILTERS });
+      const others = [...new Set([device, preferred].filter((x) => x && x !== d))];
       if (conn && device !== d) {
         conn.close();
         conn = null;
       }
+      if (device !== d) device = null;
+      // Another console chosen instead: unless remembered, the grant for
+      // the one before goes now, not at some later let-go that no longer
+      // knows of it.
+      if (!remembered()) for (const o of others.filter(canForget)) o.forget().catch(() => {});
       preferred = d;
       touch();
       return d;

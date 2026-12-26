@@ -437,8 +437,11 @@ on that origin could reach the console (root over adb) without asking, and
 every page on it can read and write the browser storage the page uses. So:
 
 - **The page forgets the console by default** (`USBDevice.forget()`, Chrome
-  101 and later): when it is unplugged, when the page is closed, after ten
-  minutes without console actions, and on "Forget this console now". The next
+  101 and later): when it is unplugged, when the page is closed or frozen in
+  the background, after ten minutes without console actions, when another
+  console is chosen instead, and on "Forget this console now". That covers a
+  console chosen through Connect that never connected (the desktop adb
+  holding it, for example). The next
   session asks through Connect and the browser's chooser again. A permission
   that is not kept cannot be misused after the page has forgotten it.
 - **"Remember this console in this browser"** (the console menu, off by
