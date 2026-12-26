@@ -795,9 +795,16 @@ test('the preview draws the name bar: the focused folder\'s shown name, cut with
     const bytes = new Uint8Array(require_(join(root, 'web', 'fonts', f.id, f.file)));
     const p = new Painter(640, 480);
     p.approx = () => {};
+    // Every line of text the frame draws, with where its pen starts.
+    const texts = [];
+    const text = p.text.bind(p);
+    p.text = (font, str, x, y, ...rest) => {
+      texts.push({ str, x, y });
+      return text(font, str, x, y, ...rest);
+    };
     const regions = [];
     drawScreen(p, t, 'content', { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay: 'none', focus, regions });
-    return { p, regions };
+    return { p, regions, texts };
   };
   const inkIn = (p, colour, r) => {
     const want = rgbOf(colour);
@@ -844,6 +851,12 @@ test('the preview draws the name bar: the focused folder\'s shown name, cut with
   const font = tinyTtf(new Uint8Array(require_(join(root, 'web', 'fonts', f.id, f.file))), narrow.font.panel);
   const cut = dotted(font, 'Nintendo Entertainment System', NL.bar.w - 2 * NL.bar.border - NL.bar.padLeft - NL.bar.padRight, font.lineHeight, 0, 0, 'left').text;
   assert.ok(cut.endsWith('...') && cut.length < 'Nintendo Entertainment System'.length, `cut as LVGL cuts it: ${cut}`);
+  // The frame writes exactly that cut line in the bar, not the whole name clipped.
+  const inBar = (d, r) => d.texts.filter((x) => x.y >= r.y && x.y < r.y + r.h && x.x >= r.x && x.x < r.x + r.w).map((x) => x.str);
+  assert.deepEqual(inBar(n, nb), [cut]);
+  // In the full-width bar, NES is named by its friendly name, whole.
+  const wide = draw(t, nes);
+  assert.deepEqual(inBar(wide, wide.regions.find((r) => r.id === 'tileBar')), ['Nintendo Entertainment System']);
   // Off: no bar.
   const off = draw(normalize({ ...raw, contentGrid: { ...raw.contentGrid, bar: 'off' } }), home);
   assert.ok(!off.regions.some((r) => r.id === 'tileBar'));
