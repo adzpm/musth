@@ -16,6 +16,8 @@ const cgrid = (t) => t.contentGrid.layout !== 'list';
 const cTiles = (t) => t.contentGrid.layout === 'tiles';
 const cLabels = (t) => t.contentGrid.layout === 'labels';
 const cgridOf = (L) => L.cgrid || {};
+const cBar = (t) => cgrid(t) && t.contentGrid.bar !== 'off';
+const barOf = (L) => (L.cgrid && L.cgrid.bar) || {};
 
 // Each control edits one path of the theme model.
 export const GROUPS = [
@@ -110,6 +112,13 @@ export const GROUPS = [
       'None: the cells show only their pictures, centred; the drawn tiles carry a short name.'],
     ['contentGrid.labels', 'gridWarn', '', null, cTiles],
     ['contentGrid.textPad', 'auto', 'Label from bottom', [0, 120, 1, (t, L) => cgridOf(L).textPad], (t) => cLabels(t) || (cTiles(t) && t.contentGrid.labels === 'below'), 'CELL_TEXT_PADDING_BOTTOM: labels are centred across and sit at the bottom of the cell; a name too long for one line wraps upwards.'],
+    ['contentGrid.bar', 'seg', 'Name bar', [['off', 'Off'], ['bottom', 'Above the footer'], ['top', 'Under the header']], cgrid,
+      'The focused folder\'s name in a bar of its own (CURRENT_ITEM_LABEL), as the console shows it: the name Friendly Folder Names gives it, cut with dots when it is too long (it never scrolls). It helps where the cells show no names. The grid makes room for it.'],
+    ['contentGrid.barW', 'auto', 'Bar width', [80, 640, 2, (t, L) => barOf(L).w], cBar],
+    ['contentGrid.barH', 'auto', 'Bar height', [20, 120, 1, (t, L) => barOf(L).h], cBar],
+    ['contentGrid.barRadius', 'auto', 'Bar radius', [0, 60, 1, (t, L) => barOf(L).radius], cBar],
+    ['contentGrid.barBorder', 'range', 'Bar frame width', [0, 8, 1], cBar],
+    ['contentGrid.barAlign', 'seg', 'Name in the bar', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], cBar],
     ['contentGrid.apps', 'check', 'Applications as labels too', null, cLabels,
       'Also writes the grid into muxapp.ini. Applications are a grid whenever the theme gives them one, with or without folders.'],
     ['contentGrid.builtin', 'check', 'Built-in system tiles', null, cTiles,
@@ -213,6 +222,8 @@ export const EDITORS = {
     'Size, radius and frame width are shared by focused and other cells; the grid is centred between the header and the footer. The labels use the menu label size (FONT_PANEL_SIZE), as the main menu\'s do.'],
   tileFocus: ['Focused cell', ['list.focusFill', 'contentGrid.radius', 'contentGrid.border'],
     'Radius, size and frame width are shared with the other cells. The focused cell shows its focused picture in place of the normal one.'],
+  tileBar: ['Name bar', ['contentGrid.bar', 'contentGrid.barW', 'contentGrid.barH', 'contentGrid.barRadius', 'contentGrid.barBorder', 'font.panel'],
+    'The focused item\'s name, in the menu label size (FONT_PANEL_SIZE). It sits over the cells and under the header, footer and counter; the grid makes room for it.'],
   tilePicture: ['Cell pictures', ['contentGrid.builtin', 'contentGrid.own'],
     'Pictures musth draws, or your own, written at the size of the picture box (the cell inside its frame, less the label). The console shows them at their own size unless its Glyph Sizes set a size for grids.'],
   ovMessage: ['Message box', ['geo.msgRadius', 'font.list'],
@@ -263,6 +274,8 @@ export const TEXT = {
   focusItem: [LIST_TEXT, LIST_NOTE],
   counter: [['geo.counterAlign', 'geo.counterSide', 'geo.counterTop', 'geo.counterPad'],
     'The badge is as big as its text, so the text is always centred in it; these move the badge.'],
+  tileBar: [['contentGrid.barAlign'],
+    'The name is centred up and down in the bar (2 px up, fixed in 2606.0) and cut with dots when it is too long; it never scrolls.'],
   tile: [['contentGrid.labels', 'contentGrid.textPad'],
     'Labels are always centred at the bottom of the cell and wrap upwards (fixed in 2606.0); the side padding is 6 px.'],
   cell: [['geo.cellTextPadBottom', 'geo.cellTextPadSide'],

@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync as require_ } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize, schemeFiles, parseIni, layout, col, SLOTS } from '../web/scheme.js';
@@ -274,9 +275,11 @@ test("labels: the focused cell shows nothing, whatever the console's catalogue h
   }
   // Only an SVG the card names after the folder or system comes first.
   assert.deepEqual(focused(['Arcade_focused.svg']), { where: 'card', file: 'Arcade_focused.svg' });
-  // The export writes it as it is, and the command line can.
-  const entries = schemeFiles(labels);
-  assert.ok(entries);
+  // The preview's focused cell finds it too, and so draws nothing.
+  const p = pictureFor(labels, 'Arcade', 'Arcade', true);
+  assert.equal(p.entry.file, 'catalogue/Folder/grid/default_focused.svg');
+  assert.ok(p.entry.blank);
+  // (The archive's bytes of it are checked in "a theme switched back to the list".)
 });
 
 test('name matching: the folder name (cut at its last dot) first, then the system, then the default, without regard to case', LIMIT, () => {
@@ -693,4 +696,155 @@ test('a switched variant still shows a folder of games as it did, and as its cap
   // The reference test draws its content captures as games levels.
   const tool = await readFile(join(root, 'tools', 'reference.mjs'), 'utf8');
   assert.match(tool, /contentGames: true/);
+});
+
+// A file of an archive the command line wrote, read back from its local header.
+function zipFile(zip, name) {
+  const at = zip.indexOf(Buffer.from(name)) - 30;
+  if (at < 0 || zip.readUInt32LE(at) !== 0x04034b50) return null;
+  const method = zip.readUInt16LE(at + 8), size = zip.readUInt32LE(at + 18), nlen = zip.readUInt16LE(at + 26), xlen = zip.readUInt16LE(at + 28);
+  const data = zip.subarray(at + 30 + nlen + xlen, at + 30 + nlen + xlen + size);
+  return (method === 8 ? globalThis.__zlib.inflateRawSync(data) : data).toString('utf8');
+}
+
+test('the name bar: its keys when on, the invisible keys and the saved file unchanged when off', LIMIT, async () => {
+  const frost = normalize(await variant('6-frost'));
+  assert.equal(frost.contentGrid.bar, 'bottom', 'Frost shows the name bar');
+  const L = layout(frost);
+  const b = L.cgrid.bar;
+  const g = parseIni(schemeFiles(frost)['640x480/scheme/muxplore.ini']).grid;
+  const want = {
+    CURRENT_ITEM_LABEL_ALIGNMENT: '5', CURRENT_ITEM_LABEL_WIDTH: String(b.w), CURRENT_ITEM_LABEL_HEIGHT: String(b.h),
+    CURRENT_ITEM_LABEL_OFFSET_X: '0', CURRENT_ITEM_LABEL_OFFSET_Y: String(-(frost.footer.height + 4)),
+    CURRENT_ITEM_LABEL_TEXT_ALPHA: '255', CURRENT_ITEM_LABEL_TEXT_ALIGNMENT: '2',
+    CURRENT_ITEM_LABEL_BACKGROUND_ALPHA: String(col(frost, 'tileBar.fillAlpha')),
+    CURRENT_ITEM_LABEL_TEXT: col(frost, 'tileBar.text').slice(1).toUpperCase(),
+    CURRENT_ITEM_LABEL_BACKGROUND: col(frost, 'tileBar.fill').slice(1).toUpperCase(),
+    CURRENT_ITEM_LABEL_SHADOW_WIDTH: '0', CURRENT_ITEM_LABEL_LABEL_LONG_MODE: '1',
+    CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT: '8', CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT: '8',
+  };
+  for (const [k, v] of Object.entries(want)) assert.equal(g[k], v, k);
+  // Every CURRENT_ITEM_LABEL key the frontend reads is written.
+  const keys = Object.keys(g).filter((k) => k.startsWith('CURRENT_ITEM_LABEL_'));
+  assert.equal(keys.length, 28, 'the 28 CURRENT_ITEM_LABEL keys of common/display/theme.c');
+  // Under the header: TOP_MID below the counter.
+  const top = normalize({ ...(await variant('6-frost')), contentGrid: { ...(await variant('6-frost')).contentGrid, bar: 'top' } });
+  const tg = parseIni(schemeFiles(top)['640x480/scheme/muxplore.ini']).grid;
+  assert.equal(tg.CURRENT_ITEM_LABEL_ALIGNMENT, '2');
+  assert.equal(+tg.CURRENT_ITEM_LABEL_OFFSET_Y, layout(top).cgrid.bar.offsetY);
+  // Off: the keys written before the bar existed, word for word.
+  const mustard = normalize(await variant('2-mustard'));
+  const mg = parseIni(schemeFiles(mustard)['640x480/scheme/muxplore.ini']).grid;
+  assert.deepEqual(Object.fromEntries(Object.entries(mg).filter(([k]) => k.startsWith('CURRENT_ITEM_LABEL_'))), {
+    CURRENT_ITEM_LABEL_ALIGNMENT: '5', CURRENT_ITEM_LABEL_WIDTH: '0', CURRENT_ITEM_LABEL_HEIGHT: '0',
+    CURRENT_ITEM_LABEL_OFFSET_X: '0', CURRENT_ITEM_LABEL_OFFSET_Y: '0', CURRENT_ITEM_LABEL_RADIUS: '0', CURRENT_ITEM_LABEL_BORDER_WIDTH: '0',
+    CURRENT_ITEM_LABEL_BORDER: col(mustard, 'tile.mark').slice(1).toUpperCase(), CURRENT_ITEM_LABEL_BORDER_ALPHA: '0',
+    CURRENT_ITEM_LABEL_BACKGROUND: col(mustard, 'tile.fill').slice(1).toUpperCase(), CURRENT_ITEM_LABEL_BACKGROUND_ALPHA: '0',
+    CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION: '0', CURRENT_ITEM_LABEL_SHADOW: '000000', CURRENT_ITEM_LABEL_SHADOW_WIDTH: '0',
+    CURRENT_ITEM_LABEL_TEXT: col(mustard, 'tile.text').slice(1).toUpperCase(), CURRENT_ITEM_LABEL_TEXT_ALPHA: '0',
+  });
+  assert.equal(layout(mustard).cgrid.bar, null);
+  // A theme without the bar saves no bar settings and no bar colours, so its
+  // musth.json is what it was; one with it saves only what it changed.
+  const { exportTheme } = await import('../tools/export.mjs');
+  const paper = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'frozen-variants', '1-paper.json'), 'utf8'));
+  const off = JSON.parse(zipFile(Buffer.from(await exportTheme({ ...paper, contentGrid: { layout: 'labels' } })), 'musth.json'));
+  assert.deepEqual(Object.keys(off.contentGrid).filter((k) => k.startsWith('bar')), []);
+  assert.ok(!Object.keys(off.links).some((k) => k.startsWith('tileBar.')) && !Object.keys(off.overrides).some((k) => k.startsWith('tileBar.')));
+  const on = JSON.parse(zipFile(Buffer.from(await exportTheme({ ...paper, contentGrid: { layout: 'labels', bar: 'top' } })), 'musth.json'));
+  assert.deepEqual(Object.keys(on.contentGrid).filter((k) => k.startsWith('bar')), ['bar']);
+  assert.equal(normalize(on).contentGrid.bar, 'top');
+});
+
+test('the name bar sits clear of the cells, the header, the footer and the counter', LIMIT, () => {
+  const box = (x, y, w, h) => ({ x1: x, y1: y, x2: x + w, y2: y + h });
+  const meets = (a, b) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+  for (const bar of ['bottom', 'top']) {
+    for (const layoutName of ['tiles', 'labels']) {
+      for (const [cols, rows] of [[3, 2], [4, 2], [6, 4], [2, 1]]) {
+        for (const header of [24, 44, 64]) {
+          const t = normalize({ header: { height: header }, footer: { height: header }, contentGrid: { layout: layoutName, cols, rows, lines: 7, bar } });
+          const L = layout(t);
+          const g = L.cgrid;
+          const b = g.bar;
+          const what = JSON.stringify({ bar, layoutName, cols, rows, header });
+          const bx = (640 - b.w) >> 1;
+          const by = b.align === 2 ? b.offsetY : 480 + b.offsetY - b.h;
+          const B = box(bx, by, b.w, b.h);
+          assert.ok(B.y1 >= header && B.y2 <= 480 - header, `${what}: between the header and the footer`);
+          for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+            const cell = box(g.x + c * g.colW + (g.gap >> 1), g.y + r * g.rowH + (g.gap >> 1), g.cellW, g.cellH);
+            assert.ok(!meets(B, cell), `${what}: clear of cell ${c},${r}`);
+          }
+          // The counter (its top, and its height worked out as the layout does).
+          const counterBottom = L.counter.top + Math.round(t.font.list * 1.25) + 2 * (L.counter.pad + L.counter.border);
+          if (bar === 'top') assert.ok(B.y1 >= counterBottom, `${what}: under the counter`);
+        }
+      }
+    }
+  }
+});
+
+test('the preview draws the name bar: the focused folder\'s shown name, cut with dots, over the cells', LIMIT, async () => {
+  const { drawScreen, fontMetrics } = await import('../web/render.js');
+  const { Painter, rgbOf } = await import('../web/exact/painter.js');
+  const { fontById } = await import('../web/fonts.js');
+  const raw = await variant('6-frost');
+  const draw = (t, focus) => {
+    const f = fontById(t.font.id);
+    const bytes = new Uint8Array(require_(join(root, 'web', 'fonts', f.id, f.file)));
+    const p = new Painter(640, 480);
+    p.approx = () => {};
+    const regions = [];
+    drawScreen(p, t, 'content', { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay: 'none', focus, regions });
+    return { p, regions };
+  };
+  const inkIn = (p, colour, r) => {
+    const want = rgbOf(colour);
+    let n = 0, x1 = 640, x2 = -1;
+    for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
+      const o = (y * 640 + x) * 4;
+      if ([0, 1, 2].every((k) => Math.abs(p.data[o + k] - want[k]) < 10)) {
+        const inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        if (inside) { n++; x1 = Math.min(x1, x); x2 = Math.max(x2, x); }
+      }
+    }
+    return { n, x1, x2 };
+  };
+  // Homebrew, the folder with no system, focused: the bar names it.
+  const t = normalize(raw);
+  const L = layout(t).cgrid;
+  const home = PREVIEW_FOLDERS.findIndex(([f]) => f === 'Homebrew');
+  const { p, regions } = draw(t, home);
+  const bar = regions.find((r) => r.id === 'tileBar');
+  assert.ok(bar, 'the bar is drawn');
+  assert.deepEqual([bar.x, bar.y, bar.w, bar.h], [(640 - L.bar.w) >> 1, 480 + L.bar.offsetY - L.bar.h, L.bar.w, L.bar.h]);
+  // Over the cells, under the counter, header and footer.
+  const order = (id) => regions.findIndex((r) => r.id === id);
+  assert.ok(order('tileBar') > regions.findLastIndex((r) => r.id === 'tile' || r.id === 'tileFocus' || r.id === 'tilePicture'));
+  assert.ok(order('tileBar') < order('counter') && order('tileBar') < order('footer'));
+  const ink = inkIn(p, col(t, 'tileBar.text'), bar);
+  assert.ok(ink.n > 30, 'the name is written in the bar');
+  assert.ok(Math.abs((ink.x1 + ink.x2) / 2 - (bar.x + bar.w / 2)) <= 2, 'centred');
+  // A different folder writes a different name (Homebrew and Arcade are both plain-looking folders here).
+  const other = draw(t, 0);
+  assert.notDeepEqual(inkIn(other.p, col(t, 'tileBar.text'), bar), ink);
+  // A long shown name in a narrow bar is cut with dots inside the bar's inside.
+  const narrow = normalize({ ...raw, contentGrid: { ...raw.contentGrid, barW: 140, barAlign: 'left' } });
+  const NL = layout(narrow).cgrid;
+  const nes = PREVIEW_FOLDERS.findIndex(([f]) => f === 'NES');
+  const n = draw(narrow, nes);
+  const nb = n.regions.find((r) => r.id === 'tileBar');
+  const ni = inkIn(n.p, col(narrow, 'tileBar.text'), nb);
+  assert.ok(ni.n > 30);
+  assert.ok(ni.x1 >= nb.x + NL.bar.border + NL.bar.padLeft && ni.x2 < nb.x + nb.w - NL.bar.border - NL.bar.padRight, 'never past its inside');
+  const { tinyTtf } = await import('../web/exact/stbtt.js');
+  const { dotted } = await import('../web/exact/txt.js');
+  const f = fontById(narrow.font.id);
+  const font = tinyTtf(new Uint8Array(require_(join(root, 'web', 'fonts', f.id, f.file))), narrow.font.panel);
+  const cut = dotted(font, 'Nintendo Entertainment System', NL.bar.w - 2 * NL.bar.border - NL.bar.padLeft - NL.bar.padRight, font.lineHeight, 0, 0, 'left').text;
+  assert.ok(cut.endsWith('...') && cut.length < 'Nintendo Entertainment System'.length, `cut as LVGL cuts it: ${cut}`);
+  // Off: no bar.
+  const off = draw(normalize({ ...raw, contentGrid: { ...raw.contentGrid, bar: 'off' } }), home);
+  assert.ok(!off.regions.some((r) => r.id === 'tileBar'));
 });

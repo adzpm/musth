@@ -510,7 +510,7 @@ test('every per-part colour reaches its own scheme key, and only that part', asy
   // Picture menu colours go into the drawn pictures, not a scheme key (tested below).
   // Picture menu, own wallpaper, decoration and boot picture colours go into drawn PNGs (and <role>.json), not a scheme key.
   // The content grid's cell colours are checked with a grid on (tests/grid.test.mjs).
-  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco|boot|tile|tileFocus)\./.test(id)).sort());
+  assert.deepEqual([...Object.keys(SLOT_KEYS), ...MOTION_SLOTS].sort(), Object.keys(SLOTS).filter((id) => !/^(pic|wall|deco|boot|tile|tileFocus|tileBar)\./.test(id)).sort());
   const base = { launcher: { layout: 'grid', labels: 'current' }, wallpaper: { mode: 'gradient' } };
   const before = schemeFiles(base);
   for (const [id, [file, sec, key]] of Object.entries(SLOT_KEYS)) {

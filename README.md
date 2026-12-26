@@ -269,8 +269,9 @@ that on the console). Undo history starts afresh on reload.
   with the name beside it), and five picture menus: Marquee (title and icon
   strip), Frost (4×2), Orbit (carousel), Ledger (3 + 5) and Amber (prompt
   list). Three show their content lists as a content grid, each its own:
-  Mustard tiles 3 × 2 with labels under, Frost tiles 4 × 2 without labels,
-  Noir centred labels, seven rows as a carousel; the others keep lists.
+  Mustard tiles 3 × 2 with labels under, Frost tiles 4 × 2 without labels
+  and with the name bar, Noir centred labels, seven rows as a carousel; the
+  others keep lists.
   Each has a palette of named colours built in OKLCH with a role for
   every colour, and every part of every screen and window links to one of
   them; see "Variant rules" below.
@@ -759,6 +760,15 @@ cell's picture is found, the D-pad and the window of rows) and
   picture replaces the built-in tile of the same name, and is written again
   as `<name>_focused.png` so it shows on the focused cell too; the focused
   fill and frame mark the focus around it.
+- **Name bar.** The focused folder's name can show in a bar of its own,
+  above the footer or under the header and counter (`CURRENT_ITEM_LABEL_*`,
+  the frontend's bar for it, the same object as the main menu's name
+  label). It shows the name as the console shows it (Friendly Folder Names
+  included), in the menu label size, centred up and down and cut with dots
+  when too long: the frontend never scrolls it. It is drawn over the cells
+  and under the header, footer and counter, and the grid makes room for it.
+  Its width, height, corners, frame, colours and the name's alignment can
+  be set. Useful where the cells show no names, as on Frost.
 - **Sizes.** A tile is at least 48 px across and down, and its picture box at
   least 24 px: the space between tiles and the margin round the picture
   give way first. With labels under the pictures the box leaves room for

@@ -299,7 +299,8 @@
     "labels": "none",
     "radius": 14,
     "border": 2,
-    "cellAlpha": 150
+    "cellAlpha": 150,
+    "bar": "bottom"
   },
   "links": {
     "screen.background": "mist",

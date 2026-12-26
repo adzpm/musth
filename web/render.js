@@ -1069,6 +1069,13 @@ function drawContentGrid(ctx, t, L, env, focus, items, catalogue = 'Folder') {
     }
     ctx.restore();
   }
+  // The name bar, over the cells (the counter, header and footer come later).
+  const f = cells.find((c) => c.focused);
+  if (g.bar && f) {
+    const [name, , shown] = items[f.index];
+    const b = drawNameBar(ctx, t, env, g.bar, shown ?? name, 'tileBar');
+    hit('tileBar', b.x, b.y, b.w, b.h);
+  }
 }
 
 // A grid cell's label (LV_LABEL_LONG_WRAP, centred, aligned BOTTOM_MID):
@@ -1126,23 +1133,31 @@ function drawGrid(ctx, t, L, env, focus) {
     }
   }
   if (g.label) {
-    const { w: W, h: H } = SCREEN;
-    const lab = g.label;
-    // LV_ALIGN_BOTTOM_MID (5) under the cells, or LV_ALIGN_LEFT_MID (7) beside a rail.
-    const lx = lab.align === 7 ? lab.offsetX : mid(W, lab.w) + lab.offsetX;
-    const ly = lab.align === 7 ? mid(H, lab.h) + lab.offsetY : H + lab.offsetY - lab.h;
-    fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, 'label.fill'), col(t, 'label.fillAlpha'), col(t, 'label.fillEnd'));
-    if (lab.border > 0 && col(t, 'label.borderAlpha') > 0) borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, 'label.border'), col(t, 'label.borderAlpha'));
-    hit('nameLabel', lx, ly, lab.w, lab.h);
-    // The text fills the content area (inside border and padding), centred in it, 2 px up.
-    const cx = lx + lab.border + lab.padLeft;
-    const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
-    const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
-    const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
-    if (lab.textAlign === 1) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx, cy, ch, col(t, 'label.text'), 'left', cw);
-    else if (lab.textAlign === 3) label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw, cy, ch, col(t, 'label.text'), 'right', cw);
-    else label(ctx, env, MAIN_ITEMS[focus][1], t.font.panel, cx + cw / 2, cy, ch, col(t, 'label.text'), 'center', cw);
+    const b = drawNameBar(ctx, t, env, g.label, MAIN_ITEMS[focus][1], 'label');
+    hit('nameLabel', b.x, b.y, b.w, b.h);
   }
+}
+
+// The grid's name bar (ui_pnl_grid_current_item, common/ui/common.c
+// create_grid_panel), on the main menu and on content grids: a box aligned
+// to the screen, LV_ALIGN_BOTTOM_MID (5), TOP_MID (2) or LEFT_MID (7) beside
+// a rail, with its fill and frame, and the focused item's name centred in
+// its inside (inside frame and paddings), 2 px up, cut with dots. `slot`:
+// the colour slots' prefix. Returns its box.
+function drawNameBar(ctx, t, env, lab, text, slot) {
+  const { w: W, h: H } = SCREEN;
+  const lx = lab.align === 7 ? lab.offsetX : mid(W, lab.w) + lab.offsetX;
+  const ly = lab.align === 7 ? mid(H, lab.h) + lab.offsetY : lab.align === 2 ? lab.offsetY : H + lab.offsetY - lab.h;
+  fillBox(ctx, lx, ly, lab.w, lab.h, lab.radius, col(t, `${slot}.fill`), col(t, `${slot}.fillAlpha`), col(t, `${slot}.fillEnd`));
+  if (lab.border > 0 && col(t, `${slot}.borderAlpha`) > 0) borderBox(ctx, lx, ly, lab.w, lab.h, lab.radius, 'frame', lab.border, col(t, `${slot}.border`), col(t, `${slot}.borderAlpha`));
+  const cx = lx + lab.border + lab.padLeft;
+  const cw = lab.w - 2 * lab.border - lab.padLeft - lab.padRight;
+  const ch = lab.h - 2 * lab.border - lab.padTop - lab.padBottom;
+  const cy = ly + lab.border + lab.padTop - 2 + lvShift(ch, lineBox(env.metrics, t.font.panel).height);
+  if (lab.textAlign === 1) label(ctx, env, text, t.font.panel, cx, cy, ch, col(t, `${slot}.text`), 'left', cw);
+  else if (lab.textAlign === 3) label(ctx, env, text, t.font.panel, cx + cw, cy, ch, col(t, `${slot}.text`), 'right', cw);
+  else label(ctx, env, text, t.font.panel, cx + cw / 2, cy, ch, col(t, `${slot}.text`), 'center', cw);
+  return { x: lx, y: ly, w: lab.w, h: lab.h };
 }
 
 // ---------------------------------------------------------------- passcode

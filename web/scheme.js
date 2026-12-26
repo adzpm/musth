@@ -209,16 +209,25 @@ function cleanScreens(v) {
 }
 
 export function defaultContentGrid() {
-  return { layout: 'list', cols: 3, rows: 2, lines: 9, cellW: null, cellH: null, gap: 8, lineGap: 2, radius: 10, border: 2, cellAlpha: 255, labels: 'below', textPad: null, apps: false, builtin: true, own: {} };
+  return { layout: 'list', cols: 3, rows: 2, lines: 9, cellW: null, cellH: null, gap: 8, lineGap: 2, radius: 10, border: 2, cellAlpha: 255, labels: 'below', textPad: null, apps: false, builtin: true, own: {}, ...defaultGridBar() };
+}
+// The name bar (CURRENT_ITEM_LABEL): off, above the footer or under the
+// header (and counter); its size, corners, frame and text alignment. These
+// came after the grid: a theme saves only the ones it changed.
+export function defaultGridBar() {
+  return { bar: 'off', barW: null, barH: null, barRadius: null, barBorder: 0, barAlign: 'center' };
 }
 // Ranges of the content grid's numbers; the ones in GRID_AUTO may be null.
 export const GRID_RANGES = {
   cols: [1, 6], rows: [1, 5], lines: [3, 13], cellW: [48, 620], cellH: [32, 400], gap: [0, 40], lineGap: [0, 20], radius: [0, 60], border: [0, 8], cellAlpha: [0, 255], textPad: [0, 120],
+  barW: [80, 640], barH: [20, 120], barRadius: [0, 60], barBorder: [0, 8],
 };
-const GRID_AUTO = new Set(['cellW', 'cellH', 'textPad']);
+const GRID_AUTO = new Set(['cellW', 'cellH', 'textPad', 'barW', 'barH', 'barRadius']);
 function cleanGridValue(key, v, def) {
   if (key === 'layout') return GRID_LAYOUTS.includes(v) ? v : def;
   if (key === 'labels') return v === 'below' || v === 'none' ? v : def;
+  if (key === 'bar') return ['off', 'bottom', 'top'].includes(v) ? v : def;
+  if (key === 'barAlign') return ['left', 'center', 'right'].includes(v) ? v : def;
   if (key === 'apps' || key === 'builtin') return Boolean(v);
   if (key === 'own') return cleanOwnTiles(v);
   if (GRID_AUTO.has(key) && (v === null || v === '')) return null;
@@ -567,6 +576,13 @@ Object.assign(SLOTS, {
   'tileFocus.text': { part: 'tileFocus', label: 'Label', def: { slot: 'focusItem.text' } },
   'tileFocus.mark': { part: 'tileFocus', label: 'Frame', def: { slot: 'focusItem.mark' } },
   'tileFocus.ink': { part: 'tilePicture', label: 'Drawn tiles, focused', def: { slot: 'listIcon.focus' } },
+  // The name bar of the focused item.
+  'tileBar.text': { part: 'tileBar', label: 'Text', def: { slot: 'tileFocus.text' } },
+  'tileBar.fill': { part: 'tileBar', label: 'Fill', def: { slot: 'tileFocus.fill' } },
+  'tileBar.fillEnd': { part: 'tileBar', label: 'Fill, bottom', def: { slot: 'tileBar.fill' } },
+  'tileBar.fillAlpha': { part: 'tileBar', label: 'Fill opacity', link: 'Cell fill', alpha: true, from: (t) => t.contentGrid.cellAlpha },
+  'tileBar.border': { part: 'tileBar', label: 'Frame', def: { slot: 'tileFocus.mark' } },
+  'tileBar.borderAlpha': { part: 'tileBar', label: 'Frame opacity', link: 'opaque', alpha: true, from: () => 255 },
 });
 // Boot logo, charge, reboot and shutdown pictures (scene.js SPLASH).
 Object.assign(SLOTS, {
@@ -1190,8 +1206,12 @@ function contentGridLayout(t, hh, fh, counter) {
   const { w: W, h: H } = SCREEN;
   const tiles = g.layout === 'tiles';
   const counterH = Math.round(t.font.list * 1.25) + 2 * (counter.pad + counter.border);
-  const top = counter.top < hh + 40 ? Math.max(hh + 2, counter.top + counterH + 4) : hh + 2;
-  const availH = H - fh - 2 - top;
+  const under = counter.top < hh + 40 ? Math.max(hh + 2, counter.top + counterH + 4) : hh + 2;
+  // The name bar takes its height (plus 8) from the room: above the footer,
+  // or under the header and counter.
+  const barH = g.bar === 'off' ? 0 : g.barH ?? t.font.panel + 16;
+  const top = g.bar === 'top' ? under + barH + 6 : under;
+  const availH = H - fh - 2 - top - (g.bar === 'bottom' ? barH + 8 : 0);
   const cols = tiles ? g.cols : 1;
   const rows = tiles ? g.rows : g.lines;
   // A tile is never smaller than MIN_TILE across or down (the space between
@@ -1233,8 +1253,31 @@ function contentGridLayout(t, hh, fh, counter) {
         h: labels ? room - labelLines * textLine : cellH - 2 * border - 2 * inset(cellH),
       }
     : null;
+  // The name bar (common/ui/common.c create_grid_panel; the same object as
+  // the main menu's name label, ui_pnl_grid_current_item): a child of the
+  // screen aligned by CURRENT_ITEM_LABEL_ALIGNMENT, here BOTTOM_MID (5) a
+  // few pixels above the footer or TOP_MID (2) under the header and
+  // counter, as wide as the grid unless set. Its text is the focused item's
+  // shown name (muxplore.c, muxcollect.c and muxhistory.c set it on every
+  // move, muxapp.c the app's name), in the panel font, centred in the bar's
+  // inside (inside its frame and paddings) and 2 px up, cut with dots when
+  // too long (LV_LABEL_LONG_DOT, set by create_grid_panel whatever
+  // CURRENT_ITEM_LABEL_LABEL_LONG_MODE says; it never scrolls). It is drawn
+  // over the cells, under the header, the footer and the counter (the order
+  // the frontend creates them in, common.c init_ui_common_screen).
+  const bar = g.bar === 'off' ? null : {
+    align: g.bar === 'top' ? 2 : 5,
+    textAlign: { left: 1, center: 2, right: 3 }[g.barAlign],
+    w: Math.min(W, g.barW ?? (tiles ? cols * colW - gap : cellW)),
+    h: barH,
+    offsetX: 0,
+    offsetY: g.bar === 'top' ? under + 2 : -(fh + 4),
+    radius: g.barRadius ?? Math.min(g.radius, Math.floor(barH / 2)),
+    border: Math.min(g.barBorder, Math.floor(barH / 4)),
+    padLeft: 8, padRight: 8, padTop: 0, padBottom: 0,
+  };
   return {
-    layout: g.layout, tiles, cols, rows, gap, cellW, cellH, colW, rowH,
+    layout: g.layout, tiles, cols, rows, gap, cellW, cellH, colW, rowH, bar,
     x: Math.floor((W - cols * colW) / 2),
     y: top + Math.floor((availH - rows * rowH) / 2),
     radius: Math.min(g.radius, Math.floor(Math.min(cellW, cellH) / 2)),
@@ -1689,8 +1732,31 @@ export function launchIni(t, motion = motionOn(t)) {
 // tiles the normal picture shows at full opacity and the focused one
 // replaces it (CELL_FOCUS_IMAGE_ALPHA 0, so the normal picture is not
 // drawn under the focused one); with labels no picture shows. The name bar
-// (CURRENT_ITEM_LABEL) is kept invisible. [glyph] GRID 0 keeps PNG
+// (CURRENT_ITEM_LABEL) is invisible unless the theme asks for it (see
+// contentGridLayout's bar). [glyph] GRID 0 keeps PNG
 // pictures at their own size.
+// The name bar's keys, every one of them, so nothing falls back to the
+// compiled defaults (a 5 px frame, shadows 10 px off).
+function barPairs(t, b) {
+  return [
+    ['CURRENT_ITEM_LABEL_ALIGNMENT', b.align], ['CURRENT_ITEM_LABEL_WIDTH', b.w], ['CURRENT_ITEM_LABEL_HEIGHT', b.h],
+    ['CURRENT_ITEM_LABEL_OFFSET_X', b.offsetX], ['CURRENT_ITEM_LABEL_OFFSET_Y', b.offsetY],
+    ['CURRENT_ITEM_LABEL_RADIUS', b.radius], ['CURRENT_ITEM_LABEL_BORDER_WIDTH', b.border],
+    ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'tileBar.border'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', b.border ? col(t, 'tileBar.borderAlpha') : 0],
+    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'tileBar.fill'))], ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', col(t, 'tileBar.fillAlpha')],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_COLOR', ini(col(t, 'tileBar.fillEnd'))],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_START', 0], ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_STOP', 255],
+    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', gradientDir(t, 'tileBar')],
+    ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+    ['CURRENT_ITEM_LABEL_SHADOW_X_OFFSET', 0], ['CURRENT_ITEM_LABEL_SHADOW_Y_OFFSET', 0],
+    ['CURRENT_ITEM_LABEL_LABEL_LONG_MODE', 1],
+    ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'tileBar.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', 255],
+    ['CURRENT_ITEM_LABEL_TEXT_ALIGNMENT', b.textAlign], ['CURRENT_ITEM_LABEL_TEXT_LINE_SPACING', 0],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_TOP', b.padTop], ['CURRENT_ITEM_LABEL_TEXT_PADDING_BOTTOM', b.padBottom],
+    ['CURRENT_ITEM_LABEL_TEXT_PADDING_LEFT', b.padLeft], ['CURRENT_ITEM_LABEL_TEXT_PADDING_RIGHT', b.padRight],
+  ];
+}
+
 export function gridIni(t) {
   const L = layout(t);
   const g = L.cgrid;
@@ -1726,14 +1792,16 @@ export function gridIni(t) {
     ['CELL_FOCUS_IMAGE_ALPHA', 0],
     ['CELL_FOCUS_IMAGE_RECOLOUR', ini(col(t, 'tileFocus.ink'))], ['CELL_FOCUS_IMAGE_RECOLOUR_ALPHA', 0],
     ['CELL_FOCUS_TEXT', ini(col(t, 'tileFocus.text'))], ['CELL_FOCUS_TEXT_ALPHA', textAlpha],
-    ['CURRENT_ITEM_LABEL_ALIGNMENT', 5], ['CURRENT_ITEM_LABEL_WIDTH', 0], ['CURRENT_ITEM_LABEL_HEIGHT', 0],
-    ['CURRENT_ITEM_LABEL_OFFSET_X', 0], ['CURRENT_ITEM_LABEL_OFFSET_Y', 0],
-    ['CURRENT_ITEM_LABEL_RADIUS', 0], ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
-    ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'tile.mark'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
-    ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'tile.fill'))], ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', 0],
-    ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', 0],
-    ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
-    ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'tile.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', 0],
+    ...(g.bar ? barPairs(t, g.bar) : [
+      ['CURRENT_ITEM_LABEL_ALIGNMENT', 5], ['CURRENT_ITEM_LABEL_WIDTH', 0], ['CURRENT_ITEM_LABEL_HEIGHT', 0],
+      ['CURRENT_ITEM_LABEL_OFFSET_X', 0], ['CURRENT_ITEM_LABEL_OFFSET_Y', 0],
+      ['CURRENT_ITEM_LABEL_RADIUS', 0], ['CURRENT_ITEM_LABEL_BORDER_WIDTH', 0],
+      ['CURRENT_ITEM_LABEL_BORDER', ini(col(t, 'tile.mark'))], ['CURRENT_ITEM_LABEL_BORDER_ALPHA', 0],
+      ['CURRENT_ITEM_LABEL_BACKGROUND', ini(col(t, 'tile.fill'))], ['CURRENT_ITEM_LABEL_BACKGROUND_ALPHA', 0],
+      ['CURRENT_ITEM_LABEL_BACKGROUND_GRADIENT_DIRECTION', 0],
+      ['CURRENT_ITEM_LABEL_SHADOW', '000000'], ['CURRENT_ITEM_LABEL_SHADOW_WIDTH', 0],
+      ['CURRENT_ITEM_LABEL_TEXT', ini(col(t, 'tile.text'))], ['CURRENT_ITEM_LABEL_TEXT_ALPHA', 0],
+    ]),
   ];
   return section('grid', pairs) + '\n\n' + section('glyph', [['GRID', 0]]) + '\n';
 }
@@ -1829,7 +1897,7 @@ export function splashJson(t) {
 // same musth.json.
 function trimLater(saved) {
   // Colours of later parts that are still what their defaults work out to.
-  const later = (id) => /^(wall|deco|boot|tile|tileFocus)\./.test(id);
+  const later = (id) => /^(wall|deco|boot|tile|tileFocus|tileBar)\./.test(id);
   const probe = normalize({ ...saved, links: Object.fromEntries(Object.entries(saved.links).filter(([id]) => !later(id))), overrides: Object.fromEntries(Object.entries(saved.overrides).filter(([id]) => !later(id))) });
   // A later slot may follow another later slot (the boot pictures' bottom
   // colour follows their top colour): a link is left out only if the file
@@ -1858,6 +1926,7 @@ function trimLater(saved) {
   // The content grid came later: a theme that keeps its lists saves without
   // it, whatever its grid controls were left at (they do nothing then).
   if (saved.contentGrid && (saved.contentGrid.layout === 'list' || JSON.stringify(saved.contentGrid) === JSON.stringify(defaultContentGrid()))) delete saved.contentGrid;
+  if (saved.contentGrid) for (const [k, v] of Object.entries(defaultGridBar())) if (saved.contentGrid[k] === v) delete saved.contentGrid[k];
   // The icon set and its switches, and the header icon size, came later too.
   if (saved.icons) {
     const d = DEFAULT_THEME.icons;
