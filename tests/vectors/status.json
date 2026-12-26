@@ -1,5 +1,5 @@
 {
-  "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits. The further settings (settingLines in web/console-rules.json) are kept only within their range or pattern.",
+  "comment": "Status output -> what both transports read from it (musth/console.py parse_status, web/console-rules.js parseStatus). Split on \\n only; the active line loses trailing \\r only; the others lose spaces, tabs and \\r at both ends; numbers are ASCII digits. The further settings (settingLines in web/console-rules.json) are kept only within their range or pattern. The last two lines are the install lock's age in seconds (installing, null when none is held) and the last install's own answer, its upload's name and exit code (lastInstall).",
   "cases": [
     {
       "name": "PTY line ends (CR LF), a name with spaces and a hyphen, sizes, Auto (0) and Native (-1)",
@@ -168,6 +168,62 @@
       "font": "2",
       "glyphOverrides": {},
       "settings": {}
+    },
+    {
+      "name": "an install running for 40 s, and the last install's own answer",
+      "input": "Stock\r\n1\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n40\r\nmusth-upload-0a1b2c3d.muxthm 0\r\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {},
+      "settings": {},
+      "installing": 40,
+      "lastInstall": {
+        "upload": "musth-upload-0a1b2c3d.muxthm",
+        "code": 0
+      }
+    },
+    {
+      "name": "no install running (-), a refusal kept with its exit code",
+      "input": "Stock\n1\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n-\nmusth-upload-ffffffff.muxthm 16\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {},
+      "settings": {},
+      "installing": null,
+      "lastInstall": {
+        "upload": "musth-upload-ffffffff.muxthm",
+        "code": 16
+      }
+    },
+    {
+      "name": "anything else on those lines is no install and no answer",
+      "input": "Stock\n1\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n4x\n/tmp/musth-upload-0a1b2c3d.muxthm 0\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {},
+      "settings": {},
+      "installing": null,
+      "lastInstall": null
+    },
+    {
+      "name": "an over-long age and an upload that is not one of ours are left out",
+      "input": "Stock\n1\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n1234567890\nmusth-upload-0A1B2C3D.muxthm 0\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {},
+      "settings": {},
+      "installing": null,
+      "lastInstall": null
+    },
+    {
+      "name": "an exit code past three digits is no answer",
+      "input": "Stock\n1\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n0\nmusth-upload-0a1b2c3d.muxthm 1000\n",
+      "active": "Stock",
+      "font": "1",
+      "glyphOverrides": {},
+      "settings": {},
+      "installing": 0,
+      "lastInstall": null
     }
   ]
 }

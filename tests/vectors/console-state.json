@@ -1,85 +1,475 @@
 {
   "comment": "Decisions both console transports must make the same way (musth/rules.py and web/console-state.js). Each case starts from an empty record.",
   "cases": [
-    { "name": "send then put back",
+    {
+      "name": "send then put back",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "offer", "active": "musth-one", "expect": { "active": "Stock", "font": "2" } },
-        { "op": "restore", "active": "musth-one", "expect": ["apply", "Stock", "2"] },
-        { "op": "offer", "active": "Stock", "expect": null }
-      ] },
-    { "name": "a chain of sends from one page keeps the first theme",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "offer",
+          "active": "musth-one",
+          "expect": {
+            "active": "Stock",
+            "font": "2"
+          }
+        },
+        {
+          "op": "restore",
+          "active": "musth-one",
+          "expect": [
+            "apply",
+            "Stock",
+            "2"
+          ]
+        },
+        {
+          "op": "offer",
+          "active": "Stock",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "a chain of sends from one page keeps the first theme",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "send", "active": "musth-one", "font": "1", "session": "a", "folder": "musth-two" },
-        { "op": "restore", "active": "musth-two", "expect": ["apply", "Stock", "2"] }
-      ] },
-    { "name": "another page does not chain onto an older one",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "send",
+          "active": "musth-one",
+          "font": "1",
+          "session": "a",
+          "folder": "musth-two"
+        },
+        {
+          "op": "restore",
+          "active": "musth-two",
+          "expect": [
+            "apply",
+            "Stock",
+            "2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another page does not chain onto an older one",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "send", "active": "musth-one", "font": "1", "session": "b", "folder": "musth-two" },
-        { "op": "restore", "active": "musth-two", "expect": ["apply", "musth-one", "1"] }
-      ] },
-    { "name": "the owner switched themes: put back is refused and forgotten",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "send",
+          "active": "musth-one",
+          "font": "1",
+          "session": "b",
+          "folder": "musth-two"
+        },
+        {
+          "op": "restore",
+          "active": "musth-two",
+          "expect": [
+            "apply",
+            "musth-one",
+            "1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the owner switched themes: put back is refused and forgotten",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "offer", "active": "Aurora [Dark]", "expect": null },
-        { "op": "restore", "active": "Aurora [Dark]", "expect": ["refuse"] },
-        { "op": "restore", "active": "musth-one", "expect": ["refuse"] }
-      ] },
-    { "name": "a send after the owner switched remembers his theme",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "offer",
+          "active": "Aurora [Dark]",
+          "expect": null
+        },
+        {
+          "op": "restore",
+          "active": "Aurora [Dark]",
+          "expect": [
+            "refuse"
+          ]
+        },
+        {
+          "op": "restore",
+          "active": "musth-one",
+          "expect": [
+            "refuse"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a send after the owner switched remembers his theme",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "send", "active": "Pixie's Theme", "font": "1", "session": "a", "folder": "musth-two" },
-        { "op": "restore", "active": "musth-two", "expect": ["apply", "Pixie's Theme", "1"] }
-      ] },
-    { "name": "remove only what was sent from here, never the active theme",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "send",
+          "active": "Pixie's Theme",
+          "font": "1",
+          "session": "a",
+          "folder": "musth-two"
+        },
+        {
+          "op": "restore",
+          "active": "musth-two",
+          "expect": [
+            "apply",
+            "Pixie's Theme",
+            "1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "remove only what was sent from here, never the active theme",
       "steps": [
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "remove", "folder": "musth-one", "active": "musth-one", "expect": false },
-        { "op": "remove", "folder": "musth-owners", "active": "Stock", "expect": false },
-        { "op": "remove", "folder": "musth-one", "active": "Stock", "expect": true },
-        { "op": "remove", "folder": "musth-one", "active": "Stock", "expect": false }
-      ] },
-    { "name": "a folder this machine did not send needs a yes before it is replaced",
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "remove",
+          "folder": "musth-one",
+          "active": "musth-one",
+          "expect": false
+        },
+        {
+          "op": "remove",
+          "folder": "musth-owners",
+          "active": "Stock",
+          "expect": false
+        },
+        {
+          "op": "remove",
+          "folder": "musth-one",
+          "active": "Stock",
+          "expect": true
+        },
+        {
+          "op": "remove",
+          "folder": "musth-one",
+          "active": "Stock",
+          "expect": false
+        }
+      ]
+    },
+    {
+      "name": "a folder this machine did not send needs a yes before it is replaced",
       "steps": [
-        { "op": "ask", "folder": "musth-paper", "exists": true, "expect": true },
-        { "op": "ask", "folder": "musth-paper", "exists": false, "expect": false },
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-paper" },
-        { "op": "ask", "folder": "musth-paper", "exists": true, "expect": false }
-      ] },
-    { "name": "a lost install answer is settled on the next status",
+        {
+          "op": "ask",
+          "folder": "musth-paper",
+          "exists": true,
+          "expect": true
+        },
+        {
+          "op": "ask",
+          "folder": "musth-paper",
+          "exists": false,
+          "expect": false
+        },
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-paper"
+        },
+        {
+          "op": "ask",
+          "folder": "musth-paper",
+          "exists": true,
+          "expect": false
+        }
+      ]
+    },
+    {
+      "name": "a lost install answer waits while the console installs, then is settled from the console's own answer",
       "steps": [
-        { "op": "pending", "folder": "musth-lost" },
-        { "op": "reconcile", "exists": true, "expectInstalled": ["musth-lost"] },
-        { "op": "pending", "folder": "musth-gone" },
-        { "op": "reconcile", "exists": false, "expectInstalled": ["musth-lost"] },
-        { "op": "pending", "folder": "musth-one" },
-        { "op": "send", "active": "Stock", "font": "2", "session": "a", "folder": "musth-one" },
-        { "op": "reconcile", "exists": false, "expectInstalled": ["musth-lost", "musth-one"] }
-      ] },
-    { "name": "nothing to put back",
+        {
+          "op": "pending",
+          "folder": "musth-lost",
+          "upload": "musth-upload-0a1b2c3d.muxthm"
+        },
+        {
+          "op": "settle",
+          "installing": 12,
+          "lastInstall": null,
+          "exists": false,
+          "expect": "installing",
+          "existsAsked": false,
+          "pendingLeft": true,
+          "expectInstalled": []
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": {
+            "upload": "musth-upload-0a1b2c3d.muxthm",
+            "code": 0
+          },
+          "exists": false,
+          "expect": "installed",
+          "existsAsked": false,
+          "pendingLeft": false,
+          "expectInstalled": [
+            "musth-lost"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a refusal the console kept settles the note without recording the folder",
       "steps": [
-        { "op": "restore", "active": "Stock", "expect": ["refuse"] }
-      ] }
+        {
+          "op": "pending",
+          "folder": "musth-two",
+          "upload": "musth-upload-11223344.muxthm"
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": {
+            "upload": "musth-upload-11223344.muxthm",
+            "code": 10
+          },
+          "exists": true,
+          "expect": "refused",
+          "code": 10,
+          "existsAsked": false,
+          "pendingLeft": false,
+          "expectInstalled": []
+        }
+      ]
+    },
+    {
+      "name": "another install's answer is not this one's: whether the folder is there decides",
+      "steps": [
+        {
+          "op": "pending",
+          "folder": "musth-lost",
+          "upload": "musth-upload-0a1b2c3d.muxthm"
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": {
+            "upload": "musth-upload-11223344.muxthm",
+            "code": 0
+          },
+          "exists": true,
+          "expect": "there",
+          "existsAsked": true,
+          "pendingLeft": false,
+          "expectInstalled": [
+            "musth-lost"
+          ]
+        },
+        {
+          "op": "pending",
+          "folder": "musth-gone",
+          "upload": "musth-upload-11223344.muxthm"
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": null,
+          "exists": false,
+          "expect": "missing",
+          "existsAsked": true,
+          "pendingLeft": false,
+          "expectInstalled": [
+            "musth-lost"
+          ]
+        },
+        {
+          "op": "pending",
+          "folder": "musth-old"
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": {
+            "upload": "musth-upload-0a1b2c3d.muxthm",
+            "code": 0
+          },
+          "exists": true,
+          "expect": "there",
+          "existsAsked": true,
+          "pendingLeft": false,
+          "expectInstalled": [
+            "musth-lost",
+            "musth-old"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a send after a settled note keeps the folder once",
+      "steps": [
+        {
+          "op": "pending",
+          "folder": "musth-one",
+          "upload": "musth-upload-0a1b2c3d.muxthm"
+        },
+        {
+          "op": "send",
+          "active": "Stock",
+          "font": "2",
+          "session": "a",
+          "folder": "musth-one"
+        },
+        {
+          "op": "settle",
+          "installing": null,
+          "lastInstall": null,
+          "exists": false,
+          "expect": null,
+          "existsAsked": false,
+          "pendingLeft": false,
+          "expectInstalled": [
+            "musth-one"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no note: nothing to settle, even while the console installs",
+      "steps": [
+        {
+          "op": "settle",
+          "installing": 5,
+          "lastInstall": null,
+          "exists": true,
+          "expect": null,
+          "existsAsked": false,
+          "pendingLeft": false,
+          "expectInstalled": []
+        }
+      ]
+    },
+    {
+      "name": "nothing to put back",
+      "steps": [
+        {
+          "op": "restore",
+          "active": "Stock",
+          "expect": [
+            "refuse"
+          ]
+        }
+      ]
+    }
   ],
   "names": {
     "comment": "Values checked before they reach a console shell, by musth/console.py and web/console-rules.js alike: theme folders (any existing theme, for put back), slugs (for a send), font values and temporary files.",
     "folder": {
-      "ok": ["Stock", "musth-paper", "Pixie's Theme", "Aurora [Dark]", "R&B", "Café", "_hidden", "a b c", "$(reboot)", "`x`"],
-      "bad": ["", ".", "..", "a/b", "/abs", "line\nbreak", "tab\there", "nul\u0000", "trailing\n", "musth-x\n"]
+      "ok": [
+        "Stock",
+        "musth-paper",
+        "Pixie's Theme",
+        "Aurora [Dark]",
+        "R&B",
+        "Café",
+        "_hidden",
+        "a b c",
+        "$(reboot)",
+        "`x`"
+      ],
+      "bad": [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "/abs",
+        "line\nbreak",
+        "tab\there",
+        "nul\u0000",
+        "trailing\n",
+        "musth-x\n"
+      ]
     },
     "slug": {
-      "ok": ["paper", "my-theme", "a", "0x"],
-      "bad": ["", "-x", "A", "a b", "a/b", "x.y", "über", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "x\n"]
+      "ok": [
+        "paper",
+        "my-theme",
+        "a",
+        "0x"
+      ],
+      "bad": [
+        "",
+        "-x",
+        "A",
+        "a b",
+        "a/b",
+        "x.y",
+        "über",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "x\n"
+      ]
     },
     "font": {
-      "ok": ["0", "1", "2", "9"],
-      "bad": ["", "10", "1\n", "a", "-1", " 1"]
+      "ok": [
+        "0",
+        "1",
+        "2",
+        "9"
+      ],
+      "bad": [
+        "",
+        "10",
+        "1\n",
+        "a",
+        "-1",
+        " 1"
+      ]
     },
     "tmp": {
-      "ok": ["/tmp/musth-upload-0a1b2c3d.muxthm", "/tmp/musth-shot.png"],
-      "bad": ["/tmp/musth-a.png\n", "/tmp/musth-.png", "/tmp/other.png", "/tmp/musth-a/../b.png", "/etc/passwd", "/tmp/musth-A.png"]
+      "ok": [
+        "/tmp/musth-upload-0a1b2c3d.muxthm",
+        "/tmp/musth-shot.png"
+      ],
+      "bad": [
+        "/tmp/musth-a.png\n",
+        "/tmp/musth-.png",
+        "/tmp/other.png",
+        "/tmp/musth-a/../b.png",
+        "/etc/passwd",
+        "/tmp/musth-A.png"
+      ]
     }
   }
 }

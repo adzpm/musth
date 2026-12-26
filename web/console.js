@@ -99,6 +99,24 @@ export function pickTransport(doc = document, usb = globalThis.navigator && glob
   return server.available ? server : usbTransport({ usb });
 }
 
+// What the status line adds while the console runs an install: its age,
+// and the theme when it is one this page sent and lost the answer for.
+export function installingText(s) {
+  if (!s || s.installing === null || s.installing === undefined) return '';
+  return s.pending ? `installing ${s.pending}, whose answer was lost; waiting for it to finish (${s.installing} s)` : `an install is running on the console (${s.installing} s)`;
+}
+
+// A lost install answer, settled once the console had finished: what the
+// page tells, once.
+export function settledText(o) {
+  if (!o || !o.folder) return '';
+  if (o.result === 'installed') return `The install of ${o.folder} finished on the console after its answer was lost. It was not applied: send it again to apply it.`;
+  if (o.result === 'refused') return `${o.folder} was not installed: ${o.text || 'the console refused it'}.`;
+  if (o.result === 'there') return `${o.folder} is on the console, but the console kept no answer for the install that was lost, so whether it is the copy just sent cannot be told. Send it again to be sure.`;
+  if (o.result === 'missing') return `${o.folder} is not on the console: the install whose answer was lost did not finish. Send it again.`;
+  return '';
+}
+
 // Text for each state a transport reports.
 export const STATE_TEXT = {
   'no-webusb': 'this browser has no WebUSB: use desktop Chrome, Edge or Opera, or run python3 server.py',

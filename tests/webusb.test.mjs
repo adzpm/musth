@@ -5,7 +5,7 @@
 // that stands in for the console's file system.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, chmod, stat } from 'node:fs/promises';
+import { readFile, readdir, mkdtemp, mkdir, writeFile, rm, chmod, stat, symlink, readlink } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -14,7 +14,7 @@ import { FakeAdbd, fakeUsb } from './fake-adbd.mjs';
 import { AdbConnection, AdbError, openUsb, encodePacket, decodeHeader, checksum, A_CNXN, TIMEOUTS } from '../web/adb.js';
 import { usbTransport, USB_FILTERS, IDLE_FORGET_MS } from '../web/adb-transport.js';
 import { makeRules } from '../web/console-rules.js';
-import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, reconcile } from '../web/console-state.js';
+import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, settle } from '../web/console-state.js';
 import { checkArchive } from '../web/zipcheck.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -113,7 +113,7 @@ async function client(fake, { timeouts = {}, clock } = {}) {
 
 // ---- shared rules -----------------------------------------------------
 
-test('console-state.js makes the decisions in the shared vectors (same as musth/rules.py)', () => {
+test('console-state.js makes the decisions in the shared vectors (same as musth/rules.py)', async () => {
   for (const c of VECTORS.cases) {
     let rec = {};
     for (const st of c.steps) {
@@ -129,11 +129,20 @@ test('console-state.js makes the decisions in the shared vectors (same as musth/
         rec = next;
         assert.equal(ok, st.expect, c.name);
       } else if (st.op === 'ask') assert.equal(askBeforeReplacing(rec, st.folder, st.exists), st.expect, c.name);
-      else if (st.op === 'pending') rec = markPending(rec, st.folder);
-      else if (st.op === 'reconcile') {
-        rec = reconcile(rec, st.exists);
+      else if (st.op === 'pending') rec = markPending(rec, st.folder, st.upload);
+      else if (st.op === 'settle') {
+        const asked = [];
+        const r = await settle(rec, { installing: st.installing, lastInstall: st.lastInstall }, async (folder) => {
+          asked.push(folder);
+          return st.exists;
+        });
+        rec = r.rec;
+        assert.equal(r.outcome ? r.outcome.result : null, st.expect, c.name);
+        if (st.code !== undefined) assert.equal(r.outcome.code, st.code, c.name);
+        assert.equal(asked.length > 0, st.existsAsked, c.name);
+        assert.equal('pending' in rec, st.pendingLeft, c.name);
+        if (!st.pendingLeft) assert.equal('pendingUpload' in rec, false, c.name);
         assert.deepEqual(rec.installed || [], st.expectInstalled, c.name);
-        assert.equal(rec.pending, undefined, c.name);
       } else assert.fail(`unknown op ${st.op}`);
     }
   }
@@ -414,6 +423,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
   }
   await writeFile(p('active'), active);
   await writeFile(p('font'), font);
+  await writeFile(p('boot_id'), '0b0e-1\n');
+  await writeFile(p('uptime'), '1000.25 5.00\n');
   await writeFile(p('service.sh'), [
     `GET_VAR() { case "$2" in theme/active) cat '${p('active')}' ;; settings/advanced/font) cat '${p('font')}' ;; settings/font/name) cat '${p('fontname')}' 2>/dev/null ;; esac; }`,
     `SET_VAR() { case "$2" in theme/active) printf %s "$3" > '${p('active')}' ;; settings/advanced/font) printf %s "$3" > '${p('font')}' ;; esac; }`,
@@ -435,6 +446,9 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
     ['/opt/muos/script/var/service.sh', p('service.sh')],
     ['/opt/muos/frontend/mufbset', p('mufbset')],
     ['/tmp/musth-', p('tmp', 'musth-')],
+    // The boot id and uptime the install lock is judged by: files here.
+    [RULES.bootIdFile, p('boot_id')],
+    [RULES.uptimeFile, p('uptime')],
   ]);
   const anyPath = new RegExp([...paths.keys()].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
   const map = (s) => s.replace(anyPath, (m) => paths.get(m));
@@ -444,7 +458,8 @@ async function scratchConsole({ active = 'Stock', font = '2', themes = ['Stock',
     shellV2,
     shell: (cmd, f, mode) => new Promise((resolve) => {
       // Its own process group, as adbd's setsid() child.
-      const child = spawn('sh', ['-c', map(cmd)], { detached: true, env: { ...process.env, PATH: `${p('bin')}:${process.env.PATH}` } });
+      // What it may write is capped (ulimit -f, 32 MB), as every test shell.
+      const child = spawn('sh', ['-c', `ulimit -f 65536; ${map(cmd)}`], { detached: true, env: { ...process.env, PATH: `${p('bin')}:${process.env.PATH}` } });
       child.mode = mode;
       procs.add(child);
       let out = '';
@@ -565,7 +580,8 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
     assert.deepEqual(await t.send('one', zip, 'page-a'), { installed: 'musth-one' });
     assert.equal(await con.active(), 'musth-one');
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-keep', 'musth-one']);
-    assert.deepEqual(await con.ls('tmp'), [], 'the upload is gone');
+    // The upload is gone; the install's own answer stays (one line).
+    assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], 'the upload is gone');
     let s = await t.status();
     assert.deepEqual(s.previous, { active: 'Stock', font: '2' });
     assert.deepEqual(s.installed, ['musth-one']);
@@ -580,7 +596,7 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
     const shot = await t.capture();
     assert.equal(shot.type, 'image/png');
     assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
-    assert.deepEqual(await con.ls('tmp'), []);
+    assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], 'the capture is removed');
     // Remove: only what was sent from here, never the active one, never his.
     await assert.rejects(t.remove('musth-two'), /active theme/);
     await assert.rejects(t.remove('musth-keep'), /not sent from this browser/);
@@ -755,7 +771,7 @@ for (const shellV2 of [true, false]) test(`a script's exit code becomes its mess
 test('status parsing matches musth/console.py parse_status, Glyph Sizes included', () => {
   const R = makeRules(RULES);
   // Measured on the console on 2026-12-24 (PTY line ends).
-  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 }, settings: {} });
+  assert.deepEqual(R.parseStatus('Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n'), { active: 'Night Owl - Deep Blue', font: '2', glyphOverrides: { list: 16, header: 0, footer: -1, grid: 28 }, settings: {}, installing: null, lastInstall: null });
   assert.deepEqual(R.parseStatus('Stock\n1\n-2\n-2\n-2\n-2\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\n').glyphOverrides, {});
   assert.deepEqual(R.parseStatus('Stock\n1\nx;y\n').glyphOverrides, {});
@@ -764,7 +780,7 @@ test('status parsing matches musth/console.py parse_status, Glyph Sizes included
 test('status parsing gives the shared vectors exactly (same rules as musth/console.py)', async () => {
   const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'status.json'), 'utf8'));
   const R = makeRules(RULES);
-  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides, settings: c.settings }, c.name);
+  for (const c of V.cases) assert.deepEqual(R.parseStatus(c.input), { active: c.active, font: c.font, glyphOverrides: c.glyphOverrides, settings: c.settings, installing: c.installing ?? null, lastInstall: c.lastInstall ?? null }, c.name);
 });
 
 test('scripts fail closed: unknown values, values for fixed keys and unknown placeholders are refused', () => {
@@ -786,7 +802,7 @@ test('scripts fail closed: unknown values, values for fixed keys and unknown pla
 
 // A page with document events, for the hide and close behaviour.
 function fakePage() {
-  const handlers = { visibilitychange: [], pagehide: [] };
+  const handlers = { visibilitychange: [], pagehide: [], freeze: [] };
   const doc = { hidden: false, addEventListener: (type, fn) => handlers[type] && handlers[type].push(fn) };
   const saved = { document: globalThis.document, addEventListener: globalThis.addEventListener };
   globalThis.document = doc;
@@ -799,6 +815,9 @@ function fakePage() {
     },
     close() {
       for (const fn of handlers.pagehide) fn();
+    },
+    freeze() {
+      for (const fn of handlers.freeze) fn();
     },
     restore() {
       globalThis.document = saved.document;
@@ -917,7 +936,7 @@ test('uploads left by an install that never ran are cleared before the next push
     await writeFile(con.p('tmp', 'musth-shot.png'), 'keep');
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
     await t.send('one', await okZip(), 'p');
-    assert.deepEqual(await con.ls('tmp'), ['musth-shot.png']);
+    assert.deepEqual(await con.ls('tmp'), ['musth-install.last', 'musth-shot.png']);
     t.close();
   } finally {
     await con.cleanup();
@@ -953,6 +972,210 @@ test('a lost install answer is settled on the next status: the folder is recorde
     t.close();
   } finally {
     await con.cleanup();
+  }
+});
+
+// No error text carries what a script printed: a read with an exit code
+// the rules do not know, or one cut off before its end, says only that.
+test('no error text carries what the console printed (a read\'s hex stream, say)', async () => {
+  const hexed = '631052\n 00 01 00 00 00 10 01 00 00 04 00 00 47 44 45 46\n';
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => (cmd.includes('od -An') ? (shellV2 ? { out: hexed, code: 99 } : { out: hexed }) : { out: shellV2 ? '' : '__MUSTH_RC=0\n', code: 0 }),
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    const err = await t.capture().then(() => null, (e) => e);
+    assert.ok(err, 'the capture fails');
+    assert.doesNotMatch(err.message, /00 01|631052/, `${shellV2}: ${err.message}`);
+    assert.equal(err.message, shellV2 ? 'the command failed on the console (exit 99)' : 'the console did not finish the command (was the cable pulled?)');
+    t.close();
+  }
+});
+
+// ---- installs: the lock, the installing state, a lost answer -------------
+
+test('the page says in plain words what a running install and a settled lost answer mean', async () => {
+  const { installingText, settledText } = await import('../web/console.js');
+  assert.equal(installingText({ installing: null }), '');
+  assert.equal(installingText({ installing: 12 }), 'an install is running on the console (12 s)');
+  assert.equal(installingText({ installing: 12, pending: 'musth-a' }), 'installing musth-a, whose answer was lost; waiting for it to finish (12 s)');
+  assert.match(settledText({ folder: 'musth-a', result: 'installed' }), /^The install of musth-a finished on the console after its answer was lost\. It was not applied/);
+  assert.equal(settledText({ folder: 'musth-a', result: 'refused', text: RULES.exitCodes['10'] }), `musth-a was not installed: ${RULES.exitCodes['10']}.`);
+  assert.match(settledText({ folder: 'musth-a', result: 'there' }), /whether it is the copy just sent cannot be told/);
+  assert.match(settledText({ folder: 'musth-a', result: 'missing' }), /^musth-a is not on the console/);
+  assert.equal(settledText(null), '');
+});
+
+const LOCK_VECTORS = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'install-lock.json'), 'utf8'));
+// A lock's holder: this test process runs; a shell that has ended does not.
+const DEAD_PID = spawnSync('sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout.trim();
+const lockText = (t) => t && t.replace('{live}', String(process.pid)).replace('{dead}', DEAD_PID);
+const stored = (storage) => JSON.parse(storage.getItem('musth.console.v1:CONSOLE42') || '{}');
+
+// Fails on main: there the status settled the pending note at once, while
+// the install was still unpacking, and found no folder.
+test('an install whose answer was lost is settled only once the console has finished it, from its own answer', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    // unzip waits at its gate past the install's time limit.
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost' && e.folder === 'musth-lost' && /did not answer the install of musth-lost/.test(e.message) && /waits until the console has finished/.test(e.message));
+    assert.equal(stored(storage).pending, 'musth-lost');
+    assert.match(stored(storage).pendingUpload, /^musth-upload-[0-9a-f]{8}\.muxthm$/);
+    const during = await t.status();
+    assert.equal(during.state, 'ok');
+    assert.equal(during.installing, 0, 'the console reports the install running');
+    assert.equal(during.pending, 'musth-lost');
+    assert.equal(during.settled, undefined);
+    assert.deepEqual(during.installed, []);
+    assert.equal(stored(storage).pending, 'musth-lost', 'not settled while it runs');
+    await writeFile(con.p('go'), '');
+    await con.done();
+    const after = await t.status();
+    assert.equal(after.installing, null);
+    assert.deepEqual(after.settled, { folder: 'musth-lost', result: 'installed' }, 'settled from the console\'s own answer');
+    assert.deepEqual(after.installed, ['musth-lost']);
+    assert.equal(after.pending, null);
+    assert.equal(stored(storage).pending, undefined);
+    assert.equal(stored(storage).pendingUpload, undefined);
+    assert.equal((await t.status()).settled, undefined, 'told once');
+    assert.equal(await con.active(), 'Stock', 'not applied: the answer was lost');
+    t.close();
+  } finally {
+    await writeFile(con.p('go'), '');
+    await con.done();
+    await con.cleanup();
+  }
+});
+
+// Fails on main: there the second send cleared the uploads, pushed, and
+// ran its install over the first one's half-unpacked folder.
+test('a second send while an install still runs is refused before anything is pushed, and the first finishes intact', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
+    const first = (await con.ls('tmp')).filter((n) => n.startsWith('musth-upload-'));
+    assert.equal(first.length, 1, 'the first upload is being unpacked');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'installing' && /An install is still running on the console \(for 0 s\), so nothing was sent/.test(e.message));
+    assert.deepEqual((await con.ls('tmp')).filter((n) => n.startsWith('musth-upload-')), first, 'nothing pushed and nothing cleared');
+    assert.equal(stored(storage).pending, 'musth-lost', 'the first send\'s note is kept');
+    await writeFile(con.p('go'), '');
+    await con.done();
+    assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-lost'], 'no .incoming or .old left');
+    await stat(con.p('theme', 'musth-lost', 'version.txt'));
+    // Once it has finished, the next status settles the first send, and
+    // Send works again.
+    assert.deepEqual((await t.status()).settled, { folder: 'musth-lost', result: 'installed' });
+    await rm(con.p('slow'));
+    assert.deepEqual(await t.send('lost', await okZip(), 'p'), { installed: 'musth-lost' });
+    t.close();
+  } finally {
+    await writeFile(con.p('go'), '');
+    await con.done();
+    await con.cleanup();
+  }
+});
+
+// An install whose shell is killed outright runs no trap, and its unzip
+// lives on by itself, still writing the incoming folder. The lock names that
+// unzip too, so it stays held until the unzip ends (fails without that: the
+// next install could clear and unpack into the folder still being written),
+// then counts as free at once, with no wait for the backstop age.
+test('an install killed outright keeps the lock while its unzip still runs, then frees Send at once', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
+    await waitFor(() => con.exists('unzipping'), 'unzip started');
+    const holder = Number((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2]);
+    process.kill(holder, 'SIGKILL');
+    await waitFor(async () => { try { process.kill(holder, 0); return false; } catch { return true; } }, 'the shell gone');
+    assert.equal((await t.status()).installing, 0, 'held while its unzip still runs');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'installing');
+    // The unzip ends by itself; then the lock no longer counts.
+    await writeFile(con.p('go'), '');
+    await waitFor(async () => (await t.status()).installing === null, 'the lock free once the unzip has ended');
+    assert.equal((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2], String(holder), 'no trap ran: the lock is still there');
+    await rm(con.p('slow'));
+    assert.deepEqual(await t.send('other', await okZip(), 'p'), { installed: 'musth-other' });
+    await assert.rejects(readlink(con.p('tmp', 'musth-install.lock')), 'the new install replaced it and let it go');
+    t.close();
+  } finally {
+    await writeFile(con.p('go'), '');
+    await con.done();
+    await con.cleanup();
+  }
+});
+
+// The lock itself, in the install script: an install that finds it held
+// (here taken between the page's status check and the install) is refused
+// with its own exit code and changes nothing; that is a refusal, not a
+// lost answer, so no note is kept.
+test('an install that finds the lock held is refused with its own message, changes nothing and keeps no note', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock', 'musth-one'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES });
+    const orig = con.fake.shell;
+    con.fake.shell = async (cmd, f, mode) => {
+      if (cmd.includes('.incoming')) await symlink(`0b0e-1 990 ${process.pid}`, con.p('tmp', 'musth-install.lock'));
+      return orig(cmd, f, mode);
+    };
+    await assert.rejects(t.send('one', await okZip(), 'p', { replace: true }), (e) => e.message === RULES.exitCodes['16']);
+    assert.deepEqual(stored(storage), {}, 'a refusal keeps no note');
+    assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-one']);
+    assert.deepEqual(await con.ls('tmp'), ['musth-install.lock'], 'the upload removed, the other install\'s lock left alone');
+    assert.equal(await readlink(con.p('tmp', 'musth-install.lock')), `0b0e-1 990 ${process.pid}`);
+    t.close();
+  } finally {
+    await con.cleanup();
+  }
+});
+
+// The shared lock states (tests/vectors/install-lock.json), through the
+// WebUSB transport's status and the install script on the scratch console.
+test('install lock states: held ones refuse an install and show as installing, stale ones are replaced and let go', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const R = makeRules(RULES);
+  for (const c of LOCK_VECTORS.cases) {
+    const con = await scratchConsole({ themes: ['Stock'] });
+    try {
+      const lock = con.p('tmp', 'musth-install.lock');
+      if (c.boot === null) await rm(con.p('boot_id'));
+      else await writeFile(con.p('boot_id'), `${c.boot}\n`);
+      await writeFile(con.p('uptime'), `${c.uptime}\n`);
+      if (c.lock) await symlink(lockText(c.lock), lock);
+      if (c.lockDir) await mkdir(lock);
+      if (c.unzipLock) await symlink(lockText(c.unzipLock), `${lock}.unzip`);
+      const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage: memoryStorage(), rules: RULES });
+      const st = await t.status();
+      assert.equal(st.installing, c.held ? c.age : null, c.name);
+      t.close();
+      await con.done();
+      const upload = '/tmp/musth-upload-0a1b2c3d.muxthm';
+      await writeFile(con.p('tmp', 'musth-upload-0a1b2c3d.muxthm'), await okZip());
+      const r = await con.fake.shell(R.script('install', { folder: 'musth-v', upload }), con.fake, 'v2');
+      if (c.held) {
+        assert.equal(r.code, 16, c.name);
+        assert.deepEqual(await con.ls('theme'), ['Stock'], c.name);
+        if (c.lock) assert.equal(await readlink(lock), lockText(c.lock), `${c.name}: the holder's lock is untouched`);
+        assert.ok(!(await con.ls('tmp')).some((n) => n.startsWith('musth-upload-')), `${c.name}: the upload removed`);
+      } else {
+        assert.equal(r.code, 0, `${c.name}: ${r.out}`);
+        assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-v'], c.name);
+        assert.deepEqual(await con.ls('tmp'), ['musth-install.last'], `${c.name}: the lock and any old unzip link let go`);
+        assert.equal(await readFile(con.p('tmp', 'musth-install.last', 'answer'), 'utf8'), 'musth-upload-0a1b2c3d.muxthm 0\n', c.name);
+      }
+    } finally {
+      await con.cleanup();
+    }
   }
 });
 
@@ -1005,6 +1228,55 @@ test('the grant is forgotten by default on unplug and when the page closes, kept
   assert.equal(d.forgotten, true);
   assert.equal((await td.status()).state, 'no-device-chosen');
   td.close();
+});
+
+// Fails on main: a console chosen through Connect that never connected (the
+// desktop adb held its interface) was known only as the chosen one, and
+// neither pagehide nor the idle let-go forgot it, so its grant outlived the
+// page. Choosing another console left the first one's grant too.
+test('a grant from Connect is forgotten even when it never connected, when another console is chosen, and when the page is frozen', async () => {
+  for (const remember of [false, true]) {
+    const page = fakePage();
+    try {
+      // Connect, but the desktop adb holds the interface: never connected.
+      const a = new FakeAdbd({ busy: true });
+      const storage = memoryStorage();
+      const t = usbTransport({ usb: fakeUsb([], { choose: () => a.device }), storage, rules: RULES, channel: null });
+      t.remember = remember;
+      await t.connect();
+      assert.equal((await t.status()).state, 'claimed');
+      page.close();
+      await ticks();
+      assert.equal(a.forgotten, !remember, `pagehide after a Connect that never connected, remember ${remember}`);
+      t.close();
+      // Another console chosen instead of the first.
+      const b = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      const c = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      let pick = b.device;
+      const tb = usbTransport({ usb: fakeUsb([], { choose: () => pick }), storage, rules: RULES, channel: null });
+      await tb.connect();
+      assert.equal((await tb.status()).state, 'ok');
+      pick = c.device;
+      await tb.connect();
+      await ticks();
+      assert.equal(b.forgotten, !remember, `the console chosen before, remember ${remember}`);
+      assert.equal(b.device.opened, false, 'its connection closed');
+      assert.equal((await tb.status()).state, 'ok', 'the new one connects');
+      assert.equal(c.forgotten, false);
+      tb.close();
+      // A page frozen in the background (it may be discarded with no pagehide).
+      const d = new FakeAdbd({ shell: async () => ({ out: 'Stock\n2\n' }) });
+      const td = usbTransport({ usb: fakeUsb([], { choose: () => d.device }), storage, rules: RULES, channel: null });
+      await td.connect();
+      assert.equal((await td.status()).state, 'ok');
+      page.freeze();
+      await ticks();
+      assert.equal(d.forgotten, !remember, `frozen, remember ${remember}`);
+      td.close();
+    } finally {
+      page.restore();
+    }
+  }
 });
 
 test('a hidden page lets go between actions; one hidden during an action lets go when it ends', async () => {
@@ -1225,7 +1497,8 @@ test('the status script reads the listed settings, in the order of statusLines',
   const fixedVars = ['theme/active', 'settings/advanced/font', 'settings/theme/glyph_size_list', 'settings/theme/glyph_size_header', 'settings/theme/glyph_size_footer', 'settings/theme/glyph_size_grid'];
   const further = Object.entries(RULES.settingLines).filter(([k]) => k !== 'comment');
   assert.deepEqual(vars, [...fixedVars, ...further.map(([, r]) => r.var)]);
-  assert.deepEqual(RULES.statusLines.slice(fixedVars.length), further.map(([k]) => k));
+  // The install lock's age and the last install's answer close the list.
+  assert.deepEqual(RULES.statusLines.slice(fixedVars.length), [...further.map(([k]) => k), 'installing', 'lastInstall']);
   for (const [k, r] of further) assert.ok(r.pattern ? RULES.patterns[r.pattern] : Number.isInteger(r.min) && Number.isInteger(r.max) && r.min <= r.max, k);
 });
 
@@ -1235,10 +1508,15 @@ test('assets: only the listed names, only /tmp/musth- files, the same limits as 
   assert.ok(R.assets.length <= RULES.assets.maxPerRead);
   for (const name of R.assets) {
     assert.match(R.assetFile(name), new RegExp(RULES.patterns.tmp, 'u'));
-    assert.ok(R.script('asset', { asset: name, path: R.assetFile(name) }).includes(`A='${name}'`));
+    assert.ok(R.script('asset', { asset: name, copy: R.assetFile(name) }).includes(`A='${name}'`));
   }
-  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, path: '/tmp/musth-a.bin' }), /bad value for asset/);
-  assert.throws(() => R.script('asset', { asset: 'font-default', path: '/etc/musth-a.bin' }), /bad value for path/);
+  for (const bad of ['font-x', 'bar-volume-4', '../font-system', 'font-system;id', 'FONT-SYSTEM']) assert.throws(() => R.script('asset', { asset: bad, copy: '/tmp/musth-a/copy.bin' }), /bad value for asset/);
+  // The copy goes into a folder of its own, which the script removes and
+  // makes afresh: never a path straight in /tmp, never outside it.
+  for (const bad of ['/etc/musth-a/copy.bin', '/tmp/musth-a.bin', '/tmp/musth-a/b/copy.bin', '/tmp/musth-a/../copy.bin', '/tmp/copy.bin']) {
+    assert.throws(() => R.script('asset', { asset: 'font-default', copy: bad }), /bad value for copy/, bad);
+    assert.throws(() => R.script('shot', { shot: bad.replace('.bin', '.png') }), /bad value for shot/, bad);
+  }
   assert.deepEqual([R.assetKinds('font-system'), R.assetKinds('bar-volume-1')], [['ttf', 'otf'], ['svg', 'png']]);
   assert.equal(R.assetLimit('font-default'), 2 * 1024 * 1024);
   assert.equal(R.assetLimit('bar-bright-0'), 256 * 1024);

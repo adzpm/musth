@@ -369,10 +369,43 @@ The rules:
 - **Replacing someone's theme needs a yes.** A `musth-` folder already on the
   console that was not sent from this browser (or this machine, through the
   local server) is replaced only after the page asks.
-- **A lost answer is settled.** If the cable goes while the console unpacks a
-  theme, the next status check finds out whether the folder is there and
-  records it, so it can still be removed. Uploads left in the console's RAM by
-  an install that never ran are cleared before the next push.
+- **One install at a time.** The install script takes a lock on the console
+  (`/tmp/musth-install.lock`) before it touches the theme folder and lets it
+  go on every way out. A second install while it is held is refused and
+  changes nothing, and the page refuses Send before pushing anything while
+  the console reports an install running; the status line says so. The lock
+  names the console's boot and the shell holding it: a lock left by a
+  console that lost power or restarted (another boot id), or by an install
+  killed outright (its holder gone), no longer counts and is replaced by the
+  next install; one older than an hour of uptime is never trusted. While
+  its unzip runs, the lock also names that unzip, so one that outlives a
+  killed install keeps the lock held until it has finished. Every way out
+  of an install removes its upload, and the clean-up of old uploads before
+  a push leaves them alone while an install runs. Nothing
+  with a fixed name in `/tmp` is written through whatever is there: the
+  install's own answer, each asset copy and the screenshot are written
+  inside a folder that the script removes and makes afresh, root's alone
+  (`mkdir -m 700`, which refuses anything in its way, a link included).
+  Nothing is removed recursively: what is at one of those names goes only
+  as a name (a file, a link, a FIFO) or, in a folder of root's own, as its
+  one known file and then the empty folder. A folder someone else left at
+  one of those names is never walked into: until it is removed or the
+  console restarts, captures fail with a message that says so, the
+  console's own fonts and icons are not read (the preview shows its
+  stand-ins and says they were not read), and installs still go through
+  without keeping their answer. A folder holding anything at the lock's
+  name, `/tmp/musth-install.lock`, is left alone too, and every install is
+  then refused with that same message until it is removed or the console
+  restarts.
+- **A lost answer is settled once the console has finished.** If the answer
+  to an install does not arrive (a time limit, a pulled cable, a closed page
+  that comes back), the page says so and that it will wait. The note is
+  settled only when the console no longer reports an install running: from
+  the console's own answer for that install when it kept one (the script
+  writes its upload's name and exit code on the way out), otherwise from
+  whether the folder is there; the page then says which, once. Uploads left
+  in the console's RAM by an install that never ran are cleared before the
+  next push.
 - **Reserved entries are not themes**: `active` and `override` in the theme
   folder are refused wherever a theme name is taken. (The stock theme,
   MustardOS, can be put back.)
@@ -424,8 +457,11 @@ on that origin could reach the console (root over adb) without asking, and
 every page on it can read and write the browser storage the page uses. So:
 
 - **The page forgets the console by default** (`USBDevice.forget()`, Chrome
-  101 and later): when it is unplugged, when the page is closed, after ten
-  minutes without console actions, and on "Forget this console now". The next
+  101 and later): when it is unplugged, when the page is closed or frozen in
+  the background, after ten minutes without console actions, when another
+  console is chosen instead, and on "Forget this console now". That covers a
+  console chosen through Connect that never connected (the desktop adb
+  holding it, for example). The next
   session asks through Connect and the browser's chooser again. A permission
   that is not kept cannot be misused after the page has forgotten it.
 - **"Remember this console in this browser"** (the console menu, off by

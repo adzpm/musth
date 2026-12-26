@@ -6,6 +6,7 @@ Origin are refused, so other web pages cannot drive the console.
 """
 
 import hmac
+import re
 import json
 import mimetypes
 import os
@@ -15,7 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .console import Console, ConsoleError, ConsoleTimeout, check_archive, folder_for
+from .console import Console, ConsoleError, ConsoleRefused, check_archive, folder_for, message, RULES
 from . import rules
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -231,18 +232,26 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
             s = dict(s)
             rec = state.device(s.get("serial")) if s.get("connected") else {}
             if rec.get("pending") and s.get("state") == "ok" and adb_lock.acquire(blocking=False):
-                # An install whose answer was lost: record the folder if it
-                # is there, drop the note either way.
+                # An install whose answer was lost: settled only once the
+                # console has finished it, from its own answer when it kept
+                # one, else from whether the folder is there.
                 try:
-                    rec = rules.reconcile(rec, console.exists(rec["pending"]))
-                    state.set_device(s.get("serial"), rec)
-                    state.save()
+                    new, outcome = rules.settle(rec, s.get("installing"), s.get("lastInstall"), console.exists)
+                    if new is not rec:
+                        state.set_device(s.get("serial"), new)
+                        state.save()
+                    rec = new
+                    if outcome and outcome["result"] != "installing":
+                        if outcome["result"] == "refused":
+                            outcome["text"] = RULES["exitCodes"].get(str(outcome["code"])) or f"exit {outcome['code']}"
+                        s["settled"] = outcome
                 except Exception:
                     pass
                 finally:
                     adb_lock.release()
             s["previous"] = rules.offer_put_back(rec, s.get("active"))
             s["installed"] = rec.get("installed", [])
+            s["pending"] = rec.get("pending")
             return self._send(HTTPStatus.OK, s)
 
         def _console_send(self, query, body):
@@ -256,6 +265,9 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
             before = console.status()
             if not before.get("connected"):
                 raise ConsoleError("no console connected")
+            if before.get("installing") is not None:
+                # Never over an install still running (one whose answer was lost).
+                return self._send(HTTPStatus.CONFLICT, {"error": message("installing", age=before["installing"]), "installing": before["installing"]})
             serial = before.get("serial")
             rec = state.device(serial)
             folder = folder_for(slug)
@@ -265,16 +277,27 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
             # Worked out first, kept only once the install has succeeded. The
             # pending note settles a lost answer on the next status.
             planned = rules.plan_send(rec, before, session)
-            state.set_device(serial, rules.mark_pending(rec, folder))
-            state.save()
+            started = []
+
+            def before_install(upload):
+                started.append(upload)
+                state.set_device(serial, rules.mark_pending(rec, folder, upload))
+                state.save()
             try:
-                folder = console.install(slug, body)
-            except ConsoleTimeout:
-                raise
-            except Exception:
+                folder = console.install(slug, body, before_install=before_install)
+            except ConsoleRefused:
+                # The script's own refusal changes nothing on the console.
                 state.set_device(serial, rec)
                 state.save()
                 raise
+            except ConsoleError as e:
+                if not started:
+                    # Not started: the archive never got to the console.
+                    raise
+                # A lost answer: the install may still run; the pending note
+                # is settled once the console has finished it.
+                reason = re.sub(r"[.;].*$", "", str(e), flags=re.S)
+                raise ConsoleError(message("lostInstall", folder=folder, reason=reason))
             state.set_device(serial, rules.after_install(planned, folder))
             state.save()
             console.apply(folder)

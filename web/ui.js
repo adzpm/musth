@@ -24,7 +24,7 @@ import { GROUPS, EDITORS, TEXT, SLOT_WHEN, specsFor, getPath, setPath, OVERLAY_S
 export { overlayAllowed, overlayScreens };
 import { createHistory } from './history.js';
 import { partReset } from './reset.js';
-import { pickTransport, STATE_TEXT, glyphWarning } from './console.js';
+import { pickTransport, STATE_TEXT, glyphWarning, installingText, settledText } from './console.js';
 import { rebuildSvg, svgDataUrl, SvgRefused } from './svg-rebuild.js';
 import { consoleAssetStore, pngIconFit } from './console-assets.js';
 import { confirmDiscard } from './discard.js';
@@ -2084,6 +2084,8 @@ export async function checkConsole() {
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
   emit('console');
+  // An install whose answer was lost, now settled: told once.
+  if (next.state === 'ok' && next.settled) toast(settledText(next.settled), next.settled.result !== 'installed');
   consoleStore.update(next);
 }
 
@@ -2145,7 +2147,10 @@ export function consoleView(s = consoleState.status) {
 export function consoleLine(s = consoleState.status) {
   if (!transport.available) return transport.unavailableText;
   if (s.state === 'checking') return 'Checking the console…';
-  if (s.connected) return `Connected over ${VIA} · ${s.active}${s.state === 'busy' || s.state === 'slow' ? ` (${STATE_TEXT[s.state]})` : ''}`;
+  if (s.connected) {
+    const notes = [installingText(s), s.state === 'busy' || s.state === 'slow' ? STATE_TEXT[s.state] : ''].filter(Boolean);
+    return `Connected over ${VIA} · ${s.active}${notes.length ? ` (${notes.join('; ')})` : ''}`;
+  }
   return `${STATE_TEXT[s.state] || 'not connected'}${s.state === 'error' && s.message ? `: ${s.message}` : ''}`.replace(/^./, (c) => c.toUpperCase());
 }
 
@@ -2316,7 +2321,10 @@ export function consoleWidget() {
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
     text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
     wrap.title = `Console: ${consoleLine(s)} (via ${transport.name})`;
-    send.disabled = !s.connected || consoleState.running;
+    // Never over an install still running on the console.
+    const installing = s.installing !== null && s.installing !== undefined;
+    send.disabled = !s.connected || consoleState.running || installing;
+    send.title = installing ? 'An install is still running on the console; Send comes back when it has finished.' : '';
     const gw = s.connected ? glyphOverrideText(s) : '';
     glyphWarn.hidden = !gw;
     glyphWarn.title = gw;

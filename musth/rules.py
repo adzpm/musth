@@ -9,6 +9,7 @@ A record per device (keyed by adb serial):
   session    the page load that applied it
   installed  musth- folders sent from this machine to this device
   pending    a folder whose install was started but not answered yet
+  pendingUpload  the name of that install's upload (its answer on the console)
 """
 
 
@@ -27,7 +28,7 @@ def plan_send(rec, before, session):
 
 
 def after_install(rec, folder):
-    new = {k: v for k, v in rec.items() if k != "pending"}
+    new = {k: v for k, v in rec.items() if k not in ("pending", "pendingUpload")}
     installed = list(new.get("installed", []))
     if folder not in installed:
         installed.append(folder)
@@ -73,22 +74,45 @@ def ask_before_replacing(rec, folder, exists):
     return bool(exists) and folder not in rec.get("installed", [])
 
 
-def mark_pending(rec, folder):
-    """Kept before the install starts, so a lost answer (cable pulled, time
-    limit) can be settled on the next status."""
-    new = dict(rec)
+def mark_pending(rec, folder, upload=None):
+    """Kept right before the install script starts, with the name of its
+    upload, so an answer lost on the way (cable pulled, time limit) can be
+    settled from the console later."""
+    new = {k: v for k, v in rec.items() if k != "pendingUpload"}
     new["pending"] = folder
+    if upload:
+        new["pendingUpload"] = upload
     return new
 
 
-def reconcile(rec, exists):
-    """After a lost install answer: the folder is recorded if it is there,
-    and the pending note is dropped either way."""
+def _with_installed(rec, folder):
+    new = dict(rec)
+    installed = list(new.get("installed", []))
+    if folder not in installed:
+        installed.append(folder)
+    new["installed"] = installed
+    return new
+
+
+def settle(rec, installing=None, last_install=None, exists=lambda folder: False):
+    """A pending install note on a status answer: (rec, outcome). While the
+    console reports an install running, nothing is settled (outcome
+    result "installing"). Then the note is settled from the console's own
+    answer for that install when it kept one (its upload's name matches):
+    "installed" (the folder is recorded) or "refused" with the exit code;
+    otherwise from whether the folder is there ("there", recorded;
+    "missing"), which exists() is asked only then."""
     folder = rec.get("pending")
-    new = {k: v for k, v in rec.items() if k != "pending"}
-    if folder and exists:
-        installed = list(new.get("installed", []))
-        if folder not in installed:
-            installed.append(folder)
-        new["installed"] = installed
-    return new
+    if not folder:
+        return rec, None
+    if installing is not None:
+        return rec, {"folder": folder, "result": "installing", "age": installing}
+    upload = rec.get("pendingUpload")
+    rest = {k: v for k, v in rec.items() if k not in ("pending", "pendingUpload")}
+    if upload and last_install and last_install.get("upload") == upload:
+        if last_install.get("code") == 0:
+            return _with_installed(rest, folder), {"folder": folder, "result": "installed"}
+        return rest, {"folder": folder, "result": "refused", "code": last_install.get("code")}
+    if exists(folder):
+        return _with_installed(rest, folder), {"folder": folder, "result": "there"}
+    return rest, {"folder": folder, "result": "missing"}
