@@ -183,12 +183,12 @@ input.own::-webkit-color-swatch { border: 0; border-radius: 50%; }
   border: 0; border-radius: var(--r-control); background: none; padding: 3px 6px 3px 3px; text-align: left; min-height: 42px;
 }
 .side-row:hover { background: var(--line-soft); }
-.side-row[aria-current="true"] { background: var(--signal-soft); color: var(--signal); }
+.side-row[aria-current="true"], .side-row[aria-pressed="true"] { background: var(--signal-soft); color: var(--signal); }
 .side-thumb { width: 48px; height: 36px; display: block; border-radius: 3px; box-shadow: 0 0 0 1px rgba(20, 28, 40, 0.12); background: var(--line-soft); }
-.side-row[aria-current="true"] .side-thumb { box-shadow: 0 0 0 1.5px var(--signal); }
+.side-row[aria-current="true"] .side-thumb, .side-row[aria-pressed="true"] .side-thumb { box-shadow: 0 0 0 1.5px var(--signal); }
 .side-icon { display: grid; place-items: center; background: var(--raised); color: var(--muted); }
 .side-icon .bi { width: 16px; height: 16px; }
-.side-row[aria-current="true"] .side-icon { color: var(--signal); }
+.side-row[aria-current="true"] .side-icon, .side-row[aria-pressed="true"] .side-icon { color: var(--signal); }
 .side-text { display: flex; flex-direction: column; min-width: 0; }
 .side-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-why { font-size: var(--fs-s); color: var(--muted); line-height: 1.25; }
@@ -196,7 +196,7 @@ input.own::-webkit-color-swatch { border: 0; border-radius: 50%; }
   font: inherit; font-size: var(--fs-s); color: var(--muted); min-width: 18px; padding: 0 4px; text-align: center;
   border: 1px solid var(--line); border-radius: 4px; background: var(--raised); line-height: 16px;
 }
-.side-row[aria-current="true"] kbd { color: var(--signal); border-color: #b8c7f0; }
+.side-row[aria-current="true"] kbd, .side-row[aria-pressed="true"] kbd { color: var(--signal); border-color: #b8c7f0; }
 .side-row[aria-disabled="true"] { cursor: not-allowed; }
 .side-row[aria-disabled="true"]:hover { background: none; }
 .side-row[aria-disabled="true"] .side-thumb { opacity: 0.4; }

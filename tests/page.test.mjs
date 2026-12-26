@@ -14,7 +14,9 @@ const T = { timeout: 240000 };
 // A page for one test, closed when it ends.
 // Without a Chromium-based browser the page tests skip, except in CI,
 // where one must be there.
-async function page(t, opts) {
+// Every test ends with no page error, console error or CSP violation,
+// unless it makes one on purpose (problems: true).
+async function page(t, opts = {}) {
   let p;
   try {
     p = await openPage(opts);
@@ -25,7 +27,11 @@ async function page(t, opts) {
     }
     throw e;
   }
-  t.after(() => p.close());
+  t.after(async () => {
+    const seen = p.problems();
+    await p.close();
+    if (!opts.problems) assert.deepEqual(seen, [], 'the page logged no error');
+  });
   return p;
 }
 
@@ -115,7 +121,7 @@ test('every settings row in the theme groups and the part inspector shows its ic
   };
   const overlay = async (name) => {
     await p.click(`[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === ${JSON.stringify(name)})`);
-    await p.waitFor(`document.querySelector("#left .overlays .side-row[aria-current=true] .side-name")?.textContent === ${JSON.stringify(name)}`, `${name} shown`);
+    await p.waitFor(`document.querySelector("#left .overlays .side-row[aria-pressed=true] .side-name")?.textContent === ${JSON.stringify(name)}`, `${name} shown`);
   };
   const variant = async (name) => {
     await p.click('#left .combo');
@@ -132,8 +138,8 @@ test('every settings row in the theme groups and the part inspector shows its ic
     await overlay(o);
     await checkParts(`Paper, ${o}`);
   }
-  await p.click('#left .overlays .side-row[aria-current=true]');
-  await p.waitFor('!document.querySelector("#left .overlays .side-row[aria-current=true]")', 'the window hidden');
+  await p.click('#left .overlays .side-row[aria-pressed=true]');
+  await p.waitFor('!document.querySelector("#left .overlays .side-row[aria-pressed=true]")', 'the window hidden');
   // The same setting has the same icon wherever it shows: the list radius
   // in the List items part and in the theme's Lists group.
   const radiusIcon = () => p.js(`[...document.querySelectorAll('#inspector .ctl')].filter((r) => r.offsetParent && r.querySelector('.ctl-label')?.textContent.trim() === 'Corner radius').map((r) => r.querySelector('svg').dataset.icon)`);
@@ -228,6 +234,8 @@ test('Over the screen is a list; windows the console never shows over the screen
   if (!p) return;
   const row = (name) => `[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === ${JSON.stringify(name)})`;
   assert.equal(await p.js('document.querySelectorAll("#left .overlays .side-row").length'), 15);
+  // The rows are switches: pressed while their window is shown.
+  assert.equal(await p.js('[...document.querySelectorAll("#left .overlays .side-row")].every((b) => b.getAttribute("aria-pressed") === "false" && !b.hasAttribute("aria-current"))'), true);
   assert.equal(await p.js('[...document.querySelectorAll("#left .overlays .side-row")].filter((b) => b.tabIndex === 0).length'), 1, 'one Tab stop');
   // On the main menu the progress window and the keyboard are not possible.
   assert.equal(await p.js(`${row('Progress')}.getAttribute('aria-disabled')`), 'true');
@@ -242,20 +250,20 @@ test('Over the screen is a list; windows the console never shows over the screen
   assert.equal(await p.state('K.state.overlay'), 'none', 'nor by Enter or Space');
   // Help over the main menu, then hidden by a second click.
   await p.click(row('Help'));
-  await p.soon(`${row('Help')}.getAttribute('aria-current') === 'true'`, 'Help shown');
+  await p.soon(`${row('Help')}.getAttribute('aria-pressed') === 'true'`, 'Help shown');
   assert.equal(await p.state('K.state.overlay'), 'help');
   await p.click(row('Help'));
-  await p.soon(`${row('Help')}.getAttribute('aria-current') === 'false'`, 'Help hidden');
+  await p.soon(`${row('Help')}.getAttribute('aria-pressed') === 'false'`, 'Help hidden');
   // Over Settings the progress window is possible: reached by the arrows.
   await p.clickEmpty();
   await p.key('3');
   await p.soon(`${row('Progress')}.getAttribute('aria-disabled') === 'false'`, 'Progress possible over Settings');
   await p.click(row('Brightness'));
-  await p.soon(`${row('Brightness')}.getAttribute('aria-current') === 'true'`, 'Brightness shown');
+  await p.soon(`${row('Brightness')}.getAttribute('aria-pressed') === 'true'`, 'Brightness shown');
   await p.key('ArrowDown');
   assert.equal(await p.js('document.activeElement.querySelector(".side-name").textContent'), 'Progress');
   await p.key('Enter');
-  await p.soon(`${row('Progress')}.getAttribute('aria-current') === 'true'`, 'Progress shown');
+  await p.soon(`${row('Progress')}.getAttribute('aria-pressed') === 'true'`, 'Progress shown');
   assert.equal(await p.state('K.state.overlay'), 'progress');
   assert.deepEqual(p.problems(), []);
 });
@@ -379,6 +387,53 @@ test('Start from is a drop-down list box: pictures of the variants, keys and cli
   assert.equal(await p.state('K.state.theme.name'), 'Noir');
   assert.equal(await onCombo(), true, 'the focus is back on the button');
   assert.deepEqual(p.problems(), []);
+});
+
+test('Start from: a press outside that no click follows holds nothing back (a right-button press, then Enter on a row)', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await p.click('#left .combo');
+  await p.soon('Boolean(document.querySelector("[role=listbox]"))', 'the list open');
+  // A right-button press on the bar above the preview: the list closes.
+  const bar = await p.box('.stage-bar .spacer');
+  await p.b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar.cx, y: bar.cy });
+  await p.b.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bar.cx, y: bar.cy, button: 'right', buttons: 2, clickCount: 1 });
+  await p.b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bar.cx, y: bar.cy, button: 'right', buttons: 0, clickCount: 1 });
+  await p.soon('!document.querySelector("[role=listbox]")', 'the list closed');
+  // The Passcode row by the keyboard; Enter opens it at once.
+  await p.js('document.querySelector("#left .combo").focus()');
+  await p.key('Tab');
+  await p.key('Tab');
+  await p.key('End');
+  await p.key('ArrowUp');
+  await p.key('ArrowUp');
+  assert.equal(await p.js('document.activeElement.querySelector(".side-name")?.textContent'), 'Passcode');
+  await p.key('Enter');
+  await p.soon('document.querySelectorAll("#left .screens .side-row")[5].getAttribute("aria-current") === "true"', 'Passcode opened by the first Enter');
+  // And a left press outside still swallows its own click, once.
+  await p.click('#left .combo');
+  await p.soon('Boolean(document.querySelector("[role=listbox]"))', 'the list open');
+  await p.click('document.querySelectorAll("#left .screens .side-row")[1]');
+  await p.soon('!document.querySelector("[role=listbox]")', 'the list closed');
+  assert.equal(await p.state('K.state.screen'), 'passcode', 'the click that closed the list did nothing else');
+  await p.click('document.querySelectorAll("#left .screens .side-row")[1]');
+  await p.soon('document.querySelectorAll("#left .screens .side-row")[1].getAttribute("aria-current") === "true"', 'the next click works');
+});
+
+test('the editor is marked usable only once its first frame is drawn: not while the font that frame needs is held', T, async (t) => {
+  // Paper's font (Crimson) is needed for the first frame after the variants
+  // come in; the frame drawn before them used the default font.
+  let release;
+  const p = await page(t, { ready: false, before: ({ hold }) => (release = hold(/^\/fonts\/crimson\//)) });
+  if (!p) return;
+  await p.waitFor('document.getElementById("boot-step").textContent === "Drawing the first frame…"', 'the variants in, the first frame asked for');
+  assert.notEqual(await p.js('document.documentElement.dataset.editor'), 'ready', 'not ready while the frame cannot be drawn');
+  assert.equal(await p.js('getComputedStyle(document.getElementById("top")).visibility'), 'hidden');
+  release();
+  await p.ready();
+  // The frame on the preview is Paper's, as the engine draws it now.
+  const same = await p.js(`(async () => { const K = await import('/ui.js'); const c = document.createElement('canvas'); await K.draw(c, { live: true }); const a = c.getContext('2d').getImageData(0, 0, 640, 480).data; const b = document.getElementById('view').getContext('2d').getImageData(0, 0, 640, 480).data; let d = 0; for (let i = 0; i < a.length; i++) d += a[i] !== b[i]; return d; })()`);
+  assert.equal(same, 0, 'the preview holds the first frame of the theme');
 });
 
 test('the editor is marked usable only with a frame drawn, and also when a library is open as loading ends', T, async (t) => {
@@ -568,7 +623,7 @@ test('the loading screen with reduced motion: no sliding bar, and it still appea
 });
 
 test('the loading screen says what failed and how to retry: a module that does not load, then a reload that works', T, async (t) => {
-  const p = await page(t, { ready: false, broken: ['/scheme.js'] });
+  const p = await page(t, { ready: false, broken: ['/scheme.js'], problems: true });
   if (!p) return;
   await p.waitFor('document.documentElement.dataset.editor === "failed"', 'the failure');
   await p.waitFor('!document.getElementById("boot-failed").hidden', 'the failure shown');
@@ -585,7 +640,7 @@ test('the loading screen says what failed and how to retry: a module that does n
 });
 
 test('the loading screen says so when the variants cannot be loaded', T, async (t) => {
-  const p = await page(t, { ready: false, broken: ['/variants/index.json'] });
+  const p = await page(t, { ready: false, broken: ['/variants/index.json'], problems: true });
   if (!p) return;
   await p.waitFor('!document.getElementById("boot-failed").hidden', 'the failure shown');
   assert.match(await p.js('document.getElementById("boot-why").textContent'), /variants could not be loaded \(variants\/index\.json answered 404\)/);

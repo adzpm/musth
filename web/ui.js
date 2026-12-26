@@ -134,8 +134,16 @@ export function loadTheme(obj, name) {
 
 export async function loadVariants() {
   // Plain files next to the page, so they load with or without the server.
-  const get = async (path) => {
-    const res = await fetch(path);
+  // A request that fails on the way (not an answer with an error status) is
+  // tried again twice: a local server can drop one of many at once.
+  const get = async (path, tries = 3) => {
+    let res;
+    try {
+      res = await fetch(path);
+    } catch (e) {
+      if (tries > 1) return get(path, tries - 1);
+      throw new Error(`${path} could not be fetched (${e.message})`);
+    }
     if (!res.ok) throw new Error(`${path} answered ${res.status}`);
     return res.json();
   };
@@ -2090,22 +2098,28 @@ export function variantSelect() {
     }
   });
   // A press outside closes the list and does nothing else (as a native
-  // select): the click that follows it is swallowed.
+  // select): the pointer click that follows it, if any, is swallowed. A
+  // press that no click follows (another button, a scrollbar, a touch that
+  // scrolls) holds nothing back: the flag goes with the next key, the next
+  // press or a cancelled pointer, and a click from a key is never taken.
   let swallow = false;
   document.addEventListener('pointerdown', (e) => {
     swallow = false;
     if (isOpen() && !list.contains(e.target) && !combo.contains(e.target)) {
       close();
-      swallow = true;
+      swallow = e.button === 0;
       e.preventDefault();
     }
   }, true);
   document.addEventListener('click', (e) => {
     if (!swallow) return;
     swallow = false;
+    if (e.detail === 0) return;
     e.preventDefault();
     e.stopPropagation();
   }, true);
+  document.addEventListener('keydown', () => (swallow = false), true);
+  document.addEventListener('pointercancel', () => (swallow = false), true);
   // Placed once when it opens, so it closes when the column scrolls.
   addEventListener('scroll', (e) => isOpen() && !list.contains(e.target) && close(), true);
   let drawnBase = null;

@@ -177,7 +177,7 @@ function listKeys(list, label) {
   list.rove = () => {
     if (list.contains(document.activeElement)) return;
     const all = rows();
-    rove(all.find((r) => r.getAttribute('aria-current') === 'true') || all[0]);
+    rove(all.find((r) => r.getAttribute('aria-current') === 'true' || r.getAttribute('aria-pressed') === 'true') || all[0]);
   };
   list.addEventListener('focusin', (e) => e.target.classList.contains('side-row') && rove(e.target));
   list.addEventListener('keydown', (e) => {
@@ -242,8 +242,10 @@ function buildLeft() {
 function syncLeft() {
   const screenName = K.SCREENS.find(([s]) => s === state.screen)[1];
   for (const t of thumbs) {
+    // A screen row is where the page is; a window row is a switch (a second
+    // click hides the window).
     const on = t.kind === 'screen' ? view === 'screen' && state.screen === t.screen : state.overlay === t.overlay;
-    t.b.setAttribute('aria-current', String(on));
+    t.b.setAttribute(t.kind === 'screen' ? 'aria-current' : 'aria-pressed', String(on));
     if (t.kind === 'overlay') {
       // A window the console never shows over this screen stays in the
       // list, greyed out, with the reason under its name.
