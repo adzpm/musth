@@ -241,6 +241,30 @@ preview plays sounds and which sections are open between reloads (browser
 storage; a theme too big for it, such as one with a long video, keeps only
 the page state and says so).
 
+### Overview
+
+`Screen` and `Overview` above the preview switch between the editor's one
+screen (the default) and every screen and every window over the screen of
+the theme at once (`web/overview.js`). Each tile is a 640×480 frame of the
+exact engine, the same frame the preview draws, scaled down to fit:
+
+- Hovering a tile, or moving the keyboard focus to it, lifts it to the
+  console's own size (640×480 CSS pixels, or as much as the area allows)
+  above its neighbours, which do not move.
+- The tiles drift a little, a slow movement by transform only. The one under
+  the pointer keeps still, and with reduced motion they all do.
+- It is a simulation: the focused tile is the editor's current screen, so
+  the arrows, Enter, Backspace and M are the console's buttons on it, as in
+  the editor. Entering an item goes where the console goes, from the main
+  menu into the content list, Applications and so on, and moves the focus to
+  that screen's tile. Back returns, and M opens the help window, whose tile
+  then has the focus. Tab moves from tile to tile.
+- A click on a tile opens that screen (or window) in the editor.
+- An edit redraws the tiles. The visible ones are drawn first, one at a time
+  with the page free in between, and the rest when they scroll into view.
+  At 1500×800 about nine tiles are in view. A pass over them takes about
+  25–35 ms in all, and dragging a slider for 3 s caused no task over 50 ms.
+
 ### Zoom
 
 `−`, `+`, the percentage, `Fit` and `100%` above the preview; ⌘ or Ctrl with
