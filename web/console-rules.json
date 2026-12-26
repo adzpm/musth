@@ -7,13 +7,16 @@
   "statusLines": ["active", "font", "glyphList", "glyphHeader", "glyphFooter", "glyphGrid"],
   "glyphSettings": {"comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.", "default": -2},
   "shotFile": "/tmp/musth-shot.png",
+  "maxShotBytes": 1572864,
+  "readTmpComment": "A file the scripts left in /tmp is never pulled as a path: readTmp prints its size and then its bytes as two-digit hex (od -An -v -tx1), which a PTY cannot corrupt, and both transports read that output as a stream with a cap (hexCap of the limit) and decode it, refusing anything that is not exactly the size it gives. It checks the size against the limit of the read (limit) before od starts, and both the size check (head -c limit+1) and od (-N limit) read no more than that even if the file is swapped after the check, so what it prints ends by itself whether or not anyone still reads it (a command on the console is not certain to end when its reader goes away). A console whose od lacks -N prints only the size line and an error: the read is refused, never left running. No name or tree from the console reaches this computer. The screenshot is a PNG of the 640x480 screen, at most maxShotBytes.",
   "patterns": {
     "slug": "^[a-z0-9][a-z0-9-]{0,39}$",
     "folder": "^(?!\\.\\.?$)[^/\\u0000-\\u001f\\u007f]{1,255}$",
     "font": "^[0-9]$",
-    "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png)$"
+    "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png)$",
+    "count": "^[0-9]{1,9}$"
   },
-  "placeholders": {"folder": "folder", "font": "font", "upload": "tmp", "shot": "tmp", "path": "tmp"},
+  "placeholders": {"folder": "folder", "font": "font", "upload": "tmp", "shot": "tmp", "path": "tmp", "limit": "count"},
   "reservedFolders": ["active", "override"],
   "reservedComment": "Entries of the theme folder that are not themes. MustardOS is the stock theme and a common one to put back, so it is not reserved.",
   "scripts": {
@@ -25,6 +28,7 @@
     "applyFont": "trap '' HUP PIPE; F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; SET_VAR config settings/advanced/font {font}; sync; FRONTEND start launcher",
     "remove": "trap '' HUP PIPE; P={prefix}; T={themeDir}; F={folder}; D=\"$T/$F\"; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; [ \"$(cat {activeFile})\" = \"$F\" ] && exit 7; rm -rf \"$D\"; sync",
     "shot": "rm -f {shot}; /opt/muos/frontend/mufbset -g {shot}",
+    "readTmp": "P={path}; L={limit}; if [ ! -f \"$P\" ] || [ -L \"$P\" ]; then exit 13; fi; S=\"$(head -c $((L+1)) \"$P\" | wc -c)\"; [ \"$S\" -le \"$L\" ] || exit 14; echo $S; od -An -v -tx1 -N \"$L\" \"$P\"",
     "rmTmp": "rm -f {path}"
   },
   "exitCodes": {
@@ -33,7 +37,9 @@
     "9": "refused: not a musth- theme folder",
     "10": "the theme archive could not be unpacked on the console; nothing was changed",
     "11": "could not set the old copy aside; nothing was changed",
-    "12": "could not move the new copy into place; the old copy was put back"
+    "12": "could not move the new copy into place; the old copy was put back",
+    "13": "the console does not have that file",
+    "14": "that file on the console is larger than musth reads"
   },
   "archive": {"maxEntries": 5000, "maxTotalBytes": 209715200, "maxRatio": 200}
 }

@@ -177,6 +177,9 @@ function deferred() {
 export const TIMEOUTS = { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 };
 // What a stream may hold unread before the device is taken to be flooding it.
 export const MAX_QUEUE = 16 << 20;
+// How long a dropped connection waits for its CLSE packets to go out.
+export const BYE_MS = 300;
+
 // The oldest protocol version adbd speaks (adb.h A_VERSION_MIN).
 export const A_VERSION_MIN = 0x01000000;
 
@@ -200,13 +203,31 @@ export class AdbConnection {
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
+  // Before closing, each open stream the console knows of is told CLSE, so
+  // adbd closes what it runs for it (a timed-out command keeps no shell
+  // waiting on the console): written straight to the link, past a write
+  // queue that may be stuck, and given at most BYE_MS before the close.
   fail(err) {
     if (this.error) return;
     this.error = err;
+    const bye = [...this.streams.values()].filter((s) => s.remote).map((s) => encodePacket(A_CLSE, s.local, s.remote));
     for (const s of this.streams.values()) s._fail(err);
     this.streams.clear();
     this.closed.reject(err);
-    this.io.close().catch(() => {});
+    const close = () => this.io.close().catch(() => {});
+    if (bye.length) {
+      let timer;
+      const ceiling = new Promise((resolve) => {
+        timer = setTimeout(resolve, BYE_MS);
+      });
+      const sent = (async () => {
+        for (const p of bye) await this.io.write(p);
+      })().catch(() => {});
+      Promise.race([sent, ceiling]).finally(() => {
+        clearTimeout(timer);
+        close();
+      });
+    } else close();
     if (this.onclose) this.onclose(err);
   }
 

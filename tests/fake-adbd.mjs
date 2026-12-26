@@ -271,6 +271,8 @@ export class FakeAdbd {
     }
     if (p.command === A.CLSE) {
       if (st) {
+        // Which streams the host closed itself, for the tests.
+        (this.hostCloses ||= []).push(st.remote);
         st.closed = true;
         this.streams.delete(st.remote);
         if (st.okay) st.okay();

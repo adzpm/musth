@@ -261,6 +261,22 @@ test('a stall times out at its limit, closes the device and leaves nothing pendi
   }
 });
 
+test('a command past its time limit drops the connection as before, and the console is told CLSE first, past a stuck write queue', async () => {
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c = await client(fake);
+    const run = c.exec('hang', { timeout: 100 });
+    await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+    // A write that never ends holds the connection's queue.
+    c.writes = new Promise(() => {});
+    await assert.rejects(run, (e) => e.kind === 'timeout' && /did not answer within/.test(e.message));
+    assert.ok(c.error, 'the connection is dropped, as before');
+    await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
+    assert.equal((fake.hostCloses || []).length, 1, 'the console was told CLSE for the running command');
+    assert.deepEqual(fake.violations, []);
+  }
+});
+
 test('unplugging mid-transfer fails the transfer and the connection, not the page', async () => {
   const fake = new FakeAdbd({ unplugAfterBytes: 100000 });
   const c = await client(fake);
@@ -447,7 +463,7 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-keep', 'musth-one', 'musth-two']);
     s = await t.status();
     assert.deepEqual(s.previous, { active: 'Stock', font: '2' });
-    // Capture: the frontend's capture tool, then pulled.
+    // Capture: the frontend's capture tool, then read back as hex text.
     const shot = await t.capture();
     assert.equal(shot.type, 'image/png');
     assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
@@ -542,6 +558,29 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
     assert.equal(storage.getItem('musth.console.v1:CONSOLE42'), null);
     t.close();
   } finally {
+    await con.cleanup();
+  }
+});
+
+test('an install past its time limit keeps the pending note, as on main: the answer was lost, not refused', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    // unzip waits at its gate past the install's time limit.
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /did not answer within/.test(e.message));
+    assert.equal((JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')) || {}).pending, 'musth-lost', 'the answer was lost, not refused');
+    // The script goes on and finishes; the next status records the theme as sent from here.
+    await writeFile(con.p('go'), '');
+    await con.done();
+    assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-lost']);
+    const st = await t.status();
+    assert.deepEqual(st.installed, ['musth-lost']);
+    t.close();
+  } finally {
+    // The gate opens whatever happened, so a failure cannot leave unzip waiting.
+    await writeFile(con.p('go'), '');
     await con.cleanup();
   }
 });
@@ -1025,4 +1064,46 @@ test('a preview page (server.py --no-console) offers no console at all, not even
   assert.equal(t.kind, 'off');
   assert.match(t.unavailableText, /switched off/);
   assert.equal(pickTransport(doc('__MUSTH_' + 'TOKEN__'), fakeUsb([])).kind, 'usb');
+});
+
+// A file the scripts leave in /tmp (the screenshot) is read back as hex text
+// with a cap, on both transports (readTmp in the rules), decoded the same
+// way as the local server decodes it, and cut off past the cap when a
+// console prints more; nothing is pulled as a path.
+test('capture: read as capped hex text and decoded as the local server decodes it', async () => {
+  const R = makeRules(RULES);
+  const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'hex-decode.json'), 'utf8'));
+  for (const c of V.cases) {
+    if ('hex' in c) assert.equal(Buffer.from(R.decodeHex(c.text, c.limit)).toString('hex'), c.hex, c.name);
+    else assert.throws(() => R.decodeHex(c.text, c.limit), new RegExp(c.error), c.name);
+  }
+  // The cap holds the largest screenshot as od prints it, and not much more.
+  const lines = Math.ceil(R.shotLimit / 16);
+  assert.ok(R.hexCap(R.shotLimit) >= `${R.shotLimit}\r\n`.length + lines * (16 * 3 + 2));
+  assert.ok(R.hexCap(R.shotLimit) < 3.2 * R.shotLimit);
+  for (const shellV2 of [true, false]) {
+    let asked = 0;
+    let removed = 0;
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => {
+        const done = shellV2 ? '' : `${RULES.exitMarker}0\n`;
+        if (cmd.includes('od -An -v')) {
+          asked++;
+          // The size is checked against the shot limit on the console,
+          // before od starts (see musth/console.py's tests for the script).
+          assert.ok(cmd.includes(R.script('readTmp', { path: R.shotFile, limit: String(R.shotLimit) })), cmd);
+          // A console that prints far more than a screenshot can be.
+          return { out: `${R.shotLimit}\n` + ' 89'.repeat(1 << 22) + done, code: 0 };
+        }
+        if (cmd.includes('rm -f') && !cmd.includes('mufbset')) removed++;
+        return { out: done, code: 0 };
+      },
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    await assert.rejects(t.capture(), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
+    assert.equal(asked, 1);
+    assert.ok(removed >= 1, 'the copy is removed even so');
+    t.close();
+  }
 });

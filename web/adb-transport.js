@@ -222,18 +222,18 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   // Run a rules script. The exit code comes from the shell protocol when
   // the console offers it; otherwise (muOS 2606.0's adbd offers no
   // features at all) from the last marker line, as the local server does.
-  async function run(c, name, values, timeout = 60000) {
+  async function run(c, name, values, timeout = 60000, maxBytes = undefined) {
     const cmd = R.script(name, values);
     let body;
     let rc;
     if (c.shellV2) {
-      const r = await c.exec(cmd, { timeout });
+      const r = await c.exec(cmd, { timeout, maxBytes });
       if (r.code === null) throw new Error('the console did not finish the command (was the cable pulled?)');
       body = r.output;
       rc = r.code;
     } else {
       const RC = R.json.exitMarker;
-      const text = (await c.shell(`(${cmd}); echo "${RC}$?"`, { timeout })).replace(/\r/g, '');
+      const text = (await c.shell(`(${cmd}); echo "${RC}$?"`, { timeout, maxBytes: maxBytes && maxBytes + 64 })).replace(/\r/g, '');
       const at = text.lastIndexOf(RC);
       if (at < 0) throw new Error('the console did not finish the command (was the cable pulled?)');
       rc = Number.parseInt(text.slice(at + RC.length), 10);
@@ -410,17 +410,24 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       return { installed: folder };
     }),
 
+    // The console's screen as a PNG: written to /tmp by the frontend's own
+    // capture tool, read back by readTmp as hex text with a cap (the same
+    // path as musth/console.py), decoded in memory, and removed.
     capture: () => action(async (c) => {
-      await run(c, 'shot', { shot: R.shotFile }, T.shot);
-      const sync = await c.sync();
-      let png;
       try {
-        png = await sync.pull(R.shotFile);
+        await run(c, 'shot', { shot: R.shotFile }, T.shot);
+        let text;
+        try {
+          text = await run(c, 'readTmp', { path: R.shotFile, limit: String(R.shotLimit) }, T.shot, R.hexCap(R.shotLimit));
+        } catch (e) {
+          // Cut off at the cap: more than a screenshot can be.
+          if (e instanceof AdbError && /printed too much/.test(e.message)) throw new Error(R.json.exitCodes['14']);
+          throw e;
+        }
+        return new Blob([R.decodeHex(text, R.shotLimit)], { type: 'image/png' });
       } finally {
-        await sync.close();
+        await run(c, 'rmTmp', { path: R.shotFile }).catch(() => {});
       }
-      await run(c, 'rmTmp', { path: R.shotFile }).catch(() => {});
-      return new Blob([png], { type: 'image/png' });
     }),
 
     putBack: () => action(async (c) => {
