@@ -797,6 +797,9 @@ test('the top bar fits by construction: random theme names, console states, coun
     await p.resize(combo.width);
     const c = await p.js(BAR_CHECK);
     assert.ok(barOk(c), `seed ${seed}, combination ${i}: ${JSON.stringify(combo)} → ${JSON.stringify(c)}`);
+    // And as the browser's layout reads it, apart from the page's measure.
+    const ind = await p.barBoxes();
+    assert.ok(ind.controls >= 6 && !ind.past.length && !ind.overlaps.length, `seed ${seed}, combination ${i}: ${JSON.stringify(combo)} → by the box model ${JSON.stringify(ind)}`);
   }
 });
 
@@ -825,12 +828,39 @@ test('the top bar in the cases a review found, every pixel across them: a count 
       await p.resize(w);
       const c = await p.js(BAR_CHECK);
       assert.ok(barOk(c), `${name} at ${w} px: ${JSON.stringify(c)}`);
+      const ind = await p.barBoxes();
+      assert.ok(!ind.past.length && !ind.overlaps.length, `${name} at ${w} px, by the box model: ${JSON.stringify(ind)}`);
     }
     // Help and the console's action are there at the narrowest.
     await p.resize(1000);
     assert.equal(barOk(await p.js(BAR_CHECK)), true);
     assert.equal(await p.js('Boolean([...document.querySelectorAll("#top button")].find((b) => b.offsetParent && b.textContent.startsWith("Help")))'), true, `${name}: Help`);
   }
+});
+
+test('an open menu follows its button when the bar refits, and a change of a control\'s style alone refits the bar', T, async (t) => {
+  const p = await page(t, { console: 'usb', width: 1300 });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the Console menu open');
+  const gap = () => p.js('(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const a = document.querySelector("#top .console-btn").getBoundingClientRect(); const m = document.querySelector(".pop").getBoundingClientRect(); return { dx: Math.round(m.left - a.left), dy: Math.round(m.top - a.bottom), x: Math.round(a.left) }; })()');
+  const before = await gap();
+  // The count grows (more warnings arrive): the button moves, the menu with it.
+  await p.js('(async () => { const M = await import("/messages.js"); for (let i = 0; i < 99; i++) M.post("warning", "w" + i); })()');
+  const after = await gap();
+  assert.notEqual(after.x, before.x, 'the button moved');
+  assert.deepEqual([after.dx, after.dy], [before.dx, before.dy], 'the menu kept its place under the button');
+  assert.equal(await p.js('Boolean(document.querySelector(".pop [role=menu]"))'), true, 'and stays open');
+  await p.key('Escape');
+  // A style change alone (a wider label) is fitted too.
+  await p.resize(1100);
+  const fits = async () => { const ind = await p.barBoxes(); return !ind.past.length && !ind.overlaps.length; };
+  assert.equal(await fits(), true);
+  const steps = Number(await p.js('document.getElementById("top").dataset.fold'));
+  await p.js('document.querySelector("#top .help-btn span").style.paddingLeft = "90px"');
+  assert.equal(await fits(), true, 'refitted after the style change');
+  assert.ok(Number(await p.js('document.getElementById("top").dataset.fold')) > steps, 'with more steps');
+  assert.equal(barOk(await p.js(BAR_CHECK)), true);
 });
 
 test('the console\u2019s short state shows whenever there is room for it, and goes back to the steps when there is not', T, async (t) => {
@@ -1080,4 +1110,334 @@ test('preview notes: a mark on the bar while the screen shown has notes, opening
   await p.soon('(async () => (await import("/messages.js")).list()[0].text.startsWith("Started from Mustard"))()', 'a newer message');
   await p.click(row('Terminal'));
   await p.soon('(async () => (await import("/messages.js")).list()[0].about.startsWith("Preview: Terminal"))()', 'the note first again');
+});
+
+// ---------------------------------------------------------------- overview
+
+const tile = (key) => `document.querySelector('.ov-tile[data-key="${key}"]')`;
+const blank = (expr) => `(() => { const c = ${expr}.querySelector('canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return false; return true; })()`;
+const sum = (expr) => `(() => { const c = ${expr}.querySelector('canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) >>> 0; return h; })()`;
+async function toOverview(p) {
+  await p.click('[...document.querySelectorAll(".view-mode button")].find((b) => b.textContent === "Overview")');
+  await p.soon('!document.getElementById("overview").hidden', 'the overview shown');
+}
+
+test('overview: every screen and window at once as the engine\u2019s own frames; the editor stays the default', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  assert.equal(await p.js('document.querySelector(".view-mode [aria-pressed=true]").textContent'), 'Screen');
+  assert.equal(await p.js('document.getElementById("overview").hidden'), true);
+  const barHeight = await p.js('document.getElementById("stage-bar").getBoundingClientRect().height');
+  await toOverview(p);
+  // The bar keeps its height, so nothing moves under the pointer that
+  // switched.
+  assert.equal(await p.js('document.getElementById("stage-bar").getBoundingClientRect().height'), barHeight);
+  assert.equal(await p.js('document.getElementById("view-wrap").hidden'), true);
+  assert.equal(await p.js('document.querySelector(".view-mode [aria-pressed=true]").textContent'), 'Overview');
+  assert.equal(await p.js('document.querySelector(".stage-bar .zoom").hidden'), true, 'no zoom in the overview');
+  assert.equal(await p.js('document.querySelectorAll(".ov-tile.ov-screen").length'), 6);
+  assert.equal(await p.js('document.querySelectorAll(".ov-tile.ov-overlay").length'), 15);
+  // Each tile is a 640×480 frame of the engine, drawn.
+  assert.equal(await p.js('[...document.querySelectorAll(".ov-tile canvas")].every((c) => c.width === 640 && c.height === 480)'), true);
+  await p.waitFor(`!${blank(tile('main'))} && !${blank(tile('settings'))}`, 'the screens drawn');
+  // The same frame the editor draws: the main menu tile against the
+  // preview's own frame.
+  const same = await p.js(`(async () => { const K = await import('/ui.js'); const c = document.createElement('canvas'); await K.draw(c, { screen: 'main', overlay: 'none', scale: 1 }); const a = c.getContext('2d').getImageData(0, 0, 640, 480).data; const b = ${tile('main')}.querySelector('canvas').getContext('2d').getImageData(0, 0, 640, 480).data; return a.every((v, i) => v === b[i]); })()`);
+  assert.equal(same, true, 'the tile is the engine\u2019s frame');
+  // Windows name the screen they are over.
+  assert.match(await p.js(`${tile('ov-help')}.getAttribute('aria-label')`), /^Help over the Main menu$/);
+  assert.deepEqual(p.problems(), []);
+});
+
+test('overview: hover lifts a tile to 640×480 above the others without moving them; the drift stops under the pointer', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  const rects = () => p.js('[...document.querySelectorAll(".ov-tile")].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })');
+  const frame = (key) => p.js(`(() => { const r = ${tile(key)}.querySelector('canvas').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`);
+  const at = await p.box(tile('ov-help')); // scrolled into view first
+  const before = await rects();
+  const [w0] = await frame('ov-help');
+  assert.ok(w0 < 400, `a tile is scaled down (${w0} px)`);
+  await p.move(at.cx, at.cy);
+  await p.soon(`${tile('ov-help')}.classList.contains('lifted')`, 'the tile lifted');
+  await p.waitFor(`(() => { const r = ${tile('ov-help')}.querySelector('canvas').getBoundingClientRect(); return Math.abs(r.width - 640) < 1.5 && Math.abs(r.height - 480) < 1.5; })()`, 'the frame at 640×480');
+  assert.deepEqual(await frame('ov-help'), [640, 480]);
+  // Above its neighbours, which have not moved (the drift aside, a few px).
+  assert.equal(await p.js(`getComputedStyle(${tile('ov-help')}).zIndex`), '20');
+  const after = await rects();
+  for (let i = 0; i < before.length; i++) for (let k = 0; k < 4; k++) assert.ok(Math.abs(before[i][k] - after[i][k]) <= 8, `tile ${i} moved: ${before[i]} → ${after[i]}`);
+  // The tile under the pointer stops drifting; the others go on.
+  assert.equal(await p.js(`getComputedStyle(${tile('ov-help')}.querySelector('.ov-drift')).animationPlayState`), 'paused');
+  assert.equal(await p.js(`getComputedStyle(${tile('ov-dialog')}.querySelector('.ov-drift')).animationPlayState`), 'running');
+  assert.equal(await p.js(`getComputedStyle(${tile('ov-dialog')}.querySelector('.ov-drift')).animationName`), 'ov-drift');
+  // Off it, it goes back.
+  await p.hover('.ov-hint');
+  await p.soon(`!${tile('ov-help')}.classList.contains('lifted')`, 'the tile down again');
+  assert.deepEqual(p.problems(), []);
+});
+
+test('overview: the console\u2019s buttons move within the focused tile and across tiles, as the console would', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  const focusedKey = () => p.js('document.activeElement.dataset?.key || document.activeElement.tagName');
+  // The focus is on the tile of the editor's screen; from the keyboard
+  // (Tab and back) it lifts the tile.
+  assert.equal(await focusedKey(), 'main');
+  await p.key('Tab');
+  await p.key('Tab', { shift: true });
+  assert.equal(await focusedKey(), 'main');
+  await p.soon(`${tile('main')}.classList.contains('lifted')`, 'lifted by keyboard focus');
+  await p.waitFor(`(() => { const r = ${tile('main')}.querySelector('canvas').getBoundingClientRect(); return Math.abs(r.width - 640) < 1.5; })()`, 'the focused frame at 640 px');
+  // Down moves through the main menu's items, and the tile shows it.
+  await p.waitFor(`${tile('main')}.dataset.drawn !== undefined`, 'the tile drawn');
+  const s0 = await p.js(sum(tile('main')));
+  await p.key('ArrowDown');
+  await p.key('ArrowDown');
+  await p.key('ArrowDown');
+  assert.equal(await p.state('K.state.focus.main'), 3);
+  await p.waitFor(`${sum(tile('main'))} !== ${s0}`, 'the tile redrawn with the focus moved');
+  // Enter on Applications goes where the console goes: the focus moves to
+  // that screen's tile.
+  await p.key('Enter');
+  await p.soon(`document.activeElement === ${tile('apps')}`, 'the focus on Applications');
+  assert.equal(await p.state('K.state.screen'), 'apps');
+  assert.equal(await p.js(`${tile('apps')}.getAttribute('aria-current')`), 'true');
+  // Down within Applications.
+  await p.key('ArrowDown');
+  assert.equal(await p.state('K.state.focus.apps'), 1);
+  // Backspace is back: to the main menu.
+  await p.key('Backspace');
+  await p.soon(`document.activeElement === ${tile('main')}`, 'back on the main menu');
+  // M opens the help window: its tile takes the focus; back closes it.
+  await p.key('m');
+  await p.soon(`document.activeElement === ${tile('ov-help')}`, 'the focus on Help');
+  assert.equal(await p.state('K.state.overlay'), 'help');
+  await p.key('Backspace');
+  await p.soon(`document.activeElement === ${tile('main')}`, 'Help closed');
+  assert.equal(await p.state('K.state.overlay'), 'none');
+  // Page Down moves the focus to the next tile and changes nothing in the
+  // editor; a console key there makes it the editor's screen.
+  await p.key('PageDown');
+  assert.equal(await focusedKey(), 'content');
+  assert.equal(await p.state('K.state.screen'), 'main');
+  await p.key('ArrowDown');
+  await p.soon('(async () => (await import("/ui.js")).state.screen === "content")()', 'Content list the editor\'s screen');
+  assert.equal(await p.state('K.state.focus.content'), 2, 'and the key moved its focus');
+});
+
+test('overview: the tile under the pointer is the one that grows and the one a click opens, along a row, after switching by mouse', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  // The tiles of the first row, by their own places.
+  const row = await p.js(`(() => { const all = [...document.querySelectorAll('.ov-tile.ov-screen')]; const top = all[0].offsetTop; return all.filter((b) => b.offsetTop === top).map((b) => b.dataset.key); })()`);
+  assert.ok(row.length >= 2, String(row));
+  const place = (key) => p.js(`(() => { const r = ${tile(key)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  // Across the row in small steps: at every point the tile whose own place
+  // is under the pointer is the one up, alone (none over a gap), even where
+  // the grown picture of its neighbour covers that place.
+  const span = await p.js(`(() => { const a = ${tile(row[0])}.getBoundingClientRect(); const b = ${tile(row[row.length - 1])}.getBoundingClientRect(); return { x0: a.left + 2, x1: b.right - 2, y: a.top + a.height / 2 }; })()`);
+  for (let x = span.x0; x <= span.x1; x += 12) {
+    await p.move(x, span.y);
+    const want = await p.js(`(() => { const b = [...document.querySelectorAll('.ov-tile')].find((e) => { const r = e.getBoundingClientRect(); return ${x} >= r.left && ${x} < r.right && ${span.y} >= r.top && ${span.y} < r.bottom; }); return b ? b.dataset.key : null; })()`);
+    await p.soon(`(() => { const up = [...document.querySelectorAll('.ov-tile.lifted')].map((b) => b.dataset.key); return ${JSON.stringify(want)} === null ? up.length === 0 : up.length === 1 && up[0] === ${JSON.stringify(want)}; })()`, `at x ${Math.round(x)}: ${want ?? 'nothing'} up alone`);
+  }
+  // Off the tiles: none stays up (the first one had the page's focus).
+  await p.hover('.ov-head');
+  await p.soon('!document.querySelector(".ov-tile.lifted")', 'nothing lifted');
+  // A click on each tile's place opens that screen, coming from its left
+  // neighbour.
+  for (let i = 1; i < row.length; i++) {
+    await toOverview(p);
+    const from = await place(row[i - 1]);
+    await p.move(from.x, from.y);
+    await p.soon(`${tile(row[i - 1])}.classList.contains('lifted')`, 'the neighbour lifted');
+    const c = await place(row[i]);
+    await p.clickAt(c.x, c.y);
+    await p.soon('!document.getElementById("view-wrap").hidden', 'the editor shown');
+    assert.equal(await p.state('K.state.screen'), row[i], `the click on ${row[i]} opened it`);
+  }
+});
+
+test('overview: one Tab stop; Page Down and Page Up move between tiles without touching the editor; the hint is said once', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  // A part selected in the editor stays selected while the focus moves.
+  await p.click('[...document.querySelectorAll("#left .parts button")].find((b) => b.textContent === "List items")');
+  await p.soon('document.querySelector("#inspector h2").textContent === "List items"', 'a part selected');
+  await toOverview(p);
+  assert.equal(await p.js('[...document.querySelectorAll(".ov-tile")].filter((b) => b.tabIndex === 0).length'), 1);
+  assert.equal(await p.js('document.getElementById("overview").getAttribute("aria-describedby")'), 'ov-hint');
+  assert.equal(await p.js('[...document.querySelectorAll(".ov-tile")].some((b) => b.hasAttribute("aria-describedby"))'), false);
+  assert.equal(await p.js(`${tile('main')}.getAttribute('aria-roledescription')`), 'screen');
+  for (let i = 0; i < 7; i++) await p.key('PageDown');
+  assert.equal(await p.js('document.activeElement.dataset.key'), 'ov-help');
+  await p.key('PageUp');
+  assert.equal(await p.js('document.activeElement.dataset.key'), 'ov-message');
+  await p.key('End');
+  assert.equal(await p.js('document.activeElement.dataset.key'), 'ov-bootcharge');
+  await p.key('Home');
+  assert.equal(await p.js('document.activeElement.dataset.key'), 'main');
+  assert.equal(await p.state('K.state.screen'), 'main');
+  assert.equal(await p.state('K.state.overlay'), 'none');
+  assert.equal(await p.state('K.state.part?.id'), 'item', 'the part is still selected');
+  // Tab leaves the overview at once.
+  await p.key('Tab');
+  assert.equal(await p.js('document.getElementById("overview").contains(document.activeElement)'), false);
+  await p.key('Tab', { shift: true });
+  assert.equal(await p.js('document.activeElement.dataset.key'), 'main');
+});
+
+test('overview: hover takes the lift from the keyboard\'s tile for a while; when the pointer leaves, that tile is up again', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  await p.key('PageDown');
+  await p.soon(`${tile('content')}.classList.contains('lifted')`, 'the keyboard\'s tile lifted');
+  await p.hover(tile('ov-dialog'));
+  await p.soon(`${tile('ov-dialog')}.classList.contains('lifted') && !${tile('content')}.classList.contains('lifted')`, 'the hovered tile lifted');
+  await p.hover('.ov-head');
+  await p.soon(`${tile('content')}.classList.contains('lifted') && document.querySelectorAll('.ov-tile.lifted').length === 1`, 'the keyboard\'s tile up again');
+});
+
+test('overview: a lifted tile stays inside the area, at the corners of a narrow window and when the area scrolls', T, async (t) => {
+  const p = await page(t, { width: 1030, height: 600 });
+  if (!p) return;
+  await toOverview(p);
+  const inside = (key) => p.js(`(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const a = document.getElementById('overview').getBoundingClientRect(); const r = ${tile(key)}.querySelector('.ov-lift').getBoundingClientRect(); return r.left >= a.left - 0.5 && r.right <= a.right + 0.5 && r.top >= a.top - 0.5 && r.bottom <= a.bottom + 0.5 ? true : JSON.stringify({ a, r }); })()`);
+  for (const key of ['main', 'info', 'ov-message', 'ov-bootcharge']) {
+    await p.hover(tile(key));
+    await p.soon(`${tile(key)}.classList.contains('lifted')`, `${key} lifted`);
+    await p.waitFor(`(() => { const s = getComputedStyle(${tile(key)}.querySelector('.ov-lift')).transform; return s !== 'none'; })()`, 'placed');
+    assert.equal(await inside(key), true, key);
+  }
+  // Lifted, then the area scrolls under it: placed again inside.
+  await p.js('document.getElementById("overview").scrollTop = 0');
+  // The pointer off the overview, so that what scrolls under it lifts no tile.
+  await p.hover('.stage-bar .spacer');
+  await p.soon('!document.querySelector(".ov-tile.lifted")', 'nothing lifted');
+  await p.key('PageDown');
+  await p.key('Home');
+  await p.soon(`${tile('main')}.classList.contains('lifted')`, 'the first tile lifted by keyboard');
+  await p.js('document.getElementById("overview").scrollTop += 200');
+  assert.equal(await inside('main'), true, 'after scrolling');
+});
+
+test('overview: only the tiles in sight drift; the drift rests half a minute after the last input, at once when the window loses focus, and stirs again', { timeout: 240000 }, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  const play = (key) => p.js(`getComputedStyle(${tile(key)}.querySelector('.ov-drift')).animationPlayState`);
+  const calm = 'document.getElementById("overview").classList.contains("ov-calm")';
+  await p.soon(`!${tile('content')}.classList.contains('ov-away')`, 'a tile in sight');
+  assert.equal(await play('content'), 'running');
+  // A tile out of sight (the last one, below the fold) does not drift.
+  await p.waitFor(`${tile('ov-bootcharge')}.classList.contains('ov-away')`, 'the last tile out of sight');
+  assert.equal(await play('ov-bootcharge'), 'paused');
+  // The window loses focus: at rest at once.
+  await p.js('dispatchEvent(new Event("blur"))');
+  assert.equal(await p.js(calm), true, 'at rest when the window loses focus');
+  assert.equal(await play('content'), 'paused');
+  // Back, and moving: it drifts.
+  await p.js('dispatchEvent(new Event("focus"))');
+  const c = await p.box('.ov-head');
+  await p.move(c.cx, c.cy);
+  await p.move(c.cx + 20, c.cy);
+  await p.soon(`!${calm}`, 'stirred');
+  assert.equal(await play('content'), 'running');
+  // Nobody moves: it comes to rest by itself (after half a minute), not at once.
+  assert.equal(await p.js(calm), false);
+  await p.waitFor(calm, 'at rest after a while', 90000);
+  assert.equal(await play('content'), 'paused');
+});
+
+test('overview: a redraw keeps to its budget per frame: a frame whose first tile took longer draws no second one', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== undefined)`, 'the screens drawn');
+  // A slow machine (the CPU throttled), so that one tile takes longer than
+  // the budget; then a change that makes every tile in view out of date.
+  await p.b.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+  await p.js('document.getElementById("overview").drawFrames.length = 0');
+  const v0 = await p.js(`${tile('main')}.dataset.drawn`);
+  const wall = '[...document.querySelectorAll("#inspector .insp-sec")].find((d) => d.querySelector("summary").textContent === "Wallpaper")';
+  if (!(await p.js(`${wall}.open`))) await p.click(`${wall}.querySelector("summary")`);
+  await p.waitFor(`${wall}.querySelectorAll('.ctl').length > 3`, 'the Wallpaper group open');
+  await p.click(`[...${wall}.querySelectorAll('.seg button')].find((b) => b.textContent === 'Gradient')`);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== ${JSON.stringify(v0)})`, 'the screens redrawn');
+  const log = await p.js('document.getElementById("overview").drawFrames.slice()');
+  await p.b.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const slow = log.filter((f) => f.first > 8);
+  assert.ok(slow.length >= 2, `some frames had a slow first tile: ${JSON.stringify(log)}`);
+  assert.ok(slow.every((f) => f.n === 1), `no second tile after the budget was spent: ${JSON.stringify(log)}`);
+});
+
+test('overview: while settings change quickly, each tile is drawn at most once per frame', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== undefined)`, 'the screens drawn');
+  const lists = '[...document.querySelectorAll("#inspector .insp-sec")].find((d) => d.querySelector("summary").textContent === "Lists")';
+  await p.click(`${lists}.querySelector("summary")`);
+  await p.soon(`${lists}.querySelectorAll('.ctl').length > 3`, 'the Lists group open');
+  await p.js(`(() => { window.__frames = 0; const tick = () => { window.__frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick); window.__draws0 = [...document.querySelectorAll('.ov-tile')].map((b) => Number(b.dataset.draws)); })()`);
+  await p.click(`[...${lists}.querySelectorAll('.ctl')].find((c) => c.textContent.includes('Corner radius')).querySelector('input[type=range]')`);
+  for (let i = 0; i < 25; i++) await p.key('ArrowRight');
+  await p.waitFor(`(async () => { const K = await import('/ui.js'); return [...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn === document.querySelector('.ov-tile[data-key="main"]').dataset.drawn); })()`, 'the screens redrawn');
+  const r = await p.js(`(() => ({ frames: window.__frames + 1, most: Math.max(...[...document.querySelectorAll('.ov-tile')].map((b, i) => Number(b.dataset.draws) - window.__draws0[i])) }))()`);
+  assert.ok(r.most >= 1 && r.most <= r.frames, JSON.stringify(r));
+});
+
+test('overview: a click opens that screen in the editor', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  await p.click(tile('settings'));
+  await p.soon('!document.getElementById("view-wrap").hidden', 'the editor shown');
+  assert.equal(await p.js('document.getElementById("overview").hidden'), true);
+  assert.equal(await p.js('document.querySelector(".view-mode [aria-pressed=true]").textContent'), 'Screen');
+  assert.equal(await p.state('K.state.screen'), 'settings');
+  assert.equal(await p.state('K.state.overlay'), 'none');
+  // A window's tile opens that window over its screen.
+  await toOverview(p);
+  await p.click(tile('ov-volume'));
+  await p.soon('!document.getElementById("view-wrap").hidden', 'the editor shown');
+  assert.equal(await p.state('K.state.overlay'), 'volume');
+  assert.deepEqual(p.problems(), []);
+});
+
+test('overview: an edit in the settings shows in every tile, those out of view when they come into it', T, async (t) => {
+  const p = await page(t, { height: 700 });
+  if (!p) return;
+  await toOverview(p);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== undefined)`, 'the screens drawn');
+  const sums = await p.js(`[...document.querySelectorAll('.ov-tile.ov-screen')].map((b) => ${sum('b')})`);
+  // Wallpaper › Kind › Gradient, by its button.
+  const wall = '[...document.querySelectorAll("#inspector .insp-sec")].find((d) => d.querySelector("summary").textContent === "Wallpaper")';
+  if (!(await p.js(`${wall}.open`))) await p.click(`${wall}.querySelector("summary")`);
+  await p.soon(`${wall}.querySelectorAll('.ctl').length > 3`, 'the Wallpaper group open');
+  const v0 = await p.js(`${tile('main')}.dataset.drawn`);
+  await p.click(`[...${wall}.querySelectorAll('.seg button')].find((b) => b.textContent === 'Gradient')`);
+  // Every tile in view is drawn again, and shows the change.
+  await p.waitFor(`(() => { const area = document.getElementById('overview').getBoundingClientRect(); return [...document.querySelectorAll('.ov-tile')].filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > area.top && r.top < area.bottom; }).every((b) => b.dataset.drawn !== ${JSON.stringify(v0)}); })()`, 'the tiles in view redrawn');
+  const now = await p.js(`[...document.querySelectorAll('.ov-tile.ov-screen')].map((b) => b.dataset.drawn === ${JSON.stringify(v0)} ? null : ${sum('b')})`);
+  for (let i = 0; i < now.length; i++) if (now[i] !== null) assert.notEqual(now[i], sums[i], `screen tile ${i} shows the change`);
+  // The ones further down are drawn as they come into view.
+  await p.js('document.getElementById("overview").scrollTop = 1e6');
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile')].slice(-3).every((b) => b.dataset.drawn !== ${JSON.stringify(v0)})`, 'the last tiles redrawn', 10000);
+  assert.deepEqual(p.problems(), []);
+});
+
+test('overview: with reduced motion the tiles keep still', T, async (t) => {
+  const p = await page(t, { reducedMotion: true });
+  if (!p) return;
+  await toOverview(p);
+  assert.equal(await p.js(`[...document.querySelectorAll('.ov-drift')].every((d) => getComputedStyle(d).animationName === 'none')`), true);
+  assert.equal(await p.js(`getComputedStyle(${tile('main')}.querySelector('.ov-lift')).transitionDuration`), '0s');
+  // Hover still lifts it, without a transition.
+  await p.hover(tile('content'));
+  await p.soon(`(() => { const r = ${tile('content')}.querySelector('canvas').getBoundingClientRect(); return Math.abs(r.width - 640) < 1.5; })()`, 'lifted at once');
 });

@@ -241,6 +241,42 @@ preview plays sounds and which sections are open between reloads (browser
 storage; a theme too big for it, such as one with a long video, keeps only
 the page state and says so).
 
+### Overview
+
+`Screen` and `Overview` above the preview switch between the editor's one
+screen (the default) and every screen and every window over the screen of
+the theme at once (`web/overview.js`). Each tile is a 640×480 frame of the
+exact engine, the same frame the preview draws, scaled down to fit:
+
+- The tile under the pointer, or with the keyboard focus, is lifted to the
+  console's own size (640×480 CSS pixels, or as much as the area allows)
+  above its neighbours, which do not move. The lifted picture lets the
+  pointer through, so the tile whose own place is under the pointer is
+  always the one that lifts and the one a click opens. When the pointer
+  leaves, the tile with the keyboard focus is lifted again. A lifted tile
+  stays inside the area, at its corners and when the area scrolls.
+- The tiles drift a little, a slow movement by transform only that the
+  browser's compositor runs, with no script per frame. The one under the
+  pointer and those out of view keep still. They come to rest half a minute
+  after the last move of the pointer or a key, and at once when the window
+  is in the background, so an overview left open costs next to nothing;
+  with reduced motion they keep still.
+- It is a simulation: the arrows, Enter, Backspace and M are the console's
+  buttons on the focused tile, as in the editor. A key on a tile first makes
+  it the editor's current screen. Entering an item goes where the console
+  goes, from the main menu into the content list, Applications and so on,
+  and moves the focus to that screen's tile. Back returns, and M opens the
+  help window, whose tile then has the focus.
+- The overview is one Tab stop. Page Down and Page Up (Home, End) move the
+  focus from tile to tile: keys the console does not have, so its own stay
+  its own. Moving the focus changes nothing in the editor until a console
+  key or a click.
+- A click on a tile opens that screen (or window) in the editor.
+- An edit redraws the tiles: each at most once per frame, within a budget
+  per frame, the editor's own tile first (its parts are listed beside), then
+  the lifted one, then the others in view; the rest when they scroll into
+  view.
+
 ### Zoom
 
 `−`, `+`, the percentage, `Fit` and `100%` above the preview; ⌘ or Ctrl with

@@ -169,6 +169,42 @@ function makePage(b, { hold, close, port, problems, broken }) {
       }
       return { over: t.scrollWidth - t.clientWidth, right: Math.round(right - innerWidth), overlaps };
     })()`),
+    // The bar's fit read by the browser's own layout through DevTools
+    // (DOM.getBoxModel), not by the page's code: the border boxes of the
+    // shown controls (the draft mark as one), against the bar's content box.
+    // { past: [names past the edge], overlaps: [pairs drawn over each other] }.
+    async barBoxes() {
+      await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      const { root } = await b.send('DOM.getDocument', { depth: 0 });
+      const one = async (sel) => (await b.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel })).nodeId;
+      const box = async (nodeId) => {
+        try {
+          return (await b.send('DOM.getBoxModel', { nodeId })).model;
+        } catch {
+          return null; // not drawn (display: none)
+        }
+      };
+      const rect = (q) => ({ left: Math.min(q[0], q[6]), right: Math.max(q[2], q[4]), top: Math.min(q[1], q[3]), bottom: Math.max(q[5], q[7]) });
+      const bar = await box(await one('#top'));
+      const inner = rect(bar.content);
+      const { nodeIds } = await b.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '#top button:not(.storage-warn button), #top input, #top .storage-warn' });
+      const shown = [];
+      for (const nodeId of nodeIds) {
+        const m = await box(nodeId);
+        if (!m || m.width === 0) continue;
+        const { node } = await b.send('DOM.describeNode', { nodeId });
+        const attr = (k) => { const i = (node.attributes || []).indexOf(k); return i >= 0 ? node.attributes[i + 1] : ''; };
+        shown.push({ name: attr('aria-label') || attr('class') || node.localName, r: rect(m.border) });
+      }
+      const past = shown.filter((c) => c.r.right > inner.right + 0.5 || c.r.left < inner.left - 0.5).map((c) => c.name);
+      const overlaps = [];
+      for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
+        const a = shown[i].r;
+        const c = shown[j].r;
+        if (Math.min(a.right, c.right) - Math.max(a.left, c.left) > 0.5 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 0.5) overlaps.push(`${shown[i].name} / ${shown[j].name}`);
+      }
+      return { controls: shown.length, past, overlaps };
+    },
     // A new window size, as a person resizing the window.
     resize: (width, height = 800) => b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     problems: () => [...problems],

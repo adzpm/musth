@@ -5,10 +5,15 @@ import * as K from './ui.js';
 import * as Z from './zoom.js';
 import * as S from './soundlib.js';
 import * as M from './messages.js';
+import { createOverview } from './overview.js';
 
 const { state, el } = K;
 const $ = (id) => document.getElementById(id);
 let view = 'screen'; // or 'icons', 'sounds'
+// The preview area shows one screen (the editor) or all of them at once.
+let mode = 'screen'; // or 'overview'
+let overview = null;
+const single = () => view === 'screen' && mode === 'screen';
 let regions = [];
 let hover = null;
 
@@ -97,7 +102,9 @@ function buildTop() {
   // contents change (the console's state, the count, the draft mark).
   const refit = () => fitBar(top);
   new ResizeObserver(refit).observe(top);
-  new MutationObserver(refit).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  // A class or style of a control counts too (its look can change its
+  // width); the bar's own classes, which the fit sets, do not.
+  new MutationObserver((records) => records.some((r) => r.target !== top) && refit()).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
   document.fonts.addEventListener('loadingdone', refit);
   refit();
   document.addEventListener('keydown', (e) => {
@@ -145,6 +152,8 @@ function fitBar(top) {
     top.dataset.fold = String(n);
     K.followHidden();
   }
+  // An open menu follows its button, which may have moved.
+  K.placePop();
 }
 
 // What the page offers beyond the theme: its keys, and the classic page.
@@ -412,7 +421,38 @@ function buildStage() {
   previewNotes.dataset.popAnchor = '1';
   previewNotes.hidden = true;
   previewNotes.addEventListener('click', () => K.openMessages());
-  bar.append(zoomBox, overlayChip, previewNotes, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
+  // One screen (the editor, the default) or all of them at once.
+  const modes = el('div', 'seg view-mode');
+  modes.setAttribute('role', 'group');
+  modes.setAttribute('aria-label', 'Preview');
+  for (const [m, name, tip] of [['screen', 'Screen', 'One screen, to edit'], ['overview', 'Overview', 'Every screen and window of the theme at once']]) {
+    const b = el('button', '', name);
+    b.type = 'button';
+    b.dataset.mode = m;
+    b.title = tip;
+    b.addEventListener('click', () => setMode(m));
+    modes.append(b);
+  }
+  const hint = el('span', 'dim stage-hint');
+  bar.append(modes, zoomBox, overlayChip, previewNotes, el('span', 'spacer'), hint, S.previewSoundButton());
+  syncMode = () => {
+    for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    zoomBox.hidden = mode !== 'screen';
+    overlayChip.classList.toggle('in-overview', mode !== 'screen');
+    // The notes are about the one screen shown: not in the overview.
+    previewNotes.classList.toggle('in-overview', mode !== 'screen');
+    hint.textContent = mode === 'screen'
+      ? 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'
+      : 'Arrows, Enter, Backspace and M are the console\'s buttons on the screen with the focus · a click opens it';
+  };
+  syncMode();
+  overview = createOverview($('overview'), {
+    open: openInEditor,
+    onRegions: (r) => {
+      regions = r;
+      syncLeft();
+    },
+  });
 
   wrap = $('view-wrap');
   viewport = $('viewport');
@@ -449,6 +489,32 @@ function buildStage() {
     K.consoleState.shot = null;
     syncShot();
   });
+}
+
+let syncMode = () => {};
+function setMode(m) {
+  if (m === mode) return;
+  mode = m;
+  syncMode();
+  if (mode === 'overview') {
+    $('view-wrap').hidden = true;
+    overview.show();
+    overview.focusCurrent();
+  } else {
+    overview.hide();
+    $('view-wrap').hidden = false;
+    applyZoom(state.ui.zoom);
+    redraw();
+  }
+}
+
+// A tile of the overview, opened in the editor.
+function openInEditor(screen, overlay) {
+  setMode('screen');
+  if (overlay !== 'none') K.setOverlay(overlay);
+  else K.setScreen(screen);
+  if (state.screen !== screen) K.setScreen(screen);
+  viewC.focus();
 }
 
 function regionUnder(e) {
@@ -507,7 +573,7 @@ function wireZoomInput() {
   }, { passive: false });
   // Space + drag or the middle button pans.
   document.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && view === 'screen' && !e.target.closest('input, select, textarea, button, a')) {
+    if (e.code === 'Space' && single() && !e.target.closest('input, select, textarea, button, a, .ov-tile')) {
       if (!spaceDown) {
         spaceDown = true;
         viewport.classList.add('grab');
@@ -547,7 +613,7 @@ function wireZoomInput() {
   // + − 0 zoom (not while typing).
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input[type="text"], input[type="search"], select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (view !== 'screen') return;
+    if (!single()) return;
     if (e.key === '+' || e.key === '=') zoomTo(Z.step(z, 1));
     else if (e.key === '-' || e.key === '_') zoomTo(Z.step(z, -1));
     else if (e.key === '0') zoomTo(1);
@@ -559,7 +625,7 @@ function wireZoomInput() {
 // Outlines and the part's name are drawn on a canvas the size of the view
 // area in screen pixels, so they stay one line thick at any zoom.
 function drawMarks() {
-  if (!marks || view !== 'screen') return;
+  if (!marks || !single()) return;
   const dpr = window.devicePixelRatio || 1;
   const W = wrap.clientWidth;
   const H = wrap.clientHeight;
@@ -644,7 +710,7 @@ const nextDraw = () => new Promise((r) => {
   drawMain();
 });
 async function drawMain() {
-  if (view !== 'screen') {
+  if (!single()) {
     const waiting = drawWaiters;
     drawWaiters = [];
     for (const r of waiting) r();
@@ -700,7 +766,7 @@ const redraw = K.frameThrottle(drawMain);
 // Keep drawing while something on the preview moves: the moving background,
 // a long name scrolling, the counter about to hide.
 setInterval(() => {
-  if (view !== 'screen' || document.hidden) return;
+  if (!single() || document.hidden) return;
   const t = state.theme;
   const m = t.wallpaper.motion;
   const moving = K.motionOn(t) && (m.scope === 'all' || state.screen === 'main') && state.preview.playMotion;
@@ -713,6 +779,7 @@ function showIcons() {
   view = 'icons';
   K.select(null);
   $('view-wrap').hidden = true;
+  overview.hide();
   $('stage-bar').hidden = true;
   $('sounds').hidden = true;
   const lib = $('library');
@@ -729,6 +796,7 @@ function showSounds() {
   K.setUi('group', 'Sounds');
   buildInspector();
   $('view-wrap').hidden = true;
+  overview.hide();
   $('stage-bar').hidden = true;
   $('library').hidden = true;
   const lib = $('sounds');
@@ -744,8 +812,12 @@ function showScreen() {
   view = 'screen';
   $('library').hidden = true;
   $('sounds').hidden = true;
-  $('view-wrap').hidden = false;
   $('stage-bar').hidden = false;
+  if (mode === 'overview') {
+    overview.show();
+    return;
+  }
+  $('view-wrap').hidden = false;
   applyZoom(state.ui.zoom);
   redraw();
 }
@@ -844,7 +916,7 @@ K.wireKeys({
   },
   onIcons: showIcons,
   // The page moves the focus only where the console would (soundlib.js).
-  onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body) && S.arrowMoves(e.key),
+  onArrows: (e) => view === 'screen' && (e.target === viewC || e.target === document.body || overview.owns(e.target)) && S.arrowMoves(e.key),
 });
 
 // The console's buttons in the preview: the D-pad (the arrows, which the
@@ -859,7 +931,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   const button = BUTTONS[e.key];
-  if (!button || view !== 'screen' || !(e.target === viewC || e.target === document.body)) return;
+  if (!button || view !== 'screen' || !(e.target === viewC || e.target === document.body || overview.owns(e.target))) return;
   if (!e.key.startsWith('Arrow')) e.preventDefault();
   S.press(button);
 });
