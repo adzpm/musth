@@ -262,7 +262,19 @@ def parse_status(out):
                 settings[name] = v
         elif SETTING_INT.fullmatch(v) and rule["min"] <= int(v) <= rule["max"]:
             settings[name] = int(v)
-    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs, "settings": settings}
+    # A held install lock (its age in seconds) and the last install's own
+    # answer as the console kept it ({"upload", "code"}), or None.
+    v = values.get("installing", "")
+    installing = int(v) if re.fullmatch(r"[0-9]{1,9}", v) else None
+    m = PATTERN_RE["lastInstall"].fullmatch(values.get("lastInstall", ""))
+    last = {"upload": m.group(1), "code": int(m.group(2))} if m else None
+    return {"active": values["active"], "font": values["font"], "glyphOverrides": glyphs, "settings": settings,
+            "installing": installing, "lastInstall": last}
+
+
+def message(name, **values):
+    """A message of the rules with its {names} filled in."""
+    return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1), "")), RULES["messages"][name])
 
 
 class ConsoleError(Exception):
@@ -291,6 +303,15 @@ def folder_for(slug):
 
 class ConsoleTimeout(ConsoleError):
     pass
+
+
+class ConsoleRefused(ConsoleError):
+    """A script that answered with a non-zero exit code: the console's own
+    refusal, unlike an answer lost on the way."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
 
 
 class Console:
@@ -407,10 +428,12 @@ class Console:
             return {**base, "state": "error", "message": str(e)}
         return {**base, "state": "ok", "connected": True, "serial": self.serial, "link": self.link, **parse_status(out)}
 
-    def install(self, slug, archive_bytes):
+    def install(self, slug, archive_bytes, before_install=None, timeout=180):
         """Unpack the archive beside THEME_DIR/musth-<slug>, check it, then swap
         it into place; an older copy (even the active one) is only replaced
-        once the new one is complete."""
+        once the new one is complete. before_install(upload name) is called
+        once the archive is on the console, right before the install script
+        starts (the server keeps its pending note then)."""
         folder = folder_for(slug)
         upload = f"/tmp/musth-upload-{secrets.token_hex(4)}.muxthm"
         with tempfile.NamedTemporaryFile(suffix=".muxthm", delete=False) as f:
@@ -423,7 +446,9 @@ class Console:
             self._adb("push", local, upload, timeout=120)
         finally:
             os.unlink(local)
-        self.shell(script("install", folder=folder, upload=upload), timeout=180)
+        if before_install:
+            before_install(upload[len("/tmp/"):])
+        self.shell(script("install", folder=folder, upload=upload), timeout=timeout)
         return folder
 
     def exists(self, folder):
@@ -564,6 +589,6 @@ class Console:
         body = out[:at]
         if rc != 0:
             known = RULES["exitCodes"].get(str(rc))
-            raise ConsoleError(known or f"{(body or stderr or 'command failed').strip()} (exit {rc})")
+            raise ConsoleRefused(known or f"{(body or stderr or 'command failed').strip()} (exit {rc})", rc)
         return body
 

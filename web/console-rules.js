@@ -100,7 +100,16 @@ export function makeRules(json) {
           if (re[rule.pattern].test(v)) settings[name] = v;
         } else if (/^[0-9]{1,4}$/.test(v) && Number(v) >= rule.min && Number(v) <= rule.max) settings[name] = Number(v);
       }
-      return { active: values.active, font: values.font, glyphOverrides, settings };
+      // A held install lock (its age in seconds) and the last install's own
+      // answer as the console kept it ({ upload, code }), or null.
+      const installing = /^[0-9]{1,9}$/.test(values.installing) ? Number(values.installing) : null;
+      const last = re.lastInstall.exec(values.lastInstall);
+      const lastInstall = last ? { upload: last[1], code: Number(last[2]) } : null;
+      return { active: values.active, font: values.font, glyphOverrides, settings, installing, lastInstall };
+    },
+    // A message of the rules with its {names} filled in.
+    message(name, values) {
+      return json.messages[name].replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ''));
     },
     exitText(code) {
       return json.exitCodes[String(code)] || null;

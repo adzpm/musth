@@ -8,6 +8,7 @@
 //   session    the page load that applied it
 //   installed  musth- folders sent from this browser to this device
 //   pending    a folder whose install was started but not answered yet
+//   pendingUpload  the name of that install's upload (its answer on the console)
 
 // The record after a send is accepted, before anything is installed. What to
 // put back is read from the console right before the apply: the theme active
@@ -21,7 +22,7 @@ export function planSend(rec, before, session) {
 }
 
 export function afterInstall(rec, folder) {
-  const { pending, ...rest } = rec;
+  const { pending, pendingUpload, ...rest } = rec;
   const installed = [...(rest.installed || [])];
   if (!installed.includes(folder)) installed.push(folder);
   return { ...rest, installed, applied: folder };
@@ -54,18 +55,37 @@ export function askBeforeReplacing(rec, folder, exists) {
   return Boolean(exists) && !(rec.installed || []).includes(folder);
 }
 
-// Kept before the install starts, so a lost answer (cable pulled, time
-// limit) can be settled on the next status.
-export function markPending(rec, folder) {
-  return { ...rec, pending: folder };
+// Kept right before the install script starts, with the name of its upload,
+// so an answer lost on the way (cable pulled, time limit, page closed) can
+// be settled from the console later.
+export function markPending(rec, folder, upload) {
+  const next = { ...rec, pending: folder };
+  if (upload) next.pendingUpload = upload;
+  else delete next.pendingUpload;
+  return next;
 }
 
-// After a lost install answer: the folder is recorded if it is there, and
-// the pending note is dropped either way.
-export function reconcile(rec, exists) {
-  const { pending, ...rest } = rec;
-  if (!pending || !exists) return rest;
-  const installed = [...(rest.installed || [])];
-  if (!installed.includes(pending)) installed.push(pending);
-  return { ...rest, installed };
+function withInstalled(rec, folder) {
+  const installed = [...(rec.installed || [])];
+  if (!installed.includes(folder)) installed.push(folder);
+  return { ...rec, installed };
+}
+
+// A pending install note on a status answer: { rec, outcome }. While the
+// console reports an install running, nothing is settled (outcome
+// { folder, result: 'installing' }). Then the note is settled from the
+// console's own answer for that install when it kept one (its upload's name
+// matches): 'installed' (the folder is recorded) or 'refused' with the exit
+// code; otherwise from whether the folder is there ('there', recorded;
+// 'missing'), which exists() is asked only then.
+export async function settle(rec, { installing = null, lastInstall = null } = {}, exists = async () => false) {
+  if (!rec.pending) return { rec, outcome: null };
+  const folder = rec.pending;
+  if (installing !== null && installing !== undefined) return { rec, outcome: { folder, result: 'installing', age: installing } };
+  const { pending, pendingUpload, ...rest } = rec;
+  if (pendingUpload && lastInstall && lastInstall.upload === pendingUpload) {
+    if (lastInstall.code === 0) return { rec: withInstalled(rest, folder), outcome: { folder, result: 'installed' } };
+    return { rec: rest, outcome: { folder, result: 'refused', code: lastInstall.code } };
+  }
+  return (await exists(folder)) ? { rec: withInstalled(rest, folder), outcome: { folder, result: 'there' } } : { rec: rest, outcome: { folder, result: 'missing' } };
 }

@@ -9,8 +9,11 @@
 //     be removed are console-state.js, the twin of musth/rules.py;
 //   - the archive is checked before it is pushed (zipcheck.js);
 //   - it is pushed under a random /tmp name, unpacked beside the theme
-//     folder and swapped in by the install script; only then is the record
-//     kept and the theme applied. Closing the page half-way leaves either
+//     folder and swapped in by the install script, which holds the
+//     console's install lock meanwhile; only then is the record kept and
+//     the theme applied. A send is refused while the console reports an
+//     install running, and a lost install answer is settled only once it
+//     has finished. Closing the page half-way leaves either
 //     the old copy or the new one, never half of one, and never a half-set
 //     active theme;
 //   - what to put back is remembered per console (adb serial), in this
@@ -26,7 +29,7 @@
 
 import { AdbConnection, AdbError, openUsb, findAdbInterface, ADB_CLASS, ADB_SUBCLASS, ADB_PROTOCOL } from './adb.js';
 import { makeRules } from './console-rules.js';
-import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, reconcile } from './console-state.js';
+import { planSend, afterInstall, offerPutBack, planRestore, planRemove, askBeforeReplacing, markPending, settle } from './console-state.js';
 import { checkArchive } from './zipcheck.js';
 
 export const USB_FILTERS = [{ classCode: ADB_CLASS, subclassCode: ADB_SUBCLASS, protocolCode: ADB_PROTOCOL }];
@@ -61,6 +64,7 @@ function cleanRecord(r) {
   if (typeof r.session === 'string') out.session = r.session;
   if (Array.isArray(r.installed)) out.installed = r.installed.filter((f) => typeof f === 'string').slice(0, 200);
   if (typeof r.pending === 'string') out.pending = r.pending;
+  if (out.pending && typeof r.pendingUpload === 'string' && /^musth-upload-[0-9a-f]{8}\.muxthm$/.test(r.pendingUpload)) out.pendingUpload = r.pendingUpload;
   return out;
 }
 
@@ -260,13 +264,22 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       if (!Number.isInteger(rc)) throw new Error('the console did not finish the command (was the cable pulled?)');
       body = text.slice(0, at);
     }
-    if (rc !== 0) throw new Error(R.exitText(rc) || body.trim() || `the command failed (exit ${rc})`);
+    if (rc !== 0) {
+      // The console's own answer (a refusal), unlike a lost one.
+      const err = new Error(R.exitText(rc) || body.trim() || `the command failed (exit ${rc})`);
+      err.exitCode = rc;
+      throw err;
+    }
     return body;
   }
 
   async function readStatus(c) {
     return { connected: true, serial: serialOf(device), link: c.link, ...R.parseStatus(await run(c, 'status', {}, T.status)) };
   }
+
+  // A settled install note as the page shows it: a refusal carries the
+  // console's reason.
+  const withText = (o) => (o.result === 'refused' ? { ...o, text: R.exitText(o.code) || `exit ${o.code}` } : o);
 
   async function exists(c, folder) {
     return (await run(c, 'exists', { folder })).trim() === 'yes';
@@ -360,15 +373,21 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
           const s = await onCable(async (c) => {
             const st = await readStatus(c);
             let rec = record(st.serial);
+            let settled = null;
             if (rec.pending) {
-              rec = reconcile(rec, await exists(c, rec.pending));
-              keep(st.serial, rec);
+              // An install whose answer was lost: settled only once the
+              // console has finished it.
+              const r = await settle(rec, st, (folder) => exists(c, folder));
+              if (r.rec !== rec) keep(st.serial, r.rec);
+              rec = r.rec;
+              settled = r.outcome && r.outcome.result !== 'installing' ? withText(r.outcome) : null;
             }
-            return { ...st, rec };
+            return { ...st, rec, settled };
           });
-          const { rec, ...st } = s;
-          last = { state: 'ok', ...st, previous: offerPutBack(rec, st.active), installed: rec.installed || [], records: Boolean(st.serial) };
-          return last;
+          const { rec, settled, ...st } = s;
+          last = { state: 'ok', ...st, previous: offerPutBack(rec, st.active), installed: rec.installed || [], pending: rec.pending || null, records: Boolean(st.serial) };
+          // A settled note is told once, with this answer only.
+          return settled ? { ...last, settled } : last;
         } catch (e) {
           last = null;
           return { state: e.state || 'error', connected: false, message: e.message };
@@ -390,6 +409,12 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         throw new Error(`not sent: ${e.message}`);
       }
       const before = await readStatus(c);
+      // Never over an install still running (one whose answer was lost).
+      if (before.installing !== null) {
+        const err = new Error(R.message('installing', { age: before.installing }));
+        err.code = 'installing';
+        throw err;
+      }
       const serial = before.serial;
       const rec = record(serial);
       if (!replace && askBeforeReplacing(rec, folder, await exists(c, folder))) {
@@ -416,14 +441,22 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         await run(c, 'rmTmp', { path: upload }).catch(() => {});
         throw e;
       }
-      keep(serial, markPending(rec, folder));
+      keep(serial, markPending(rec, folder, upload.slice('/tmp/'.length)));
       try {
         await run(c, 'install', { folder, upload }, T.install);
       } catch (e) {
-        // A refusal from the script changes nothing on the console; a lost
-        // answer (the connection failed) is settled on the next status.
-        if (!c.error) keep(serial, rec);
-        throw e;
+        // A refusal from the script changes nothing on the console.
+        if (e.exitCode !== undefined) {
+          keep(serial, rec);
+          throw e;
+        }
+        // A lost answer (a time limit, a dropped connection, no exit code):
+        // the install may still be running; the pending note is settled
+        // once the console has finished it.
+        const err = new Error(R.message('lostInstall', { folder, reason: e && e.message ? e.message.replace(/[.;].*$/s, '') : String(e) }));
+        err.code = 'lost';
+        err.folder = folder;
+        throw err;
       }
       keep(serial, afterInstall(planned, folder));
       await run(c, 'apply', { folder }, T.apply);

@@ -90,8 +90,10 @@ class FakeConsole:
     def status(self):
         return {"state": "ok", "adb": True, "connected": True, "active": self.active, "font": "2"}
 
-    def install(self, slug, data):
+    def install(self, slug, data, before_install=None):
         self.calls.append(("install", slug, len(data)))
+        if before_install:
+            before_install("musth-upload-0a1b2c3d.muxthm")
         return "musth-" + slug
 
     def apply(self, folder, font=None):
@@ -278,6 +280,25 @@ class ConsoleCommandTest(unittest.TestCase):
         self.assertIn('case "$D" in "$T/$P"?*) ;; *) exit 9', script)
         self.assertIn("P='musth-'; T='/run/muos/storage/theme'; D=\"$T/\"'musth-dusk'", script)
 
+    def test_the_pending_note_is_kept_after_the_push_and_before_the_install_script(self):
+        """before_install gets the upload's name once the archive is on the
+        console and before the install script runs; a script's exit code is
+        the console's own refusal (ConsoleRefused), unlike a lost answer."""
+        from musth.console import ConsoleRefused
+        c, seen = self.run_console()
+        order = []
+        c.install("dusk", b"PK", before_install=lambda upload: order.append((upload, [cmd[-1][:40] if cmd[1] == "shell" else cmd[1] for cmd in seen])))
+        upload, before = order[0]
+        self.assertRegex(upload, r"^musth-upload-[0-9a-f]{8}\.muxthm$")
+        self.assertEqual(before[-1], "push")
+        self.assertIn(f"/tmp/{upload}", seen[-1][-1], "the install script comes after it, with that upload")
+
+        def refusing(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 0, "List of devices attached\nabc\tdevice\n" if cmd[1] == "devices" else "__MUSTH_RC=16\n", "")
+        with self.assertRaises(ConsoleRefused) as e:
+            Console(adb="/bin/true", runner=refusing).shell("true")
+        self.assertEqual(e.exception.code, 16)
+
     def test_remove_refuses_other_themes(self):
         c, seen = self.run_console()
         for folder in ("MustardOS", "active", "override", "musth-", "musth-../x"):
@@ -382,10 +403,10 @@ class StatusOverHttpTest(unittest.TestCase):
         entered = threading.Event()
 
         class Blocking(FakeConsole):
-            def install(self, slug, data):
+            def install(self, slug, data, before_install=None):
                 entered.set()
                 gate.wait(10)
-                return super().install(slug, data)
+                return super().install(slug, data, before_install)
 
         self.serve(Blocking())
         self.assertEqual(self.get_status()[1]["active"], "Stock")
@@ -571,8 +592,16 @@ class ConsoleScriptsInShell(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
+    def fixed(self):
+        """The scripts' fixed paths, pointed into this test's own folder:
+        nothing is written to the real /tmp, and the boot id and uptime are
+        files the test writes."""
+        return {"themeDir": self.T, "activeFile": os.path.join(self.tmp, "active"),
+                "installLock": os.path.join(self.tmp, "musth-install.lock"), "installResult": os.path.join(self.tmp, "musth-install.last"),
+                "bootIdFile": os.path.join(self.tmp, "boot_id"), "uptimeFile": os.path.join(self.tmp, "uptime")}
+
     def run_script(self, name, **values):
-        cmd = self.cmod.script(name, fixed={"themeDir": self.T, "activeFile": os.path.join(self.tmp, "active")}, **values)
+        cmd = self.cmod.script(name, fixed=self.fixed(), **values)
         return sh(cmd, text=True).returncode
 
     def write(self, path, data):
@@ -612,6 +641,156 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 self.cmod.script("rmTmp", **{key: value})
         with self.assertRaises(ConsoleError):
             self.cmod.script("apply", folder=None)
+
+    # ---- the install lock
+
+    def console_files(self, boot="0b0e-1", uptime="1000.25 5.00"):
+        """The boot id and uptime the lock is judged by, and a service.sh
+        for the status script, all in this test's folder."""
+        if boot is None:
+            if os.path.exists(os.path.join(self.tmp, "boot_id")):
+                os.unlink(os.path.join(self.tmp, "boot_id"))
+        else:
+            self.write(os.path.join(self.tmp, "boot_id"), f"{boot}\n".encode())
+        self.write(os.path.join(self.tmp, "uptime"), f"{uptime}\n".encode())
+        self.write(os.path.join(self.tmp, "service.sh"), b"GET_VAR() { echo x; }\n")
+
+    def status_of(self):
+        from musth.console import parse_status
+        cmd = self.cmod.script("status", fixed=self.fixed()).replace("/opt/muos/script/var/service.sh", os.path.join(self.tmp, "service.sh"))
+        return parse_status(sh(cmd, text=True).stdout)
+
+    def upload(self, name="musth-upload-0a1b2c3d.muxthm"):
+        """An upload in this test's own folder, under the name a real one has
+        (the script is given the real /tmp path, mapped here)."""
+        self.write(os.path.join(self.tmp, name), theme_zip({"name.txt": "new"}))
+        return "/tmp/" + name
+
+    def install_cmd(self, folder, upload):
+        return self.cmod.script("install", fixed=self.fixed(), folder=folder, upload=upload).replace("'/tmp/musth-upload-", "'" + self.tmp + "/musth-upload-")
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_install_lock_states_give_the_shared_vectors(self):
+        """tests/vectors/install-lock.json against the real install and
+        status scripts: a held lock shows as installing and refuses an
+        install with exit 16, changing nothing; a stale one is replaced,
+        and the install lets it go and leaves its own answer."""
+        with open(os.path.join(ROOT, "tests", "vectors", "install-lock.json")) as f:
+            cases = json.load(f)["cases"]
+        lock = self.fixed()["installLock"]
+        result = self.fixed()["installResult"]
+        for c in cases:
+            for leftover in (lock, result):
+                if os.path.islink(leftover) or os.path.isfile(leftover):
+                    os.unlink(leftover)
+                elif os.path.isdir(leftover):
+                    shutil.rmtree(leftover)
+            shutil.rmtree(self.T)
+            os.makedirs(self.T)
+            self.console_files(c["boot"], c["uptime"])
+            if c.get("lock"):
+                os.symlink(c["lock"], lock)
+            if c.get("lockDir"):
+                os.makedirs(lock)
+            self.assertEqual(self.status_of()["installing"], c.get("age") if c["held"] else None, c["name"])
+            up = self.upload()
+            p = sh(self.install_cmd("musth-v", up), text=True)
+            if c["held"]:
+                self.assertEqual(p.returncode, 16, c["name"])
+                self.assertEqual(os.listdir(self.T), [], c["name"])
+                self.assertEqual(os.readlink(lock), c["lock"], c["name"])
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), c["name"])
+            else:
+                self.assertEqual(p.returncode, 0, f"{c['name']}: {p.stderr}")
+                self.assertEqual(os.listdir(self.T), ["musth-v"], c["name"])
+                self.assertFalse(os.path.lexists(lock), c["name"])
+                with open(result) as f:
+                    self.assertEqual(f.read(), "musth-upload-0a1b2c3d.muxthm 0\n", c["name"])
+                self.assertEqual(self.status_of()["lastInstall"], {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 0}, c["name"])
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_second_install_while_one_runs_is_refused_and_every_way_out_lets_go(self):
+        """Fails on main: there a second install ran over the first. The
+        first install here waits at a gate inside unzip; nothing is timed."""
+        self.console_files()
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir)
+        gate, started = os.path.join(self.tmp, "go"), os.path.join(self.tmp, "unzipping")
+        real = shutil.which("unzip")
+        self.write(os.path.join(bin_dir, "unzip"), f"#!/bin/sh\n: > '{started}'\nwhile [ ! -f '{gate}' ]; do sleep 0.01; done\nexec '{real}' \"$@\"\n".encode())
+        os.chmod(os.path.join(bin_dir, "unzip"), 0o755)
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        lock = self.fixed()["installLock"]
+        result = self.fixed()["installResult"]
+
+        def first(upload_name):
+            """The first install, in its own process group with its writes
+            capped; returns (Popen, wait)."""
+            cmd = f"ulimit -f 32768; {self.install_cmd('musth-a', self.upload(upload_name))}"
+            proc = subprocess.Popen(["sh", "-c", cmd], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            procs.append(proc)
+            deadline = 200
+            while not os.path.exists(started) and proc.poll() is None and deadline:
+                threading.Event().wait(0.05)
+                deadline -= 1
+            self.assertTrue(os.path.exists(started), "the first install reached unzip")
+            return proc
+
+        procs = []
+        try:
+            self.run_second_install_steps(first, env, gate, started, lock, result)
+        finally:
+            # Whatever happened: the gate opens and no install is left running.
+            for proc in procs:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                proc.wait()
+
+    def run_second_install_steps(self, first, env, gate, started, lock, result):
+        a = first("musth-upload-aaaaaaaa.muxthm")
+        self.assertTrue(os.path.islink(lock))
+        self.assertEqual(self.status_of()["installing"], 0)
+        # A second install of the same theme while the first unpacks.
+        b = sh(self.install_cmd("musth-a", self.upload("musth-upload-bbbbbbbb.muxthm")), env=env, text=True)
+        self.assertEqual(b.returncode, 16)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-bbbbbbbb.muxthm")), "the refused upload removed")
+        self.assertTrue(os.path.isdir(os.path.join(self.T, ".musth-a.incoming")), "the first one's folder untouched")
+        self.write(gate, b"")
+        self.assertEqual(a.wait(timeout=30), 0)
+        self.assertEqual(os.listdir(self.T), ["musth-a"])
+        self.assertFalse(os.path.lexists(lock), "let go when it ends")
+        with open(result) as f:
+            self.assertEqual(f.read(), "musth-upload-aaaaaaaa.muxthm 0\n")
+        # A refusal of the script's own (not a zip) lets go too, and says so.
+        self.write(os.path.join(self.tmp, "musth-upload-cccccccc.muxthm"), b"not a zip")
+        self.assertEqual(sh(self.install_cmd("musth-a", "/tmp/musth-upload-cccccccc.muxthm"), env=env, text=True).returncode, 10)
+        self.assertFalse(os.path.lexists(lock))
+        with open(result) as f:
+            self.assertEqual(f.read(), "musth-upload-cccccccc.muxthm 10\n")
+        # Stopped with TERM while it unpacks: it lets go on the way out.
+        os.unlink(gate)
+        os.unlink(started)
+        c = first("musth-upload-dddddddd.muxthm")
+        os.killpg(c.pid, signal.SIGTERM)
+        self.write(gate, b"")
+        c.wait(timeout=30)
+        self.assertFalse(os.path.lexists(lock), "let go after TERM")
+        with open(result) as f:
+            self.assertEqual(f.read(), "musth-upload-dddddddd.muxthm 143\n")
+        # Killed outright, no trap runs: the lock stays, as a held one, until
+        # it is older than the longest install or the console restarts
+        # (the stale cases of the shared vectors).
+        os.unlink(gate)
+        os.unlink(started)
+        k = first("musth-upload-eeeeeeee.muxthm")
+        os.killpg(k.pid, signal.SIGKILL)
+        k.wait(timeout=30)
+        self.assertTrue(os.path.islink(lock))
+        self.assertEqual(self.status_of()["installing"], 0)
+        self.console_files(uptime="2000.00 5.00")
+        self.assertIsNone(self.status_of()["installing"], "past installLockMaxAge: stale")
 
     def test_install_and_apply_survive_a_hangup(self):
         """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
@@ -905,7 +1084,8 @@ class ConsoleScriptsInShell(unittest.TestCase):
         with open(os.path.join(ROOT, "tests", "vectors", "status.json")) as f:
             cases = json.load(f)["cases"]
         for c in cases:
-            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"], "settings": c["settings"]}, c["name"])
+            self.assertEqual(parse_status(c["input"]), {"active": c["active"], "font": c["font"], "glyphOverrides": c["glyphOverrides"], "settings": c["settings"],
+                                                        "installing": c.get("installing"), "lastInstall": c.get("lastInstall")}, c["name"])
 
     def test_scripts_fail_closed(self):
         with self.assertRaisesRegex(ConsoleError, "not a value a script takes"):
@@ -1200,7 +1380,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         Auto, footer Native, grid Auto. Default (-2) is not reported."""
         from musth.console import parse_status
         s = parse_status("Night Owl - Deep Blue\r\n2\r\n16\r\n0\r\n-1\r\n28\r\n")
-        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}, "settings": {}})
+        self.assertEqual(s, {"active": "Night Owl - Deep Blue", "font": "2", "glyphOverrides": {"list": 16, "header": 0, "footer": -1, "grid": 28}, "settings": {}, "installing": None, "lastInstall": None})
         self.assertEqual(parse_status("Stock\n1\n-2\n-2\n-2\n-2\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\n")["glyphOverrides"], {})
         self.assertEqual(parse_status("Stock\n1\nx;y\n")["glyphOverrides"], {})
@@ -1260,11 +1440,22 @@ class SharedDecisions(unittest.TestCase):
                 elif op == "ask":
                     self.assertEqual(rules.ask_before_replacing(rec, st["folder"], st["exists"]), st["expect"], case["name"])
                 elif op == "pending":
-                    rec = rules.mark_pending(rec, st["folder"])
-                elif op == "reconcile":
-                    rec = rules.reconcile(rec, st["exists"])
+                    rec = rules.mark_pending(rec, st["folder"], st.get("upload"))
+                elif op == "settle":
+                    asked = []
+
+                    def exists(folder, st=st):
+                        asked.append(folder)
+                        return st["exists"]
+                    rec, outcome = rules.settle(rec, st["installing"], st["lastInstall"], exists)
+                    self.assertEqual(outcome and outcome["result"], st["expect"], case["name"])
+                    if st.get("code") is not None:
+                        self.assertEqual(outcome["code"], st["code"], case["name"])
+                    self.assertEqual(bool(asked), st["existsAsked"], case["name"])
+                    self.assertEqual("pending" in rec, st["pendingLeft"], case["name"])
+                    if not st["pendingLeft"]:
+                        self.assertNotIn("pendingUpload", rec, case["name"])
                     self.assertEqual(rec.get("installed", []), st["expectInstalled"], case["name"])
-                    self.assertNotIn("pending", rec, case["name"])
                 else:
                     self.fail(f"unknown op {op}")
 
@@ -1351,7 +1542,7 @@ class ServerHardening(unittest.TestCase):
 
     def test_a_failed_install_changes_nothing_remembered(self):
         class Failing(FakeConsole):
-            def install(self, slug, data):
+            def install(self, slug, data, before_install=None):
                 raise ConsoleError("cable pulled")
         self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP)
         self.console.__class__ = Failing
@@ -1373,7 +1564,8 @@ class ServerHardening(unittest.TestCase):
 
     def test_a_lost_install_answer_is_settled_on_the_next_status(self):
         class Lost(FakeConsole):
-            def install(self, slug, data):
+            def install(self, slug, data, before_install=None):
+                before_install("musth-upload-0a1b2c3d.muxthm")
                 self.on_console.add("musth-" + slug)  # the swap finished on the console
                 raise self_timeout("adb shell did not answer within 180 s")
         from musth.console import ConsoleTimeout as self_timeout
@@ -1385,6 +1577,100 @@ class ServerHardening(unittest.TestCase):
         with open(os.path.join(self.tmp, "s.json")) as f:
             state = json.load(f)
         self.assertNotIn("pending", next(iter(state["devices"].values())))
+
+    def saved(self):
+        with open(os.path.join(self.tmp, "s.json")) as f:
+            return next(iter(json.load(f)["devices"].values()))
+
+    def test_a_lost_install_answer_waits_while_the_console_installs_then_is_settled_from_its_own_answer(self):
+        """Fails on main: there the status settled the note at once, while
+        the install still ran, and found no folder."""
+        from musth.console import ConsoleTimeout
+
+        class Lost(FakeConsole):
+            installing = None
+            last = None
+
+            def status(self):
+                return {**super().status(), "installing": self.installing, "lastInstall": self.last}
+
+            def install(self, slug, data, before_install=None):
+                before_install("musth-upload-0a1b2c3d.muxthm")
+                self.installing = 3  # still unpacking on the console
+                raise ConsoleTimeout("adb shell did not answer within 180 s")
+        self.console.__class__ = Lost
+        status, body = self.req("POST", "/api/console/send?name=lost&session=a", THEME_ZIP)
+        self.assertEqual(status, 502)
+        error = json.loads(body)["error"]
+        self.assertIn("did not answer the install of musth-lost (adb shell did not answer within 180 s)", error)
+        self.assertIn("waits until the console has finished", error)
+        self.assertEqual(self.saved()["pending"], "musth-lost")
+        self.assertEqual(self.saved()["pendingUpload"], "musth-upload-0a1b2c3d.muxthm")
+        during = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual((during["installing"], during["pending"], during["installed"]), (3, "musth-lost", []))
+        self.assertNotIn("settled", during)
+        self.assertEqual(self.saved()["pending"], "musth-lost", "not settled while it runs")
+        # The console finished it and kept its answer.
+        self.console.installing = None
+        self.console.last = {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 0}
+        after = json.loads(self.req("GET", "/api/console")[1])
+        self.assertEqual(after["settled"], {"folder": "musth-lost", "result": "installed"})
+        self.assertEqual((after["installed"], after["pending"]), (["musth-lost"], None))
+        self.assertNotIn("pending", self.saved())
+        self.assertNotIn("pendingUpload", self.saved())
+        self.assertNotIn("settled", json.loads(self.req("GET", "/api/console")[1]), "told once")
+
+    def test_a_refusal_the_console_kept_settles_the_note_with_its_reason(self):
+        from musth.console import ConsoleTimeout
+
+        class Lost(FakeConsole):
+            last = None
+
+            def status(self):
+                return {**super().status(), "installing": None, "lastInstall": self.last}
+
+            def install(self, slug, data, before_install=None):
+                before_install("musth-upload-0a1b2c3d.muxthm")
+                raise ConsoleTimeout("adb shell did not answer within 180 s")
+        self.console.__class__ = Lost
+        self.console.last = {"upload": "musth-upload-0a1b2c3d.muxthm", "code": 10}
+        self.req("POST", "/api/console/send?name=bad&session=a", THEME_ZIP)
+        settled = json.loads(self.req("GET", "/api/console")[1])["settled"]
+        self.assertEqual(settled["result"], "refused")
+        self.assertEqual(settled["text"], self.srv.RULES["exitCodes"]["10"])
+        self.assertEqual(self.saved().get("installed", []), [])
+
+    def test_send_is_refused_while_an_install_runs_and_nothing_is_pushed(self):
+        """Fails on main: there a second send went ahead over the first."""
+        class Busy(FakeConsole):
+            def status(self):
+                return {**super().status(), "installing": 7, "lastInstall": None}
+        self.console.__class__ = Busy
+        status, body = self.req("POST", "/api/console/send?name=two&session=a", THEME_ZIP)
+        self.assertEqual(status, 409)
+        self.assertEqual(json.loads(body)["error"], "An install is still running on the console (for 7 s), so nothing was sent. Wait until it has finished, then send again.")
+        self.assertEqual([c for c in self.console.calls if c[0] == "install"], [])
+
+    def test_a_refusal_or_a_failed_push_keeps_no_note(self):
+        from musth.console import ConsoleRefused
+
+        class Refused(FakeConsole):
+            def install(self, slug, data, before_install=None):
+                before_install("musth-upload-0a1b2c3d.muxthm")
+                raise ConsoleRefused(self_rules["exitCodes"]["16"], 16)
+        self_rules = self.srv.RULES
+        self.console.__class__ = Refused
+        status, body = self.req("POST", "/api/console/send?name=one&session=a", THEME_ZIP)
+        self.assertEqual((status, json.loads(body)["error"]), (502, self_rules["exitCodes"]["16"]))
+        self.assertNotIn("pending", self.saved())
+
+        class NoPush(FakeConsole):
+            def install(self, slug, data, before_install=None):
+                raise ConsoleError("adb push failed: device offline")
+        self.console.__class__ = NoPush
+        status, body = self.req("POST", "/api/console/send?name=two&session=a", THEME_ZIP)
+        self.assertEqual((status, json.loads(body)["error"]), (502, "adb push failed: device offline"))
+        self.assertNotIn("pending", self.saved())
 
     def test_remove_only_what_was_sent_from_here(self):
         self.req("POST", "/api/console/send?name=one", THEME_ZIP)

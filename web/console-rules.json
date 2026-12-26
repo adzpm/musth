@@ -9,7 +9,12 @@
     "dim",
     "defaultFont",
     "maxFontBytes",
-    "maxGlyphBytes"
+    "maxGlyphBytes",
+    "installLock",
+    "installResult",
+    "bootIdFile",
+    "uptimeFile",
+    "installLockMaxAge"
   ],
   "prefix": "musth-",
   "themeDir": "/run/muos/storage/theme",
@@ -40,7 +45,9 @@
     "fontName",
     "fontFace",
     "fontWidth",
-    "fontItalic"
+    "fontItalic",
+    "installing",
+    "lastInstall"
   ],
   "glyphSettings": {
     "comment": "Configuration > Customisation > Glyph Sizes on the console: -2 Default (the theme's own size), 0 Auto, -1 Native, otherwise pixels. Anything but -2 overrides the theme.",
@@ -56,7 +63,9 @@
     "tmp": "^/tmp/musth-[a-z0-9-]{1,48}\\.(muxthm|png|bin)$",
     "count": "^[0-9]{1,9}$",
     "asset": "^(font-system|font-default|bar-(volume|bright)-[0-3])$",
-    "fontName": "^[^/\\u0000-\\u001f\\u007f]{1,64}$"
+    "fontName": "^[^/\\u0000-\\u001f\\u007f]{1,64}$",
+    "lastInstall": "^(musth-upload-[0-9a-f]{8}\\.muxthm) ([0-9]{1,3})$",
+    "uploadName": "^musth-upload-[0-9a-f]{8}\\.muxthm$"
   },
   "placeholders": {
     "folder": "folder",
@@ -73,10 +82,10 @@
   ],
   "reservedComment": "Entries of the theme folder that are not themes. MustardOS is the stock theme and a common one to put back, so it is not reserved.",
   "scripts": {
-    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\" \"$(GET_VAR config visual/clock)\" \"$(GET_VAR config visual/headertitle)\" \"$(GET_VAR config visual/battery)\" \"$(GET_VAR config visual/listglyph)\" \"$(GET_VAR config settings/font/scale)\" \"$(GET_VAR config settings/font/list_size)\" \"$(GET_VAR config settings/font/header_size)\" \"$(GET_VAR config settings/font/footer_size)\" \"$(GET_VAR config settings/font/panel_size)\" \"$(GET_VAR config settings/font/name)\" \"$(GET_VAR config settings/font/face)\" \"$(GET_VAR config settings/font/width)\" \"$(GET_VAR config settings/font/italic)\"",
+    "status": ". /opt/muos/script/var/service.sh; printf \"%s\\n\" \"$(GET_VAR config theme/active)\" \"$(GET_VAR config settings/advanced/font)\" \"$(GET_VAR config settings/theme/glyph_size_list)\" \"$(GET_VAR config settings/theme/glyph_size_header)\" \"$(GET_VAR config settings/theme/glyph_size_footer)\" \"$(GET_VAR config settings/theme/glyph_size_grid)\" \"$(GET_VAR config visual/clock)\" \"$(GET_VAR config visual/headertitle)\" \"$(GET_VAR config visual/battery)\" \"$(GET_VAR config visual/listglyph)\" \"$(GET_VAR config settings/font/scale)\" \"$(GET_VAR config settings/font/list_size)\" \"$(GET_VAR config settings/font/header_size)\" \"$(GET_VAR config settings/font/footer_size)\" \"$(GET_VAR config settings/font/panel_size)\" \"$(GET_VAR config settings/font/name)\" \"$(GET_VAR config settings/font/face)\" \"$(GET_VAR config settings/font/width)\" \"$(GET_VAR config settings/font/italic)\" \"$(L={installLock}; B=\"$(cat {bootIdFile} 2>/dev/null)\"; case \"$B\" in (''|*[!0-9a-f-]*) B=none ;; esac; Y=\"$(cut -d. -f1 {uptimeFile} 2>/dev/null)\"; case \"$Y\" in (''|*[!0-9]*) Y=0 ;; esac; held() { W=\"$(readlink \"$L\" 2>/dev/null)\" || return 1; S=\"${W#\"$B \"}\"; [ \"$S\" != \"$W\" ] || return 1; case \"$S\" in (''|*[!0-9]*) return 1 ;; esac; [ \"${#S}\" -le 9 ] && [ \"$S\" -le \"$Y\" ] && A=$((Y-S)) && [ \"$A\" -le {installLockMaxAge} ]; }; if held; then echo \"$A\"; else echo -; fi)\" \"$(head -c 128 {installResult} 2>/dev/null | head -n 1)\"",
     "exists": "T={themeDir}; F={folder}; if [ -d \"$T/$F\" ]; then echo yes; else echo no; fi",
     "clearUploads": "rm -f /tmp/musth-upload-*.muxthm",
-    "install": "trap '' HUP PIPE; P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
+    "install": "trap '' HUP PIPE; P={prefix}; T={themeDir}; D=\"$T/\"{folder}; N=\"$T/.\"{folder}\".incoming\"; O=\"$T/.\"{folder}\".old\"; U={upload}; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; L={installLock}; B=\"$(cat {bootIdFile} 2>/dev/null)\"; case \"$B\" in (''|*[!0-9a-f-]*) B=none ;; esac; Y=\"$(cut -d. -f1 {uptimeFile} 2>/dev/null)\"; case \"$Y\" in (''|*[!0-9]*) Y=0 ;; esac; held() { W=\"$(readlink \"$L\" 2>/dev/null)\" || return 1; S=\"${W#\"$B \"}\"; [ \"$S\" != \"$W\" ] || return 1; case \"$S\" in (''|*[!0-9]*) return 1 ;; esac; [ \"${#S}\" -le 9 ] && [ \"$S\" -le \"$Y\" ] && A=$((Y-S)) && [ \"$A\" -le {installLockMaxAge} ]; }; Q={installResult}; M=\"$B $Y\"; [ -d \"$L\" ] && [ ! -L \"$L\" ] && rm -rf \"$L\"; if ! ln -sn \"$M\" \"$L\" 2>/dev/null; then if held; then rm -f \"$U\"; exit 16; fi; rm -rf \"$L\"; ln -sn \"$M\" \"$L\" 2>/dev/null || { rm -f \"$U\"; exit 16; }; fi; trap 'R=$?; printf \"%s %s\\n\" \"${U##*/}\" \"$R\" > \"$Q\"; [ \"$(readlink \"$L\" 2>/dev/null)\" = \"$M\" ] && rm -f \"$L\"; exit $R' EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; rm -rf \"$N\" \"$O\"; if mkdir -p \"$N\" && unzip -o -q \"$U\" -d \"$N\" && [ -f \"$N/version.txt\" ]; then :; else rm -rf \"$N\"; rm -f \"$U\"; exit 10; fi; rm -f \"$U\"; if [ -d \"$D\" ]; then mv \"$D\" \"$O\" || exit 11; fi; if ! mv \"$N\" \"$D\"; then [ -d \"$O\" ] && mv \"$O\" \"$D\"; exit 12; fi; rm -rf \"$O\"; sync",
     "apply": "trap '' HUP PIPE; F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; if [ -d \"$T/$F/font\" ]; then SET_VAR config settings/advanced/font 1; elif [ \"$(GET_VAR config settings/advanced/font)\" = 1 ]; then SET_VAR config settings/advanced/font 2; fi; sync; FRONTEND start launcher",
     "applyFont": "trap '' HUP PIPE; F={folder}; T={themeDir}; [ -f \"$T/$F/version.txt\" ] || exit 8; . /opt/muos/script/var/service.sh; FRONTEND stop; SET_VAR config theme/active \"$F\"; SET_VAR config settings/advanced/font {font}; sync; FRONTEND start launcher",
     "remove": "trap '' HUP PIPE; P={prefix}; T={themeDir}; F={folder}; D=\"$T/$F\"; case \"$D\" in \"$T/$P\"?*) ;; *) exit 9 ;; esac; [ \"$(cat {activeFile})\" = \"$F\" ] && exit 7; rm -rf \"$D\"; sync",
@@ -94,7 +103,8 @@
     "12": "could not move the new copy into place; the old copy was put back",
     "13": "the console does not have that file",
     "14": "that file on the console is larger than musth reads",
-    "15": "that file on the console is not a font or an icon"
+    "15": "that file on the console is not a font or an icon",
+    "16": "another install is still running on the console, so this one was not started; nothing was changed"
   },
   "archive": {
     "maxEntries": 5000,
@@ -184,7 +194,30 @@
     ],
     "maxPerRead": 10,
     "file": "/tmp/musth-asset-{name}.bin",
-    "kinds": { "font": ["ttf", "otf"], "icon": ["svg", "png"] },
-    "limits": { "font": "maxFontBytes", "icon": "maxGlyphBytes" }
+    "kinds": {
+      "font": [
+        "ttf",
+        "otf"
+      ],
+      "icon": [
+        "svg",
+        "png"
+      ]
+    },
+    "limits": {
+      "font": "maxFontBytes",
+      "icon": "maxGlyphBytes"
+    }
+  },
+  "installLock": "/tmp/musth-install.lock",
+  "installResult": "/tmp/musth-install.last",
+  "bootIdFile": "/proc/sys/kernel/random/boot_id",
+  "uptimeFile": "/proc/uptime",
+  "installLockMaxAge": "900",
+  "installLockComment": "Two installs never run over each other. The install script takes /tmp/musth-install.lock before it touches the theme folder: a symbolic link (made in one step, so it is taken whole or not at all, and read back with readlink without ever being followed) whose text is the console's boot id (none when it cannot be read) and its uptime in seconds when it was taken. A second install while it is held is refused with exit 16 and changes nothing. The lock is let go by a trap on every way out of the script, a hang-up being ignored as before; on the way out the script first writes its upload's name and its exit code to installResult, so an answer lost on the way can still be read from the console. A lock is stale, and the next install replaces it, when it was taken in another boot (the boot id differs: the console lost power or restarted), when it was taken later than the console's present uptime (no boot id: the uptime decides), when it is older than installLockMaxAge seconds of uptime (an install killed outright, which no trap survives), or when it is not a link of that form. Two installs that find the same stale lock at the same instant could both replace it; that needs two hosts on one console at once, which one USB cable does not allow. The status script reports a held lock as the installing line (its age in seconds, - when none) and the last result as the lastInstall line. Leftover .incoming or .old folders are not taken as an install running: a console that lost power keeps them, and they would block Send for ever; the next install of that theme clears them, as before.",
+  "messages": {
+    "comment": "Texts both transports give, with {folder}, {reason} and {age} filled in.",
+    "lostInstall": "The console did not answer the install of {folder} ({reason}). It may still be installing it: this page waits until the console has finished, then says whether {folder} is there.",
+    "installing": "An install is still running on the console (for {age} s), so nothing was sent. Wait until it has finished, then send again."
   }
 }

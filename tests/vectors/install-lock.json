@@ -1,0 +1,100 @@
+{
+  "comment": "Install lock states, run against the real install and status scripts by both test suites (tests/test_server.py, tests/webusb.test.mjs). The console's boot id and uptime are files the tests write (boot, uptime); lock is the text of the /tmp/musth-install.lock link (null: no lock; lockDir: a directory in its place). held: the status script reports an install running for age seconds, and an install is refused with exit 16 and changes nothing; otherwise the status reports none and an install replaces the lock, runs, and lets it go. installLockMaxAge in the rules is 900.",
+  "cases": [
+    {
+      "name": "no lock",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": null,
+      "held": false
+    },
+    {
+      "name": "taken 40 s ago in this boot",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 960",
+      "held": true,
+      "age": 40
+    },
+    {
+      "name": "taken just now",
+      "boot": "0b0e-1",
+      "uptime": "1000.99 5.00",
+      "lock": "0b0e-1 1000",
+      "held": true,
+      "age": 0
+    },
+    {
+      "name": "taken in another boot: the console lost power or restarted",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "7f7f-2 960",
+      "held": false
+    },
+    {
+      "name": "no boot id on the console: taken later than its uptime means it restarted since",
+      "boot": null,
+      "uptime": "30.00 5.00",
+      "lock": "none 960",
+      "held": false
+    },
+    {
+      "name": "no boot id on the console: taken 40 s ago",
+      "boot": null,
+      "uptime": "1000.00 5.00",
+      "lock": "none 960",
+      "held": true,
+      "age": 40
+    },
+    {
+      "name": "exactly the longest an install is taken to run",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 100",
+      "held": true,
+      "age": 900
+    },
+    {
+      "name": "older than that: an install killed outright",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 99",
+      "held": false
+    },
+    {
+      "name": "not of the form: garbage",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "garbage",
+      "held": false
+    },
+    {
+      "name": "not of the form: a letter in the time",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 9x0",
+      "held": false
+    },
+    {
+      "name": "not of the form: a third field",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 960 1",
+      "held": false
+    },
+    {
+      "name": "not of the form: ten digits",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lock": "0b0e-1 0000000960",
+      "held": false
+    },
+    {
+      "name": "a directory in its place",
+      "boot": "0b0e-1",
+      "uptime": "1000.25 5.00",
+      "lockDir": true,
+      "held": false
+    }
+  ]
+}

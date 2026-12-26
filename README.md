@@ -369,10 +369,23 @@ The rules:
 - **Replacing someone's theme needs a yes.** A `musth-` folder already on the
   console that was not sent from this browser (or this machine, through the
   local server) is replaced only after the page asks.
-- **A lost answer is settled.** If the cable goes while the console unpacks a
-  theme, the next status check finds out whether the folder is there and
-  records it, so it can still be removed. Uploads left in the console's RAM by
-  an install that never ran are cleared before the next push.
+- **One install at a time.** The install script takes a lock on the console
+  (`/tmp/musth-install.lock`) before it touches the theme folder and lets it
+  go on every way out. A second install while it is held is refused and
+  changes nothing, and the page refuses Send before pushing anything while
+  the console reports an install running; the status line says so. A lock
+  left by a console that lost power or restarted (another boot id, or a time
+  later than its uptime) or by an install killed outright (older than 15
+  minutes of uptime) is stale and is replaced by the next install.
+- **A lost answer is settled once the console has finished.** If the answer
+  to an install does not arrive (a time limit, a pulled cable, a closed page
+  that comes back), the page says so and that it will wait. The note is
+  settled only when the console no longer reports an install running: from
+  the console's own answer for that install when it kept one (the script
+  writes its upload's name and exit code on the way out), otherwise from
+  whether the folder is there; the page then says which, once. Uploads left
+  in the console's RAM by an install that never ran are cleared before the
+  next push.
 - **Reserved entries are not themes**: `active` and `override` in the theme
   folder are refused wherever a theme name is taken. (The stock theme,
   MustardOS, can be put back.)
