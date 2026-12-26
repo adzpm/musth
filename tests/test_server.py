@@ -939,11 +939,13 @@ class ConsoleScriptsInShell(unittest.TestCase):
         service = os.path.join(self.tmp, "service.sh")
         with open(service, "w") as f:
             f.write("GET_VAR() { printf '%s' " + self.cmod.quote(font_name) + "; }\n")
-        out = f"/tmp/musth-t{os.getpid()}.bin"
-        self.addCleanup(lambda: os.path.exists(out) and os.unlink(out))
+        # The copy and the leftovers the script clears are in this test's own
+        # folder, never in the real /tmp.
+        out = os.path.join(self.tmp, "musth-t.bin")
         base = {"fontDir": os.path.join(self.tmp, "fonts"), "glyphTheme": os.path.join(self.tmp, "stock"), **fixed}
-        cmd = self.cmod.script("asset", fixed=base, asset=asset, path=out).replace("/opt/muos/script/var/service.sh", service)
-        p = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env)
+        cmd = self.cmod.script("asset", fixed=base, asset=asset, path="/tmp/musth-t.bin")
+        cmd = cmd.replace("/opt/muos/script/var/service.sh", service).replace("/tmp/musth-", self.tmp + "/musth-")
+        p = sh(cmd, text=True, env=env, timeout=30)
         data = None
         if os.path.exists(out):
             with open(out, "rb") as f:
@@ -970,9 +972,8 @@ class ConsoleScriptsInShell(unittest.TestCase):
         limit = self.cmod.asset_limit("bar-volume-2")
         self.assertEqual((rc, out), (0, "svg\n"))
         self.assertEqual(len(data), limit + 1, "the copy stops one byte past the limit")
-        path = f"/tmp/musth-t{os.getpid()}.bin"
-        cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-x.bin", limit=str(limit)).replace("/tmp/musth-asset-x.bin", path)
-        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True, timeout=30).returncode, 14)
+        cmd = self.cmod.script("readTmp", path="/tmp/musth-t.bin", limit=str(limit)).replace("/tmp/musth-", self.tmp + "/musth-")
+        self.assertEqual(sh(cmd, timeout=30).returncode, 14)
 
     def test_asset_script_reads_only_fixed_files_that_look_right(self):
         fonts = os.path.join(self.tmp, "fonts")
@@ -1043,11 +1044,11 @@ class ConsoleScriptsInShell(unittest.TestCase):
             if "pull" in cmd:
                 shutil.copyfile(mapped(cmd[-2]), cmd[-1])
                 return subprocess.CompletedProcess(cmd, 0, "", "")
-            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True, text=True)
+            p = sh(mapped(cmd[-1]), text=True)
             return subprocess.CompletedProcess(cmd, 0, p.stdout.replace("\n", "\r\n"), "")
         def stream(cmd, **kw):
             # readTmp under a PTY: what the script prints, with CR LF.
-            p = subprocess.run(["sh", "-c", mapped(cmd[-1])], capture_output=True)
+            p = sh(mapped(cmd[-1]))
             return Streamed(p.stdout.replace(b"\n", b"\r\n"))
         c = self.cmod.Console(adb="/bin/true", runner=like_muos, popen=stream)
         c.status()
@@ -1111,12 +1112,12 @@ class ConsoleScriptsInShell(unittest.TestCase):
         src = os.path.join(self.tmp, "musth-asset-font-default.bin")
         self.write(src, data)
         cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-font-default.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
-        out = subprocess.run(["sh", "-c", cmd], capture_output=True).stdout.replace(b"\n", b"\r\n")
+        out = sh(cmd).stdout.replace(b"\n", b"\r\n")
         self.assertEqual(self.cmod.decode_hex(out.decode(), limit), data)
         # A directory or a link is not read.
         os.makedirs(os.path.join(self.tmp, "musth-asset-bar-volume-1.bin"))
         cmd = self.cmod.script("readTmp", path="/tmp/musth-asset-bar-volume-1.bin", limit=str(self.cmod.asset_limit("font-default"))).replace("/tmp/", self.tmp + "/")
-        self.assertEqual(subprocess.run(["sh", "-c", cmd], capture_output=True).returncode, 13)
+        self.assertEqual(sh(cmd).returncode, 13)
 
     def test_a_new_link_for_every_plugging_in(self):
         """status() numbers each plugging-in of a console (its serial and
@@ -1186,7 +1187,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
         for n in ("musth-asset-font-system.bin", "musth-asset-bar-volume-2.bin", "musth-upload-a.muxthm", "keep.bin"):
             self.write(os.path.join(tmp, n), b"x")
         cmd = self.cmod.script("asset", asset="bar-volume-1", path="/tmp/musth-asset-bar-volume-1.bin").replace("/tmp/", tmp + "/")
-        subprocess.run(["sh", "-c", cmd], capture_output=True)
+        sh(cmd)
         self.assertEqual(sorted(os.listdir(tmp)), ["keep.bin", "musth-upload-a.muxthm"])
 
     def test_status_reports_the_console_glyph_size_setting(self):
