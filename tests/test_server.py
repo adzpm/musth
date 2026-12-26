@@ -1127,6 +1127,40 @@ class ConsoleScriptsInShell(unittest.TestCase):
         self.assertEqual(os.listdir(other), ["copy.bin"])
 
     @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_the_unzip_link_is_read_back_and_anything_in_its_way_ends_the_install_with_17(self):
+        """The second link, which keeps the lock held while unzip runs, is
+        read back as the first is. A folder holding something at its name,
+        or one planted there as ln runs (ln then puts the link inside it and
+        reports success), ends the install with 17 instead of running
+        without the protection; an empty folder there is removed. Fails
+        without the read-back: the install ran with no unzip link."""
+        self.console_files()
+        lock = self.fixed()["installLock"]
+        side = lock + ".unzip"
+        # A folder holding something, planted before.
+        os.makedirs(side)
+        self.write(os.path.join(side, "other"), b"not ours")
+        p = sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True)
+        self.assertEqual(p.returncode, 17, p.stderr)
+        self.assertEqual(os.listdir(side), ["other"], "left alone")
+        self.assertNotIn("musth-v", os.listdir(self.T))
+        self.assertFalse(os.path.lexists(lock), "the lock let go")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), "the upload removed")
+        shutil.rmtree(side)
+        # An empty folder there is removed, and the install runs.
+        os.makedirs(side)
+        self.assertEqual(sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True).returncode, 0)
+        self.assertFalse(os.path.lexists(side))
+        shutil.rmtree(os.path.join(self.T, "musth-v"))
+        # A folder planted at its name as ln runs.
+        env = self.shim("ln", f'for a in "$@"; do [ "$a" = \'{side}\' ] && mkdir \'{side}\' 2>/dev/null; done')
+        p = sh(self.install_cmd("musth-v", self.upload()), env=env, timeout=20, text=True)
+        self.assertEqual(p.returncode, 17, p.stderr)
+        self.assertNotIn("musth-v", os.listdir(self.T), "not swapped in without the protection")
+        self.assertFalse(os.path.lexists(lock), "the lock let go")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), "the upload removed")
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
     def test_a_folder_holding_anything_at_the_lock_name_is_left_alone_and_the_install_says_so(self):
         """An empty folder there is removed (the shared vectors); one holding
         anything is never walked into: the install refuses with 17."""
