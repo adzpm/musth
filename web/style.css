@@ -529,7 +529,7 @@ html[data-editor="failed"] .boot-card { display: none; }
 .ov-tile { position: relative; outline: none; cursor: pointer; }
 /* The picture lets the pointer through to the tiles' own places. */
 .ov-drift { animation: ov-drift var(--ov-dur, 10s) ease-in-out var(--ov-delay, 0s) infinite alternate; pointer-events: none; }
-.ov-tile:hover .ov-drift, .ov-tile.lifted .ov-drift, .overview.ov-calm .ov-drift { animation-play-state: paused; }
+.ov-tile:hover .ov-drift, .ov-tile.lifted .ov-drift, .ov-tile.ov-away .ov-drift, .overview.ov-calm .ov-drift { animation-play-state: paused; }
 .ov-lift {
   transform-origin: 0 0; transition: transform 0.16s ease-out; background: var(--bezel); border-radius: 8px; padding: 6px;
   box-shadow: 0 6px 18px rgba(20, 24, 32, 0.14);

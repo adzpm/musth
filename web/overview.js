@@ -8,9 +8,10 @@
 //   grown picture lets the pointer through: what is under the pointer is
 //   always the tile whose own place it is, the one that grows and opens.
 // - The tiles drift a little (a slow transform, run by the browser's
-//   compositor), except the one under the pointer; they come to rest a few
-//   seconds after the last move of the pointer or key, and when the window
-//   is in the background, so an overview left open costs next to nothing.
+//   compositor), except the one under the pointer and those out of view;
+//   they come to rest half a minute after the last move of the pointer or
+//   key, and at once when the window is in the background, so an overview
+//   left open costs next to nothing.
 //   With reduced motion they keep still.
 // - It is a simulation: the console's buttons (the arrows, Enter,
 //   Backspace, M) on a tile make it the editor's current screen (and
@@ -43,7 +44,7 @@ const screenUnder = (t) => t.screen || (K.overlayAllowed(t.overlay, state.screen
 const screenName = (s) => K.SCREENS.find(([id]) => id === s)[1];
 
 // Tiles at rest after this long without a move of the pointer or a key.
-const CALM_MS = 6000;
+const CALM_MS = 30000;
 // The time a pass of drawing may take in one frame.
 const FRAME_BUDGET_MS = 8;
 const CONSOLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'm', 'M']);
@@ -214,6 +215,8 @@ export function createOverview(root, { open, onRegions = () => {} }) {
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   let running = false;
   let dirty = false;
+  const frames = [];
+  root.drawFrames = frames;
   async function draw1(t) {
     const key = want(t);
     const under = screenUnder(t);
@@ -239,18 +242,26 @@ export function createOverview(root, { open, onRegions = () => {} }) {
         await frame();
         const started = performance.now();
         const done = new Set();
+        let first = 0;
         for (;;) {
           const order = [current(), lifted, ...tiles.filter((t) => visible.has(t))].filter(Boolean);
           const next = order.find((t) => !done.has(t) && t.drawn !== want(t));
           if (!next) break;
           done.add(next);
           await draw1(next);
+          if (done.size === 1) first = performance.now() - started;
           if (performance.now() - started > FRAME_BUDGET_MS) {
             dirty = true;
             break;
           }
         }
-        if (done.size) root.dataset.lastDraw = `${done.size} ${Math.round(performance.now() - started)}`;
+        if (done.size) {
+          root.dataset.lastDraw = `${done.size} ${Math.round(performance.now() - started)}`;
+          // The last frames' work, for the record: tiles drawn, and how long
+          // the first took.
+          frames.push({ n: done.size, first });
+          if (frames.length > 200) frames.shift();
+        }
       }
     } finally {
       running = false;
@@ -266,6 +277,11 @@ export function createOverview(root, { open, onRegions = () => {} }) {
     pass();
   }, { root, rootMargin: '120px' });
   for (const t of tiles) io.observe(t.box);
+  // Only the tiles in sight drift.
+  const sight = new IntersectionObserver((entries) => {
+    for (const e of entries) e.target.classList.toggle('ov-away', !e.isIntersecting);
+  }, { root });
+  for (const t of tiles) sight.observe(t.box);
 
   // Keep the focus on the tile of the editor's state: the console's buttons
   // on a tile can lead to another screen or window.

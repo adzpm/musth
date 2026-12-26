@@ -257,10 +257,10 @@ exact engine, the same frame the preview draws, scaled down to fit:
   stays inside the area, at its corners and when the area scrolls.
 - The tiles drift a little, a slow movement by transform only that the
   browser's compositor runs, with no script per frame. The one under the
-  pointer keeps still. They come to rest six seconds after the last move
-  of the pointer or a key, and while the window is in the background, so an
-  overview left open costs next to nothing; with reduced motion they keep
-  still.
+  pointer and those out of view keep still. They come to rest half a minute
+  after the last move of the pointer or a key, and at once when the window
+  is in the background, so an overview left open costs next to nothing;
+  with reduced motion they keep still.
 - It is a simulation: the arrows, Enter, Backspace and M are the console's
   buttons on the focused tile, as in the editor. A key on a tile first makes
   it the editor's current screen. Entering an item goes where the console

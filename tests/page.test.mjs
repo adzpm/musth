@@ -1325,19 +1325,54 @@ test('overview: a lifted tile stays inside the area, at the corners of a narrow 
   assert.equal(await inside('main'), true, 'after scrolling');
 });
 
-test('overview: the drift comes to rest when nobody moves, and stirs again with the pointer', T, async (t) => {
+test('overview: only the tiles in sight drift; the drift rests half a minute after the last input, at once when the window loses focus, and stirs again', { timeout: 240000 }, async (t) => {
   const p = await page(t);
   if (!p) return;
   await toOverview(p);
-  const state = () => p.js(`getComputedStyle(${tile('ov-dialog')}.querySelector('.ov-drift')).animationPlayState`);
-  assert.equal(await state(), 'running');
-  await p.waitFor('document.getElementById("overview").classList.contains("ov-calm")', 'at rest', 30000);
-  assert.equal(await state(), 'paused');
+  const play = (key) => p.js(`getComputedStyle(${tile(key)}.querySelector('.ov-drift')).animationPlayState`);
+  const calm = 'document.getElementById("overview").classList.contains("ov-calm")';
+  await p.soon(`!${tile('content')}.classList.contains('ov-away')`, 'a tile in sight');
+  assert.equal(await play('content'), 'running');
+  // A tile out of sight (the last one, below the fold) does not drift.
+  await p.waitFor(`${tile('ov-bootcharge')}.classList.contains('ov-away')`, 'the last tile out of sight');
+  assert.equal(await play('ov-bootcharge'), 'paused');
+  // The window loses focus: at rest at once.
+  await p.js('dispatchEvent(new Event("blur"))');
+  assert.equal(await p.js(calm), true, 'at rest when the window loses focus');
+  assert.equal(await play('content'), 'paused');
+  // Back, and moving: it drifts.
+  await p.js('dispatchEvent(new Event("focus"))');
   const c = await p.box('.ov-head');
   await p.move(c.cx, c.cy);
   await p.move(c.cx + 20, c.cy);
-  await p.soon('!document.getElementById("overview").classList.contains("ov-calm")', 'stirred');
-  assert.equal(await state(), 'running');
+  await p.soon(`!${calm}`, 'stirred');
+  assert.equal(await play('content'), 'running');
+  // Nobody moves: it comes to rest by itself (after half a minute), not at once.
+  assert.equal(await p.js(calm), false);
+  await p.waitFor(calm, 'at rest after a while', 90000);
+  assert.equal(await play('content'), 'paused');
+});
+
+test('overview: a redraw keeps to its budget per frame: a frame whose first tile took longer draws no second one', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  await toOverview(p);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== undefined)`, 'the screens drawn');
+  // A slow machine (the CPU throttled), so that one tile takes longer than
+  // the budget; then a change that makes every tile in view out of date.
+  await p.b.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+  await p.js('document.getElementById("overview").drawFrames.length = 0');
+  const v0 = await p.js(`${tile('main')}.dataset.drawn`);
+  const wall = '[...document.querySelectorAll("#inspector .insp-sec")].find((d) => d.querySelector("summary").textContent === "Wallpaper")';
+  if (!(await p.js(`${wall}.open`))) await p.click(`${wall}.querySelector("summary")`);
+  await p.waitFor(`${wall}.querySelectorAll('.ctl').length > 3`, 'the Wallpaper group open');
+  await p.click(`[...${wall}.querySelectorAll('.seg button')].find((b) => b.textContent === 'Gradient')`);
+  await p.waitFor(`[...document.querySelectorAll('.ov-tile.ov-screen')].every((b) => b.dataset.drawn !== ${JSON.stringify(v0)})`, 'the screens redrawn');
+  const log = await p.js('document.getElementById("overview").drawFrames.slice()');
+  await p.b.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const slow = log.filter((f) => f.first > 8);
+  assert.ok(slow.length >= 2, `some frames had a slow first tile: ${JSON.stringify(log)}`);
+  assert.ok(slow.every((f) => f.n === 1), `no second tile after the budget was spent: ${JSON.stringify(log)}`);
 });
 
 test('overview: while settings change quickly, each tile is drawn at most once per frame', T, async (t) => {
