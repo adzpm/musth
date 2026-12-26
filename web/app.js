@@ -88,6 +88,8 @@ function buildTop() {
     K.menuAt(fileMenu, m);
   });
   files.append(open, save, exp, fileMenu);
+  for (const b of [open, save, exp]) K.standIn(b, fileMenu);
+  K.standIn(fileMenu, open);
   const page = el('div', 'top-group top-page');
   page.append(K.messagesButton(), helpMenu());
   top.append(el('span', 'brand', 'musth'), theme, el('span', 'top-sep'), files, el('span', 'top-sep'), find, el('span', 'spacer'), K.consoleWidget(), el('span', 'top-sep'), page);

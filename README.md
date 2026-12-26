@@ -178,7 +178,11 @@ The top bar is in groups, and every control in it says what it does:
 In a narrower window the bar gives way in steps and keeps every control:
 the console's short state and the draft mark's words go first, then the
 three file actions fold into a `File` menu, `Send to console` becomes
-`Send`, and `Messages` keeps its bell and count. It fits from 1030 px.
+`Send`, and `Messages` keeps its bell and count; with the draft mark in the
+bar these steps come earlier, and the console's short state then stays in
+its menu. No control is ever drawn over another, and it fits from 1030 px.
+When a step hides a control that has the focus, or the button of an open
+menu, the focus moves to the control that stands in for it.
 - **The page**: `Messages` and `Help`. Messages opens the messages panel:
   every note about the preview, warning and error, newest first, each with
   its kind, what it is about and when it happened (a theme too large to keep

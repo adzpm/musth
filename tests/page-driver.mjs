@@ -148,7 +148,25 @@ function makePage(b, { hold, close, port, problems, broken }) {
     soon: (expr, what) => waitFor(expr, what, 5000),
     // Whether every control of the top bar is inside the window and the bar
     // does not overflow: { over, right } in CSS pixels (both <= 0 to fit).
-    barFit: () => js(`(() => { const t = document.getElementById('top'); const right = Math.max(...[...t.querySelectorAll('button, input, .storage-warn')].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect().right)); return { over: t.scrollWidth - t.clientWidth, right: Math.round(right - innerWidth) }; })()`),
+    barFit: () => js(`(() => {
+      const t = document.getElementById('top');
+      // The bar's controls: buttons, fields and the draft mark (not the
+      // button inside it), as drawn.
+      const all = [...t.querySelectorAll('button, input, .storage-warn')].filter((e) => e.offsetParent && !e.parentElement.closest('.storage-warn'));
+      const boxes = all.map((e) => ({ e, r: e.getBoundingClientRect() }));
+      const right = Math.max(...boxes.map((b) => b.r.right));
+      // Any two that are drawn over each other (by more than half a pixel).
+      const overlaps = [];
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i].r;
+        const b = boxes[j].r;
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const name = (e) => (e.getAttribute('aria-label') || e.textContent || e.className).trim().slice(0, 24);
+        if (x > 0.5 && y > 0.5) overlaps.push(name(boxes[i].e) + ' / ' + name(boxes[j].e) + ' by ' + Math.round(x));
+      }
+      return { over: t.scrollWidth - t.clientWidth, right: Math.round(right - innerWidth), overlaps };
+    })()`),
     // A new window size, as a person resizing the window.
     resize: (width, height = 800) => b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     problems: () => [...problems],

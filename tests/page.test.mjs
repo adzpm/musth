@@ -686,13 +686,28 @@ test('messages.js: a condition replaces itself and goes when it ends; events sta
 const CONNECTED = { state: 'ok', connected: true, adb: true, serial: 'X1', link: 1, active: 'musth-a-really-long-theme-name-here', font: '1', glyphOverrides: {}, settings: {}, installing: null, lastInstall: null };
 const UNAUTHORIZED = { state: 'unauthorized', adb: true, connected: false, message: 'device is unauthorized' };
 
-test('the top bar fits from 1030 px up in every console state, with every control inside the window', T, async (t) => {
+// Widths for the bar: every 5 px from 1030 to 1500, and each step of the
+// bar (where it changes) with the pixels on both sides.
+const BAR_WIDTHS = [...new Set([
+  ...Array.from({ length: 95 }, (_, i) => 1030 + i * 5),
+  ...[1060, 1120, 1200, 1250, 1280, 1360].flatMap((w) => [w - 1, w, w + 1]),
+])].sort((a, b) => a - b);
+
+test('the top bar fits from 1030 px up in every console state: every control inside the window, none drawn over another', { timeout: 600000 }, async (t) => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'musth-page-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const big = await bigTheme(dir);
   const states = {
     'console off': { console: 'off' },
     'WebUSB with Connect': { console: 'usb' },
     'local server, unreachable (an error, a count on Messages)': { console: 'server' },
     'local server, connected, a long theme name': { console: 'server', api: { '/api/console': CONNECTED } },
     'local server, not authorised': { console: 'server', api: { '/api/console': UNAUTHORIZED } },
+    'WebUSB, a theme too large to keep': { console: 'usb', big: true },
+    'local server, not authorised, too large to keep': { console: 'server', api: { '/api/console': UNAUTHORIZED }, big: true },
+    'local server, connected with a long name, too large to keep': { console: 'server', api: { '/api/console': CONNECTED }, big: true },
   };
   for (const [name, o] of Object.entries(states)) {
     // The page asks a connected console for its own fonts and icons, which
@@ -700,15 +715,34 @@ test('the top bar fits from 1030 px up in every console state, with every contro
     const p = await page(t, { ...o, problems: true });
     if (!p) return;
     await p.waitFor('!document.querySelector("#top .console-text") || document.querySelector("#top .console-text").textContent !== "checking…"', 'the console checked');
-    for (const w of [1030, 1060, 1100, 1150, 1190, 1220, 1250, 1270, 1280, 1300, 1360, 1440, 1500]) {
+    if (o.big) {
+      await p.chooseFile('[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Open…")', big);
+      await p.waitFor('!document.querySelector("#top .storage-warn").hidden', 'the too-large mark');
+    }
+    for (const w of BAR_WIDTHS) {
       await p.resize(w);
       const fit = await p.barFit();
-      assert.ok(fit.over <= 0 && fit.right <= 0, `${name} at ${w} px: ${JSON.stringify(fit)}`);
+      assert.ok(fit.over <= 0 && fit.right <= 0 && !fit.overlaps.length, `${name} at ${w} px: ${JSON.stringify(fit)}`);
     }
     // Send (or Connect) and Help are there at the narrowest.
     await p.resize(1030);
     assert.equal(await p.js('Boolean([...document.querySelectorAll("#top button")].find((b) => b.offsetParent && b.textContent.startsWith("Help")))'), true, `${name}: Help`);
   }
+});
+
+test('crossing a step of the bar: an open File menu closes and the focus goes to the buttons; the focus on a hidden button goes to the File menu', T, async (t) => {
+  const p = await page(t, { width: 1270 });
+  if (!p) return;
+  await p.click('#top .file-menu-btn');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the File menu open');
+  await p.resize(1320);
+  await p.soon('!document.querySelector(".pop")', 'the menu closed');
+  const focused = () => p.js('document.activeElement.textContent.trim()');
+  assert.equal(await focused(), 'Open…', 'the focus on the first of the buttons');
+  await p.key('Tab');
+  assert.equal(await focused(), 'Save');
+  await p.resize(1250);
+  await p.soon('document.activeElement === document.querySelector("#top .file-menu-btn")', 'the focus on the File menu');
 });
 
 test('the Console menu by keys on the WebUSB page: Home, End and "Remember this console" as a checkbox item', T, async (t) => {
@@ -851,7 +885,7 @@ test('a theme too large to keep: a standing mark in the bar with Save to a file,
   for (const w of [1030, 1100, 1280, 1500]) {
     await p.resize(w);
     const fit = await p.barFit();
-    assert.ok(fit.over <= 0 && fit.right <= 0, `at ${w} px: ${JSON.stringify(fit)}`);
+    assert.ok(fit.over <= 0 && fit.right <= 0 && !fit.overlaps.length, `at ${w} px: ${JSON.stringify(fit)}`);
   }
   await p.resize(1500);
   // A change, then a reload: the browser asks first.
@@ -862,7 +896,10 @@ test('a theme too large to keep: a standing mark in the bar with Save to a file,
   await p.soon('(async () => (await import("/ui.js")).isDirty())()', 'changed');
   const asked = new Promise((ok) => p.b.on('Page.javascriptDialogOpening', ok));
   await p.b.send('Page.reload');
-  const dialog = await asked;
+  // Asked at once, or the test fails within the short guard.
+  let late;
+  const dialog = await Promise.race([asked, new Promise((r, no) => (late = setTimeout(() => no(new Error('no question before the reload within 5 s')), 5000)))]);
+  clearTimeout(late);
   assert.equal(dialog.type, 'beforeunload');
   await p.b.send('Page.handleJavaScriptDialog', { accept: false });
   assert.equal(await p.state('K.state.theme.name'), 'Bigr', 'still here');

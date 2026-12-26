@@ -443,8 +443,18 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 @media (max-width: 1360px) {
   .storage-text { display: none; }
 }
-@media (max-width: 1280px) {
+@media (max-width: 1400px) {
   .console-text { display: none; }
+}
+/* With the draft mark in the bar the steps come earlier. */
+@media (max-width: 1480px) {
+  .top:has(.storage-warn:not([hidden])) .storage-text { display: none; }
+}
+@media (max-width: 1400px) {
+  .top:has(.storage-warn:not([hidden])) .top-files > .ghost, .top:has(.storage-warn:not([hidden])) .top-files > .mini { display: none; }
+  .top:has(.storage-warn:not([hidden])) .file-menu-btn { display: inline-flex; }
+}
+@media (max-width: 1280px) {
   .top .find { width: 180px; }
   .top-files > .ghost, .top-files > .mini { display: none; }
   .file-menu-btn { display: inline-flex; }
@@ -521,10 +531,13 @@ html[data-editor="failed"] .boot-card { display: none; }
 .menu-check[aria-checked="true"] .menu-checkmark::after { content: "" / ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
 /* What can give way does, before anything is pushed out: the console's
    short state and the draft mark's words are cut with dots. */
-.top > .console { flex-shrink: 1; min-width: 0; }
+.top > .console { flex-shrink: 1; min-width: auto; }
 .console-btn { min-width: 0; flex-shrink: 1; }
+/* While the draft mark stands it says what matters most; the console's
+   short state stays in its menu and its name. */
+.top:has(.storage-warn:not([hidden])) .console-text { display: none; }
 .console-btn .console-text { min-width: 0; flex: 0 1 auto; }
-.top-theme { flex-shrink: 1; min-width: 0; }
+.top-theme { flex-shrink: 0; }
 .storage-warn { flex-shrink: 1; min-width: 0; }
 .storage-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .preview-notes { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
