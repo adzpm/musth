@@ -177,6 +177,9 @@ function deferred() {
 export const TIMEOUTS = { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 };
 // What a stream may hold unread before the device is taken to be flooding it.
 export const MAX_QUEUE = 16 << 20;
+// How long a dropped connection waits for its CLSE packets to go out.
+export const BYE_MS = 300;
+
 // The oldest protocol version adbd speaks (adb.h A_VERSION_MIN).
 export const A_VERSION_MIN = 0x01000000;
 
@@ -197,16 +200,54 @@ export class AdbConnection {
     // Writes go out one packet at a time, header and payload together, so
     // an OKAY from the read loop cannot land between them.
     this.writes = Promise.resolve();
+    this.writing = null;
+    // Settles once the USB side is closed after a drop (at most 2 * BYE_MS):
+    // a new connection to the same device waits for it, or this close
+    // would land on the new one.
+    this.gone = new Promise((resolve) => {
+      this._gone = resolve;
+    });
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
+  // Before closing, each open stream the console knows of is told CLSE, so
+  // adbd closes what it runs for it (a timed-out command keeps no shell
+  // waiting on the console), given at most BYE_MS before the close. A packet
+  // goes out as two transfers, header and payload, so a CLSE written while
+  // one is on its way would land inside it and adbd would read it as that
+  // packet's payload: the CLSE then waits for that packet to end (packets
+  // queued behind it see the error and are not written). With none on its
+  // way it is written at once, before anything the caller does next (the
+  // page's pagehide forgets the device right after). A write that never ends
+  // is a console no longer reading, which a CLSE could not reach either.
   fail(err) {
     if (this.error) return;
     this.error = err;
+    const bye = [...this.streams.values()].filter((s) => s.remote).map((s) => encodePacket(A_CLSE, s.local, s.remote));
     for (const s of this.streams.values()) s._fail(err);
     this.streams.clear();
     this.closed.reject(err);
-    this.io.close().catch(() => {});
+    const close = () => {
+      const t = setTimeout(this._gone, BYE_MS);
+      this.io.close().catch(() => {}).finally(() => {
+        clearTimeout(t);
+        this._gone();
+      });
+    };
+    if (bye.length) {
+      let timer;
+      const ceiling = new Promise((resolve) => {
+        timer = setTimeout(resolve, BYE_MS);
+      });
+      const write = async () => {
+        for (const p of bye) await this.io.write(p);
+      };
+      const sent = (this.writing ? this.writing.then(write) : write()).catch(() => {});
+      Promise.race([sent, ceiling]).finally(() => {
+        clearTimeout(timer);
+        close();
+      });
+    } else close();
     if (this.onclose) this.onclose(err);
   }
 
@@ -233,8 +274,14 @@ export class AdbConnection {
     if (this.error) throw this.error;
     const job = this.writes.then(async () => {
       if (this.error) throw this.error;
-      await this.io.write(encodePacket(command, arg0, arg1, data));
-      if (data.length) await this.io.write(data);
+      // The packet on its way, header to payload (see fail()).
+      this.writing = job.catch(() => {});
+      try {
+        await this.io.write(encodePacket(command, arg0, arg1, data));
+        if (data.length) await this.io.write(data);
+      } finally {
+        this.writing = null;
+      }
     });
     this.writes = job.catch(() => {});
     try {

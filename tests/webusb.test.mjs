@@ -261,6 +261,131 @@ test('a stall times out at its limit, closes the device and leaves nothing pendi
   }
 });
 
+test('a command past its time limit drops the connection as before, and the console is told CLSE first', async () => {
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c = await client(fake);
+    const run = c.exec('hang', { timeout: 100 });
+    await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+    await assert.rejects(run, (e) => e.kind === 'timeout' && /did not answer within/.test(e.message));
+    assert.ok(c.error, 'the connection is dropped, as before');
+    await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
+    assert.equal((fake.hostCloses || []).length, 1, 'the console was told CLSE for the running command');
+    assert.deepEqual(fake.violations, []);
+  }
+});
+
+// A packet is two transfers, header and payload. The CLSE sent on a drop
+// must never land between them: adbd would take it as the payload and be
+// left reading the stream out of step, which no later host could fix.
+test('the CLSE sent on a drop waits for a packet on its way, and is written at once when none is', async () => {
+  const { A_OPEN } = await import('../web/adb.js');
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c = await client(fake);
+    const run = c.exec('hang', { timeout: 60000 });
+    run.catch(() => {});
+    await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+    // The next OPEN's header reaches the console, but the transfer has not
+    // yet come back when the connection is dropped.
+    const write = c.io.write.bind(c.io);
+    let held = null;
+    let release;
+    c.io.write = async (data) => {
+      const r = await write(data);
+      if (!held && data.length === 24 && decodeHeader(data).command === A_OPEN) {
+        held = new Promise((resolve) => (release = resolve));
+        await held;
+      }
+      return r;
+    };
+    const open = c.open('sync:');
+    open.catch(() => {});
+    await waitFor(() => held !== null, 'the OPEN header on its way');
+    c.close();
+    await ticks();
+    assert.equal((fake.hostCloses || []).length, 0, 'no CLSE inside the packet');
+    release();
+    await assert.rejects(run, (e) => e instanceof AdbError);
+    await assert.rejects(open, (e) => e instanceof AdbError);
+    await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
+    assert.deepEqual(fake.violations, [], 'every packet the console got was whole');
+    assert.equal(fake.hostCloses.length, 1, 'the CLSE came after the packet');
+    assert.ok(fake.log.includes(A_OPEN) && fake.log.lastIndexOf(0x45534c43) > fake.log.lastIndexOf(A_OPEN));
+
+    // With nothing on its way, the CLSE is handed to USB before close()
+    // returns, ahead of whatever the caller does next (pagehide's forget).
+    const fake2 = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c2 = await client(fake2);
+    const run2 = c2.exec('hang', { timeout: 60000 });
+    run2.catch(() => {});
+    await waitFor(() => fake2.streams.size === 1, 'the command running on the console');
+    await ticks();
+    const out = [];
+    const write2 = c2.io.write.bind(c2.io);
+    c2.io.write = (data) => {
+      out.push(data.length === 24 ? decodeHeader(data).command : -1);
+      return write2(data);
+    };
+    c2.close();
+    assert.deepEqual(out, [0x45534c43], 'written in close() itself');
+    await assert.rejects(run2, (e) => e instanceof AdbError);
+    await waitFor(() => fake2.device.opened === false, 'the device closed after the CLSE');
+    assert.deepEqual(fake2.violations, []);
+  }
+});
+
+// A console that stopped reading its OUT endpoint cannot take a CLSE
+// either: the drop still closes the device within its ceiling.
+test('a write that never ends does not hold the drop past its ceiling', async () => {
+  const { BYE_MS } = await import('../web/adb.js');
+  const fake = new FakeAdbd({ shell: async () => new Promise(() => {}) });
+  const c = await client(fake);
+  const run = c.exec('hang', { timeout: 60000 });
+  run.catch(() => {});
+  await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+  fake.stallOut = true;
+  fake.outCount = 0;
+  const stuck = c.open('sync:').catch((e) => e);
+  await ticks();
+  const t0 = Date.now();
+  c.close();
+  await assert.rejects(run, (e) => e instanceof AdbError);
+  await waitFor(() => fake.device.opened === false, 'the device closed at the ceiling', 5000);
+  assert.ok(Date.now() - t0 < BYE_MS + 2000, `closed ${Date.now() - t0} ms after the drop`);
+  assert.ok((await stuck) instanceof AdbError);
+  assert.deepEqual(fake.violations, []);
+});
+
+// After a drop the old connection still sends its CLSE and then closes the
+// device. The next action connects again at once; it must wait for that
+// close, or the close would land on the new connection and end it too.
+test('a connection made right after a drop waits for the dropped one to close the device', async () => {
+  const fake = new FakeAdbd({ shell: async () => ({ out: 'Stock\n1\n' }) });
+  // The CLSE takes a while to go out, as a busy console can make it.
+  const out = fake.device.transferOut.bind(fake.device);
+  fake.device.transferOut = async (n, data) => {
+    if (data.byteLength === 24 && new DataView(data.buffer, data.byteOffset, 24).getUint32(0, true) === 0x45534c43) await new Promise((r) => setTimeout(r, 100));
+    return out(n, data);
+  };
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, timeouts: { status: 200 } });
+  try {
+    const first = await t.status();
+    assert.equal(first.state, 'ok', first.message);
+    const answer = fake.shell;
+    fake.shell = async () => new Promise(() => {});
+    assert.equal((await t.status()).state, 'stalled', 'the status command past its limit drops the connection');
+    fake.shell = answer;
+    const next = await t.status();
+    assert.equal(next.state, 'ok', `connected again right after the drop (${next.message || ''})`);
+    assert.equal((fake.hostCloses || []).length, 1, 'the dropped command was told CLSE');
+    assert.equal((await t.status()).state, 'ok', 'and the new connection was not closed under it');
+    assert.deepEqual(fake.violations, []);
+  } finally {
+    t.close();
+  }
+});
+
 test('unplugging mid-transfer fails the transfer and the connection, not the page', async () => {
   const fake = new FakeAdbd({ unplugAfterBytes: 100000 });
   const c = await client(fake);
@@ -447,7 +572,7 @@ for (const shellV2 of [true, false]) test(`send, capture, put back and remove: t
     assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-keep', 'musth-one', 'musth-two']);
     s = await t.status();
     assert.deepEqual(s.previous, { active: 'Stock', font: '2' });
-    // Capture: the frontend's capture tool, then pulled.
+    // Capture: the frontend's capture tool, then read back as hex text.
     const shot = await t.capture();
     assert.equal(shot.type, 'image/png');
     assert.deepEqual([...new Uint8Array(await shot.arrayBuffer()).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
@@ -542,6 +667,29 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
     assert.equal(storage.getItem('musth.console.v1:CONSOLE42'), null);
     t.close();
   } finally {
+    await con.cleanup();
+  }
+});
+
+test('an install past its time limit keeps the pending note, as on main: the answer was lost, not refused', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+  const con = await scratchConsole({ themes: ['Stock'] });
+  try {
+    const storage = memoryStorage();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    // unzip waits at its gate past the install's time limit.
+    await writeFile(con.p('slow'), '');
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /did not answer within/.test(e.message));
+    assert.equal((JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')) || {}).pending, 'musth-lost', 'the answer was lost, not refused');
+    // The script goes on and finishes; the next status records the theme as sent from here.
+    await writeFile(con.p('go'), '');
+    await con.done();
+    assert.deepEqual(await con.ls('theme'), ['Stock', 'musth-lost']);
+    const st = await t.status();
+    assert.deepEqual(st.installed, ['musth-lost']);
+    t.close();
+  } finally {
+    // The gate opens whatever happened, so a failure cannot leave unzip waiting.
+    await writeFile(con.p('go'), '');
     await con.cleanup();
   }
 });
@@ -1025,4 +1173,46 @@ test('a preview page (server.py --no-console) offers no console at all, not even
   assert.equal(t.kind, 'off');
   assert.match(t.unavailableText, /switched off/);
   assert.equal(pickTransport(doc('__MUSTH_' + 'TOKEN__'), fakeUsb([])).kind, 'usb');
+});
+
+// A file the scripts leave in /tmp (the screenshot) is read back as hex text
+// with a cap, on both transports (readTmp in the rules), decoded the same
+// way as the local server decodes it, and cut off past the cap when a
+// console prints more; nothing is pulled as a path.
+test('capture: read as capped hex text and decoded as the local server decodes it', async () => {
+  const R = makeRules(RULES);
+  const V = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'hex-decode.json'), 'utf8'));
+  for (const c of V.cases) {
+    if ('hex' in c) assert.equal(Buffer.from(R.decodeHex(c.text, c.limit)).toString('hex'), c.hex, c.name);
+    else assert.throws(() => R.decodeHex(c.text, c.limit), new RegExp(c.error), c.name);
+  }
+  // The cap holds the largest screenshot as od prints it, and not much more.
+  const lines = Math.ceil(R.shotLimit / 16);
+  assert.ok(R.hexCap(R.shotLimit) >= `${R.shotLimit}\r\n`.length + lines * (16 * 3 + 2));
+  assert.ok(R.hexCap(R.shotLimit) < 3.2 * R.shotLimit);
+  for (const shellV2 of [true, false]) {
+    let asked = 0;
+    let removed = 0;
+    const fake = new FakeAdbd({
+      shellV2,
+      shell: async (cmd) => {
+        const done = shellV2 ? '' : `${RULES.exitMarker}0\n`;
+        if (cmd.includes('od -An -v')) {
+          asked++;
+          // The size is checked against the shot limit on the console,
+          // before od starts (see musth/console.py's tests for the script).
+          assert.ok(cmd.includes(R.script('readTmp', { path: R.shotFile, limit: String(R.shotLimit) })), cmd);
+          // A console that prints far more than a screenshot can be.
+          return { out: `${R.shotLimit}\n` + ' 89'.repeat(1 << 22) + done, code: 0 };
+        }
+        if (cmd.includes('rm -f') && !cmd.includes('mufbset')) removed++;
+        return { out: done, code: 0 };
+      },
+    });
+    const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES });
+    await assert.rejects(t.capture(), new RegExp(RULES.exitCodes['14']), shellV2 ? 'shell protocol' : 'plain shell');
+    assert.equal(asked, 1);
+    assert.ok(removed >= 1, 'the copy is removed even so');
+    t.close();
+  }
 });
