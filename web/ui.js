@@ -915,6 +915,14 @@ export function standIn(control, other) {
   standIns.set(control, other);
 }
 const shown = (e) => Boolean(e && e.isConnected && e.offsetParent);
+// The browser may let go of a control's focus as soon as it is hidden,
+// before the resize is told: the last control that had it is kept.
+let lastFocus = null;
+document.addEventListener('focusin', (e) => (lastFocus = e.target));
+// Focus that leaves a control still on screen was moved by the person.
+document.addEventListener('focusout', (e) => {
+  if (e.target === lastFocus && shown(e.target)) lastFocus = null;
+});
 addEventListener('resize', () => {
   if (popAnchor && !shown(popAnchor)) {
     const to = standIns.get(popAnchor);
@@ -922,8 +930,8 @@ addEventListener('resize', () => {
     if (shown(to)) to.focus();
     return;
   }
-  const a = document.activeElement;
-  if (a && a !== document.body && !shown(a) && shown(standIns.get(a))) standIns.get(a).focus();
+  const a = document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus;
+  if (a && !shown(a) && shown(standIns.get(a))) standIns.get(a).focus();
 });
 
 // A small panel opened by a named button that is not a menu (a dialog that
