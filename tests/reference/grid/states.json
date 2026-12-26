@@ -1,6 +1,14 @@
 {
- "comment": "What each capture in captures/ shows, as the console showed it (muOS 2606.0, 640x480, Content Grid Mode off, Friendly Folder Names on, Folder Item Count off, screen titles and the clock on, the console's Bluetooth and Wi-Fi icons on): a folder named Musth Grid Test holding the preview's sixteen folders, empty, shown as the content grid of the theme. themes/ holds the theme files the captures were exported from (Mustard, Frost and Noir as bundled, and five with their grid changed); pictures/ the cells' pictures the console showed from those archives. tests/reference-grid.test.mjs draws each state with the exact engine and compares it with its capture.",
+ "comment": "What each capture in captures/ shows, as the console showed it (muOS 2606.0, 640x480, Content Grid Mode off, Friendly Folder Names on, Folder Item Count off, screen titles and the clock on, the console's Bluetooth and Wi-Fi icons on as the radios stood, its battery at 100 %): a folder named Musth Grid Test holding the preview's sixteen folders, empty, shown as the content grid of the theme. themes/ holds the theme files the captures were exported from (Mustard, Frost and Noir as bundled, and five with their grid changed); pictures/ the cells' pictures the console showed from those archives. tests/reference-grid.test.mjs draws each state with the exact engine and compares it with its capture.",
  "title": "Musth Grid Test",
+ "battery": "100%",
+ "batteryComment": "The battery reading the console showed in every capture. It is blanked with the battery icon, but the frame draws it at that width: the status row is laid out from the right, so the percentage's width places the Bluetooth and Wi-Fi icons, which are compared.",
+ "radios": {
+  "bluetooth": "normal",
+  "network": "connected",
+  "signal": 50
+ },
+ "radiosComment": "The radios the console had in every capture: Bluetooth on but not connected (so it drew bluetooth_normal in the status normal colour), Wi-Fi connected with a signal between 45 and 69 % (band 50, so it drew network_active with its recolour weakened to 183 of 255). The frame draws them so (render.js radioIcon); the theme sets their colours, the console's radios which ones show.",
  "themesComment": "Per theme, its states: key and count are the D-pad moves from the first folder (the window of rows follows them as on the console), focus the folder they end on.",
  "themes": {
   "mustard": {
@@ -10,24 +18,22 @@
      "key": "right",
      "count": 0,
      "focus": 0,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     },
     "folder-right7": {
      "key": "right",
      "count": 7,
      "focus": 7,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     }
    }
@@ -43,8 +49,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     },
     "namebar-homebrew": {
@@ -55,8 +60,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     },
     "folder-right9-namebar-nes": {
@@ -67,8 +71,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     }
    }
@@ -84,8 +87,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     }
    }
@@ -101,8 +103,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     },
     "nes-cut": {
@@ -113,8 +114,7 @@
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 48],
-      ["battery", 529, 0, 90, 48],
-      ["status", 478, 0, 51, 48]
+      ["battery", 529, 0, 90, 48]
      ]
     }
    }
@@ -161,12 +161,11 @@
      "key": "right",
      "count": 0,
      "focus": 0,
-     "any": 4,
+     "any": 5,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     }
    }
@@ -178,12 +177,11 @@
      "key": "right",
      "count": 0,
      "focus": 0,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     }
    }
@@ -195,60 +193,55 @@
      "key": "right",
      "count": 0,
      "focus": 0,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     },
     "own-gameboy-focused": {
      "key": "right",
      "count": 1,
      "focus": 1,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     },
     "own-homebrew-focused": {
      "key": "right",
      "count": 5,
      "focus": 5,
-     "any": 1,
+     "any": 2,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     },
     "long-name-nes": {
      "key": "right",
      "count": 9,
      "focus": 9,
-     "any": 20,
+     "any": 21,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     },
     "long-name-snes": {
      "key": "right",
      "count": 10,
      "focus": 10,
-     "any": 29,
+     "any": 30,
      "over": 0,
      "blank": [
       ["clock", 21, 0, 85, 40],
-      ["battery", 529, 0, 90, 40],
-      ["status", 478, 0, 51, 40]
+      ["battery", 529, 0, 90, 40]
      ]
     }
    }
@@ -256,13 +249,12 @@
  },
  "masks": {
   "clock": "the console's clock, the time of the capture",
-  "battery": "the console's battery reading",
-  "status": "the console's Bluetooth and Wi-Fi icons, on because its radios were; the console draws them 3 px (Bluetooth) and 9 px (Wi-Fi) left of where the frame puts them, a known difference of the preview, so they are left out until the preview is fixed"
+  "battery": "the console's battery reading"
  },
  "masksComment": "Every box is worked out from the engine's parts by tools/reference-grid.mjs and pinned below as numbers (id, x, y, width, height); the test uses those numbers. Each box is blanked with one flat colour in the committed capture and left out of the comparison.",
  "countsComment": "For each state, any is the number of pixels that differ from the capture, and over the number that differ by more than two levels in a channel, as measured; the test asserts both exactly.",
  "remainders": {
-  "mustard": "One pixel one level off in the screen title.",
+  "mustard": "One pixel one level off in the screen title and one at the edge of the Wi-Fi icon.",
   "frost": "Pixels one level off where text is blended over Frost's dithered background gradient (the title, the counter and the footer hints).",
   "frost-top": "As Frost.",
   "frost-narrow": "As Frost.",
