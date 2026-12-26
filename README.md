@@ -382,8 +382,14 @@ The rules:
   install's own answer, each asset copy and the screenshot are written
   inside a folder that the script removes and makes afresh, root's alone
   (`mkdir -m 700`, which refuses anything in its way, a link included).
-  When that folder cannot be made, the answer is simply not kept, and a
-  capture or an asset read fails with a message.
+  Nothing is removed recursively: what is at one of those names goes only
+  as a name (a file, a link, a FIFO) or, in a folder of root's own, as its
+  one known file and then the empty folder. A folder someone else left at
+  one of those names is never walked into: until it is removed or the
+  console restarts, captures fail with a message that says so, the
+  console's own fonts and icons are not read (the preview shows its
+  stand-ins and says they were not read), and installs still go through
+  without keeping their answer.
 - **A lost answer is settled once the console has finished.** If the answer
   to an install does not arrive (a time limit, a pulled cable, a closed page
   that comes back), the page says so and that it will wait. The note is

@@ -4,6 +4,7 @@ import configparser
 import http.client
 import io
 import json
+import re
 import os
 import shutil
 import signal
@@ -850,6 +851,13 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 p = sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True)
                 self.assertEqual(p.returncode, 0, f"{planted}: {p.stderr}")
                 self.assert_untouched(target, folder, planted)
+                if planted == "folder":
+                    # A folder holding anything more is left alone, never
+                    # walked into: the answer is simply not kept.
+                    self.assertEqual(os.listdir(q), ["inside"], planted)
+                    self.assertIsNone(self.status_of()["lastInstall"], planted)
+                    shutil.rmtree(q)
+                    continue
                 self.assertTrue(os.path.isdir(q) and not os.path.islink(q), planted)
                 self.assertEqual(os.listdir(q), ["answer"], planted)
                 with open(os.path.join(q, "answer")) as f:
@@ -911,7 +919,9 @@ class ConsoleScriptsInShell(unittest.TestCase):
         for victim in (folder, target):
             with self.subTest(victim=os.path.basename(victim)):
                 copy, spot = in_tmp(self.cmod.asset_file("font-default"))
-                env = self.shim("od", f"ln -s '{victim}' '{spot}' 2>/dev/null")
+                # A racer without root cannot write inside root's folder: it
+                # plants only where the name is free.
+                env = self.shim("od", f"[ -e '{spot}' ] || [ -L '{spot}' ] || ln -s '{victim}' '{spot}' 2>/dev/null")
                 cmd = self.cmod.script("asset", fixed={"fontDir": fonts}, asset="font-default", copy=self.cmod.asset_file("font-default")).replace("/tmp/musth-", self.tmp + "/musth-")
                 p = sh(cmd, env=env, timeout=20, text=True)
                 self.assertEqual((p.returncode, p.stdout.strip()), (0, "ttf"), p.stderr)
@@ -924,7 +934,7 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 # The capture tool writes where it is told.
                 shot, spot = in_tmp(self.cmod.SHOT)
                 tool = os.path.join(self.tmp, "bin", "capture")
-                self.write(tool, f"#!/bin/sh\nln -s '{victim}' '{spot}' 2>/dev/null\nprintf '\\211PNG' > \"$2\"\n".encode())
+                self.write(tool, f"#!/bin/sh\n[ -e '{spot}' ] || [ -L '{spot}' ] || ln -s '{victim}' '{spot}' 2>/dev/null\nprintf '\\211PNG' > \"$2\"\n".encode())
                 os.chmod(tool, 0o755)
                 cmd = self.cmod.script("shot", shot=self.cmod.SHOT).replace("/opt/muos/frontend/mufbset", tool).replace("/tmp/musth-", self.tmp + "/musth-")
                 p = sh(cmd, timeout=20, text=True)
@@ -936,6 +946,121 @@ class ConsoleScriptsInShell(unittest.TestCase):
                 sh(self.cmod.script("rmTmp", path=self.cmod.SHOT).replace("/tmp/musth-", self.tmp + "/musth-"))
                 self.assertFalse(os.path.lexists(spot), "rmTmp removes the capture and its folder")
                 shutil.rmtree(os.path.join(self.tmp, "bin"))
+
+    def plant(self, name, kind, target, folder):
+        """Put one kind of thing at a fixed name before a script runs."""
+        if kind == "link to a folder":
+            os.symlink(folder, name)
+        elif kind == "link to a file":
+            os.symlink(target, name)
+        elif kind == "fifo":
+            os.mkfifo(name)
+        elif kind == "leftover":
+            os.makedirs(name)
+            self.write(os.path.join(name, os.path.basename(self._known)), b"old copy")
+        elif kind == "folder holding more":
+            os.makedirs(name)
+            self.write(os.path.join(name, "other"), b"not ours")
+        elif kind == "folder holding links":
+            os.makedirs(name)
+            os.symlink(target, os.path.join(name, os.path.basename(self._known)))
+            os.symlink(folder, os.path.join(name, "sub"))
+
+    def test_what_is_planted_at_the_asset_and_capture_folders_before_a_run_is_never_written_through(self):
+        """Fails with the folders made by mkdir -p over what is there (the
+        copy and the capture then go into a folder linked at that name).
+        A link, a FIFO or a leftover of our own is removed as a name or as
+        its one known file and folder; a folder holding anything more is
+        left alone, never walked into, and the run fails with exit 17."""
+        fonts = os.path.join(self.tmp, "fonts")
+        os.makedirs(fonts)
+        font = b"\x00\x01\x00\x00" + bytes(range(256)) * 4
+        self.write(os.path.join(fonts, "Noto Sans.ttf"), font)
+        tool = os.path.join(self.tmp, "capture")
+        self.write(tool, b"#!/bin/sh\nprintf '\\211PNG' > \"$2\"\n")
+        os.chmod(tool, 0o755)
+        runs = {
+            "asset": (self.cmod.asset_file("font-default"), font, lambda: self.cmod.script("asset", fixed={"fontDir": fonts}, asset="font-default", copy=self.cmod.asset_file("font-default"))),
+            "capture": (self.cmod.SHOT, b"\x89PNG", lambda: self.cmod.script("shot", shot=self.cmod.SHOT).replace("/opt/muos/frontend/mufbset", tool)),
+        }
+        for what, (path, data, script) in runs.items():
+            local = path.replace("/tmp/musth-", self.tmp + "/musth-")
+            spot = os.path.dirname(local)
+            self._known = local
+            for kind in ("link to a folder", "link to a file", "fifo", "leftover", "folder holding more", "folder holding links"):
+                with self.subTest(what=what, kind=kind):
+                    target, folder = self.victims()
+                    self.plant(spot, kind, target, folder)
+                    p = sh(script().replace("/tmp/musth-", self.tmp + "/musth-"), timeout=20, text=True)
+                    self.assert_untouched(target, folder, f"{what}, {kind}")
+                    if kind.startswith("folder holding"):
+                        self.assertEqual(p.returncode, 17, f"{what}, {kind}: {p.stderr}")
+                        self.assertTrue(os.path.isdir(spot) and not os.path.islink(spot))
+                        # In a folder of our own only the known name goes (a
+                        # link is removed, never followed); the rest is left.
+                        self.assertEqual(sorted(os.listdir(spot)), ["other"] if kind == "folder holding more" else ["sub"], "left alone")
+                        shutil.rmtree(spot)
+                        continue
+                    self.assertEqual(p.returncode, 0, f"{what}, {kind}: {p.stderr}")
+                    self.assertTrue(os.path.isdir(spot) and not os.path.islink(spot), f"{what}, {kind}")
+                    with open(local, "rb") as f:
+                        self.assertEqual(f.read(), data, f"{what}, {kind}")
+                    sh(self.cmod.script("rmTmp", path=path).replace("/tmp/musth-", self.tmp + "/musth-"))
+                    self.assertFalse(os.path.lexists(spot), f"{what}, {kind}: rmTmp removes the file and its folder")
+
+    def test_readtmp_refuses_a_file_whose_folder_is_a_link(self):
+        """Fails without readTmp's folder check: a link planted at the
+        capture's folder name, to a folder holding a screen.png, was read."""
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        self.write(os.path.join(elsewhere, os.path.basename(self.cmod.SHOT)), b"\x89PNG not the console's screen")
+        local = self.cmod.SHOT.replace("/tmp/musth-", self.tmp + "/musth-")
+        os.symlink(elsewhere, os.path.dirname(local))
+        cmd = self.cmod.script("readTmp", path=self.cmod.SHOT, limit="1000").replace("/tmp/musth-", self.tmp + "/musth-")
+        p = sh(cmd, timeout=20, text=True)
+        self.assertEqual((p.returncode, p.stdout), (13, ""))
+        # rmTmp leaves the link's folder and what is in it alone.
+        sh(self.cmod.script("rmTmp", path=self.cmod.SHOT).replace("/tmp/musth-", self.tmp + "/musth-"))
+        self.assertEqual(os.listdir(elsewhere), [os.path.basename(self.cmod.SHOT)])
+
+    def test_the_clean_up_of_an_interrupted_read_goes_name_by_name_for_the_listed_assets_only(self):
+        """Each listed asset's leftover (its known file, then its empty folder,
+        and an old flat copy) goes; a folder at a name the rules do not list,
+        or one holding anything more, is left alone."""
+        names = self.cmod.RULES["assets"]["names"]
+        loop = re.search(r"for n in ([a-z0-9 -]+); do", self.cmod.RULES["scripts"]["asset"]).group(1).split()
+        self.assertEqual(loop, names, "the clean-up names exactly the assets the rules list")
+        local = lambda name: self.cmod.asset_file(name).replace("/tmp/musth-", self.tmp + "/musth-")
+        for name in names[:3]:
+            os.makedirs(os.path.dirname(local(name)))
+            self.write(local(name), b"left by an interrupted read")
+            self.write(os.path.join(self.tmp, f"musth-asset-{name}.bin"), b"an older flat copy")
+        busy = os.path.dirname(local(names[3]))
+        os.makedirs(busy)
+        self.write(os.path.join(busy, "other"), b"not ours")
+        other = os.path.join(self.tmp, "musth-asset-unlisted")
+        os.makedirs(other)
+        self.write(os.path.join(other, "copy.bin"), b"not listed")
+        cmd = self.cmod.script("asset", fixed={"fontDir": os.path.join(self.tmp, "nofonts")}, asset=names[4], copy=self.cmod.asset_file(names[4])).replace("/tmp/musth-", self.tmp + "/musth-")
+        sh(cmd, timeout=20)
+        left = sorted(n for n in os.listdir(self.tmp) if n.startswith("musth-asset-"))
+        self.assertEqual(left, sorted([os.path.basename(busy), "musth-asset-unlisted", os.path.basename(os.path.dirname(local(names[4])))]))
+        self.assertEqual(os.listdir(busy), ["other"])
+        self.assertEqual(os.listdir(other), ["copy.bin"])
+
+    @unittest.skipUnless(shutil.which("unzip"), "unzip not installed")
+    def test_a_folder_holding_anything_at_the_lock_name_is_left_alone_and_the_install_says_so(self):
+        """An empty folder there is removed (the shared vectors); one holding
+        anything is never walked into: the install refuses with 17."""
+        self.console_files()
+        lock = self.fixed()["installLock"]
+        os.makedirs(lock)
+        self.write(os.path.join(lock, "other"), b"not ours")
+        p = sh(self.install_cmd("musth-v", self.upload()), timeout=20, text=True)
+        self.assertEqual(p.returncode, 17, p.stderr)
+        self.assertEqual(os.listdir(lock), ["other"])
+        self.assertEqual(os.listdir(self.T), [])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "musth-upload-0a1b2c3d.muxthm")), "the upload removed")
 
     def test_install_and_apply_survive_a_hangup(self):
         """A pulled cable hangs up the shell; the scripts ignore SIGHUP."""
