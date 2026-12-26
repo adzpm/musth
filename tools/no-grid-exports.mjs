@@ -13,13 +13,16 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export async function exportHashes(web) {
+// `asLists`: export every theme with its content grid taken out (the three
+// variants that have one since main export as lists then, which is what
+// main exported for them).
+export async function exportHashes(web, { asLists = false } = {}) {
   const { pictureOps } = await import('./picture-ops.mjs');
   web = resolve(web);
   // pictureOps writes each archive file as "path size hash" (hash: the first
   // 16 hex digits of its SHA-256), or "path = type picture" for a drawn
   // picture; both say what the file holds.
-  const ops = await pictureOps(web);
+  const ops = await pictureOps(web, asLists ? { mapTheme: ({ contentGrid, ...rest }) => rest } : {});
   const { pictureThemes } = await import('./picture-exports.mjs');
   const names = new Set((await pictureThemes(web)).map(([n]) => n));
   const out = {};

@@ -13,7 +13,10 @@ import { normalize, schemeFiles, parseIni, layout, col, SLOTS } from '../web/sch
 import {
   SYSTEMS, KIND_ICON, DEFAULT_TILE, tileFiles, tileFor, tileNameProblem, cleanOwnTiles, isOwnTilePng, ownTileFor,
   MAX_OWN_TILES, OWN_TILE_SIDE, MAX_OWN_TILE_BYTES, gridCells, gridMove, isCarousel, PREVIEW_FOLDERS,
+  pictureFor, catalogueLookup, ownTileClash, ownPictureKind, dataUrlBytes, BLANK_SVG, sameFileKey,
 } from '../web/tiles.js';
+import { GROUPS } from '../web/defs.js';
+import { MIN_PICTURE, MIN_TILE } from '../web/scheme.js';
 import { BI } from '../web/icons/bootstrap.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +56,7 @@ function png(w, h) {
 globalThis.__zlib = await import('node:zlib');
 
 test('a theme that keeps its lists writes no grid anywhere, and saves without it', LIMIT, async () => {
-  for (const v of ['1-paper', '2-mustard', '3-noir', '5-marquee']) {
+  for (const v of ['1-paper', '4-rail', '5-marquee', '7-orbit', '8-ledger', '9-amber']) {
     const t = normalize(await variant(v));
     assert.equal(t.contentGrid.layout, 'list');
     assert.equal(layout(t).cgrid, null);
@@ -67,7 +70,9 @@ test('a theme that keeps its lists writes no grid anywhere, and saves without it
 test('themes without the grid export exactly what main exported before it (recorded at main)', LIMIT, async () => {
   const want = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'no-grid-exports.json'), 'utf8'));
   const { exportHashes, digest } = await import('../tools/no-grid-exports.mjs');
-  const got = await exportHashes(join(root, 'web'));
+  // Mustard, Noir and Frost have a grid now; with it taken out they are what
+  // main exported, so the grid is all the switch adds.
+  const got = await exportHashes(join(root, 'web'), { asLists: true });
   assert.deepEqual(Object.keys(got).sort(), Object.keys(want.themes).sort());
   for (const [name, lines] of Object.entries(got)) {
     assert.equal(lines.length, want.themes[name].files, `${name}: number of files`);
@@ -141,7 +146,7 @@ test('labels: one column of centred labels without pictures, in muxapp.ini too w
   assert.equal(g.CELL_FOCUS_IMAGE_ALPHA, '0');
   assert.equal(g.CELL_DEFAULT_TEXT_ALPHA, '255');
   assert.equal(g.NAVIGATION_TYPE, '0');
-  assert.deepEqual(tileFiles(t), [], 'no pictures with labels');
+  assert.ok(tileFiles(t).every((f) => f.blank), 'no pictures with labels but the transparent focused one');
   assert.ok(!('640x480/scheme/muxapp.ini' in schemeFiles(t)));
   const apps = normalize({ ...base, contentGrid: { layout: 'labels', apps: true } });
   // Applications get the same grid, and nothing else.
@@ -208,19 +213,70 @@ test('the pictures: where they are written, which names, own pictures in place o
   assert.deepEqual(tileFiles(normalize({ contentGrid: { layout: 'tiles', builtin: false } })).map((f) => f.file), ['catalogue/Folder/grid/default.png', 'catalogue/Folder/grid/default_focused.png', 'catalogue/Collection/grid/default.png', 'catalogue/Collection/grid/default_focused.png']);
   // Own pictures: one for a system replaces its built-in tile (whatever the
   // case typed); "default" replaces both defaults; a folder name adds one.
-  // Own pictures have no focused picture (the console uses the normal one).
+  // Each has its focused copy, the same picture.
   const own = normalize({ contentGrid: { layout: 'tiles', own: { 'nintendo game boy': png(30, 20), DEFAULT: png(20, 20), 'My Hacks': png(16, 16) } } });
   const of = tileFiles(own);
   const by = Object.fromEntries(of.map((f) => [f.file, f]));
   assert.ok(by['catalogue/Folder/grid/nintendo game boy.png'].own);
   assert.ok(!by['catalogue/Folder/grid/Nintendo Game Boy.png']);
-  assert.ok(!by['catalogue/Folder/grid/nintendo game boy_focused.png']);
-  assert.ok(!by['catalogue/Folder/grid/Nintendo Game Boy_focused.png'], 'the built-in focused picture would win the focused lookup');
+  assert.ok(!by['catalogue/Folder/grid/Nintendo Game Boy_focused.png']);
+  assert.equal(by['catalogue/Folder/grid/nintendo game boy_focused.png'].own, own.contentGrid.own['nintendo game boy']);
   assert.ok(by['catalogue/Folder/grid/DEFAULT.png'] === undefined);
-  assert.ok(by['catalogue/Folder/grid/default.png'].own && by['catalogue/Collection/grid/default.png'].own);
-  assert.ok(!by['catalogue/Folder/grid/default_focused.png'] && !by['catalogue/Collection/grid/default_focused.png']);
-  assert.ok(by['catalogue/Folder/grid/My Hacks.png'].own);
-  assert.equal(of.length, 2 * (SYSTEMS.length - 1) + 2 + 1 + 1);
+  for (const c of ['Folder', 'Collection']) {
+    assert.equal(by[`catalogue/${c}/grid/default.png`].ownName, 'DEFAULT');
+    assert.equal(by[`catalogue/${c}/grid/default_focused.png`].own, own.contentGrid.own.DEFAULT);
+  }
+  assert.ok(by['catalogue/Folder/grid/My Hacks.png'].own && by['catalogue/Folder/grid/My Hacks_focused.png'].own);
+  assert.equal(of.length, 2 * (SYSTEMS.length - 1) + 4 + 2 + 2);
+});
+
+test("your own picture shows on the focused cell too, by the console's focused lookup", LIMIT, () => {
+  // The focused lookup tries <folder>_focused, <system>_focused and
+  // default_focused before it falls back to the normal picture, so an own
+  // picture needs its own focused copy.
+  const t = normalize({ contentGrid: { layout: 'tiles', own: { Homebrew: png(20, 20), 'Game Boy': png(20, 20), 'Nintendo Game Boy Advance': png(20, 20) } } });
+  const focusedOf = (folder, system) => pictureFor(t, folder, system, true).entry;
+  const hb = focusedOf('Homebrew', '');
+  assert.equal(hb.file, 'catalogue/Folder/grid/Homebrew_focused.png');
+  assert.equal(hb.own, t.contentGrid.own.Homebrew);
+  assert.equal(focusedOf('Game Boy', 'Nintendo Game Boy').file, 'catalogue/Folder/grid/Game Boy_focused.png', 'not the built-in Game Boy tile');
+  assert.equal(focusedOf('GBA', 'Nintendo Game Boy Advance').file, 'catalogue/Folder/grid/Nintendo Game Boy Advance_focused.png');
+  assert.ok(focusedOf('GBA', 'Nintendo Game Boy Advance').own, 'not the default');
+  // A drawn tile's focused copy, and the default's.
+  assert.equal(focusedOf('gb', 'Nintendo Game Boy').file, 'catalogue/Folder/grid/Nintendo Game Boy_focused.png');
+  assert.equal(focusedOf('Unknown', '').file, 'catalogue/Folder/grid/default_focused.png');
+  // What the lookup does with no focused copy of an own picture: the default's.
+  const theme = tileFiles(t).filter((f) => f.catalogue === 'Folder' && !(f.own && f.focused)).map((f) => f.file.slice('catalogue/Folder/grid/'.length));
+  assert.equal(catalogueLookup({ theme }, 'Homebrew_focused', '', 'default_focused').file, 'default_focused.png');
+});
+
+test("labels: the focused cell shows nothing, whatever the console's catalogue holds", LIMIT, async () => {
+  const labels = normalize({ contentGrid: { layout: 'labels', apps: true } });
+  const files = tileFiles(labels);
+  assert.deepEqual(files.map((f) => f.file), ['catalogue/Folder/grid/default_focused.svg', 'catalogue/Collection/grid/default_focused.svg', 'catalogue/Application/grid/default_focused.svg']);
+  assert.deepEqual(tileFiles(normalize({ contentGrid: { layout: 'labels' } })).map((f) => f.catalogue), ['Folder', 'Collection']);
+  // The transparent picture renders, the console's way, to nothing at all.
+  const { renderSvg } = await import('../web/exact/plutovg.js');
+  const { rebuildSvg } = await import('../web/svg-rebuild.js');
+  for (const text of [BLANK_SVG, rebuildSvg(BLANK_SVG).svg]) {
+    const px = renderSvg(text, 450, 27);
+    assert.ok(px && px.w === 450 && px.h === 27);
+    assert.ok(px.data.every((v, i) => i % 4 !== 3 || v === 0), 'every pixel transparent');
+  }
+  const theme = files.filter((f) => f.catalogue === 'Folder').map((f) => f.file.slice('catalogue/Folder/grid/'.length));
+  const focused = (card, sources = { theme, card }) => catalogueLookup(sources, 'Arcade_focused', 'Arcade_focused', 'default_focused') || catalogueLookup(sources, 'Arcade', 'Arcade', 'default');
+  // Without it, a normal picture in the console's catalogue would show on focus.
+  assert.deepEqual(focused(['Arcade.png'], { theme: [], card: ['Arcade.png'] }), { where: 'card', file: 'Arcade.png' });
+  // With it: the theme's transparent picture, before every PNG of the card,
+  // named or not, and before the card's own default.
+  for (const card of [['Arcade.png'], ['Arcade_focused.png'], ['640x480/Arcade_focused.png'], ['default_focused.svg'], ['default.png'], []]) {
+    assert.deepEqual(focused(card), { where: 'theme', file: 'default_focused.svg' }, card.join());
+  }
+  // Only an SVG the card names after the folder or system comes first.
+  assert.deepEqual(focused(['Arcade_focused.svg']), { where: 'card', file: 'Arcade_focused.svg' });
+  // The export writes it as it is, and the command line can.
+  const entries = schemeFiles(labels);
+  assert.ok(entries);
 });
 
 test('name matching: the folder name (cut at its last dot) first, then the system, then the default, without regard to case', LIMIT, () => {
@@ -232,15 +288,36 @@ test('name matching: the folder name (cut at its last dot) first, then the syste
   assert.equal(tileFor(t, 'Homebrew', '').name, DEFAULT_TILE, 'then the default');
   assert.equal(tileFor(t, 'Dr. Who', '').name, 'Dr', 'the folder name is cut at its last dot');
   assert.equal(tileFor(t, 'Game  Boy', '').name, DEFAULT_TILE, 'spaces are not dropped');
+  assert.equal(tileFor(t, 'GAME BOY', '').name, 'Game Boy');
+  assert.equal(tileFor(normalize({ contentGrid: { layout: 'tiles', own: { 'Pokémon': png(8, 8) } } }), 'POKÉMON', '').name, DEFAULT_TILE, 'the console folds case in ASCII only');
   // Every preview folder finds the picture the console would.
   const plain = normalize({ contentGrid: { layout: 'tiles' } });
   for (const [folder, system] of PREVIEW_FOLDERS) assert.equal(tileFor(plain, folder, system).name, system || DEFAULT_TILE, folder);
   assert.deepEqual(ownTileFor({ Arcade: 'x' }, 'ARCADE'), ['Arcade', 'x']);
+  // The preview's folders: assigned as muOS assigns them (the folder name in
+  // lower case without spaces, -, _ or +, among the systems' friendly names),
+  // shown under their friendly names, in the order Explore sorts them.
+  const shown = PREVIEW_FOLDERS.map(([, , n]) => n);
+  assert.deepEqual(shown, [...shown].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  assert.deepEqual(PREVIEW_FOLDERS.filter(([f, , n]) => f !== n).map(([f, , n]) => [f, n]), [['NES', 'Nintendo Entertainment System'], ['SNES', 'Nintendo Super Entertainment System'], ['Dreamcast', 'SEGA Dreamcast']]);
 });
 
 test('names of own pictures: what the SD card and the console allow', LIMIT, () => {
   for (const ok of ['Game Boy', 'default', 'PICO-8', 'RPG Maker 2000 - 2003', 'Ünïcode folder', 'a']) assert.equal(tileNameProblem(ok), '', ok);
   for (const bad of ['', ' lead', 'trail ', 'a/b', 'a\\b', 'a:b', 'a*b', 'a?b', 'a"b', 'a<b', 'a>b', 'a|b', 'x\u0001', 'Dr. Who', '.hidden', 'Arcade_focused', 'x'.repeat(65)]) assert.notEqual(tileNameProblem(bad), '', JSON.stringify(bad));
+  // C1 controls, bidi controls, zero-width marks and lone surrogates.
+  for (const bad of ['a\u0085b', 'a\u009fb', 'a\u202eb', 'a\u2066b', 'a\u200bb', 'a\ufeffb', 'a\ud800b', 'a\udc00', '\ud83d']) assert.notEqual(tileNameProblem(bad), '', JSON.stringify(bad));
+  assert.equal(tileNameProblem('Game \ud83c\udfae'), '', 'a whole surrogate pair is a character');
+  // Names that would be the same file on the SD card: case beyond ASCII and
+  // the composed and decomposed forms of a letter.
+  const own = { 'Pokémon': 'x' };
+  assert.notEqual(ownTileClash(own, 'POKÉMON'), '');
+  assert.notEqual(ownTileClash(own, 'Poke\u0301mon'), '');
+  assert.notEqual(ownTileClash({ Arcade: 'x' }, 'arcade'), '');
+  assert.equal(ownTileClash(own, 'Pokémon'), '', 'the same name replaces its picture');
+  assert.equal(ownTileClash(own, 'Pokemon'), '');
+  assert.equal(sameFileKey('ÄRCADE'), sameFileKey('a\u0308rcade'));
+  assert.deepEqual(Object.keys(cleanOwnTiles({ 'Pokémon': png(4, 4), 'POKÉMON': png(4, 4), 'Poke\u0301mon': png(4, 4) })), ['Pokémon']);
 });
 
 test('limits: own pictures are PNGs within size and count, one per name whatever its case', LIMIT, () => {
@@ -249,6 +326,20 @@ test('limits: own pictures are PNGs within size and count, one per name whatever
   assert.ok(!isOwnTilePng('data:image/jpeg;base64,/9j/4AAQ'), 'not a PNG');
   assert.ok(!isOwnTilePng('data:image/png;base64,' + 'A'.repeat(Math.ceil(MAX_OWN_TILE_BYTES * 1.4) + 4)), 'too many bytes');
   assert.ok(!isOwnTilePng('data:image/png;base64,iVBORw0KGgo='), 'cut short');
+  // The byte limit is exact: a PNG header and filler of MAX_OWN_TILE_BYTES passes, one byte more does not.
+  const head = Buffer.from(png(4, 4).slice('data:image/png;base64,'.length), 'base64').subarray(0, 33);
+  const sized = (n) => 'data:image/png;base64,' + Buffer.concat([head, Buffer.alloc(n - head.length)]).toString('base64');
+  for (const n of [MAX_OWN_TILE_BYTES - 1, MAX_OWN_TILE_BYTES, MAX_OWN_TILE_BYTES + 1]) assert.equal(dataUrlBytes(sized(n)), n);
+  assert.ok(isOwnTilePng(sized(MAX_OWN_TILE_BYTES)));
+  assert.ok(!isOwnTilePng(sized(MAX_OWN_TILE_BYTES + 1)));
+  // Only PNG, JPEG or WebP are taken, by their first bytes.
+  const b = (...x) => new Uint8Array([...x, ...new Array(16).fill(0)]);
+  assert.equal(ownPictureKind(b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)), 'png');
+  assert.equal(ownPictureKind(b(0xff, 0xd8, 0xff, 0xe0)), 'jpeg');
+  assert.equal(ownPictureKind(new Uint8Array([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBPVP8 ')])), 'webp');
+  assert.equal(ownPictureKind(new Uint8Array([...Buffer.from('GIF89a'), 0, 0, 0, 0])), null, 'a GIF');
+  assert.equal(ownPictureKind(new Uint8Array(Buffer.from('<svg xmlns="http'))), null, 'an SVG');
+  assert.equal(ownPictureKind(new Uint8Array([...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WAVE')])), null, 'a WAV');
   const many = {};
   for (let i = 0; i < MAX_OWN_TILES + 5; i++) many[`Folder ${i}`] = png(4, 4);
   assert.equal(Object.keys(cleanOwnTiles(many)).length, MAX_OWN_TILES);
@@ -355,7 +446,7 @@ test('the preview: Explore\'s folders drawn as the grid, pictures placed as the 
   const { Painter, rgbOf } = await import('../web/exact/painter.js');
   const { fontById } = await import('../web/fonts.js');
   const { arrowSteps } = await import('../web/sound-rules.js');
-  const t = normalize({ ...(await variant('2-mustard')), contentGrid: { layout: 'tiles' } });
+  const t = normalize({ ...(await variant('2-mustard')), contentGrid: { layout: 'tiles', own: { Homebrew: png(20, 20) } } });
   const f = fontById(t.font.id);
   const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
   const L = layout(t).cgrid;
@@ -369,6 +460,9 @@ test('the preview: Explore\'s folders drawn as the grid, pictures placed as the 
     'catalogue/Folder/grid/Nintendo Game Boy Color.png': solid([10, 200, 10]),
     'catalogue/Folder/grid/Nintendo Game Boy Color_focused.png': solid([200, 10, 10]),
     'catalogue/Folder/grid/Nintendo Game Boy.png': solid([10, 10, 200]),
+    'catalogue/Folder/grid/Homebrew.png': solid([200, 200, 10]),
+    'catalogue/Folder/grid/Homebrew_focused.png': solid([10, 200, 200]),
+    'catalogue/Folder/grid/default_focused.png': solid([90, 90, 90]),
   };
   const draw = (focus, extra = {}) => {
     const p = new Painter(640, 480);
@@ -378,7 +472,7 @@ test('the preview: Explore\'s folders drawn as the grid, pictures placed as the 
   };
   assert.equal(itemCount('content', t), PREVIEW_FOLDERS.length);
   assert.deepEqual(previewGrid(t, 'content'), { cols: 3, rows: 2, n: PREVIEW_FOLDERS.length, type: 2 });
-  const { p, regions } = draw(4);
+  const { p, regions } = draw(3);
   const at = (x, y) => [...p.data.slice((y * 640 + x) * 4, (y * 640 + x) * 4 + 3)];
   // Six cells from (LOCATION_X, LOCATION_Y), each centred in its track.
   const cells = regions.filter((r) => r.id === 'tile' || r.id === 'tileFocus');
@@ -388,23 +482,29 @@ test('the preview: Explore\'s folders drawn as the grid, pictures placed as the 
     assert.equal(c.y, L.y + Math.floor(i / 3) * L.rowH + Math.floor(L.gap / 2), `cell ${i} y`);
     assert.deepEqual([c.w, c.h], [L.cellW, L.cellH]);
   }
-  assert.equal(cells.findIndex((c) => c.id === 'tileFocus'), 4, 'Game Boy Color, the fifth folder, has the focus');
+  assert.equal(cells.findIndex((c) => c.id === 'tileFocus'), 3, 'Game Boy Color, the fourth folder, has the focus');
   // The picture: top-centred inside the frame, CELL_IMAGE_PADDING_TOP down;
   // the focused cell shows the focused picture, the others the normal one.
   const pics = regions.filter((r) => r.id === 'tilePicture');
-  const gbc = pics[4];
+  const gbc = pics[3];
   assert.equal(gbc.file, 'catalogue/Folder/grid/Nintendo Game Boy Color_focused.png');
-  assert.equal(gbc.x, cells[4].x + L.border + Math.trunc((L.cellW - 2 * L.border) / 2) - Math.trunc(L.pic.w / 2));
-  assert.equal(gbc.y, cells[4].y + L.border + L.imagePadTop);
+  assert.equal(gbc.x, cells[3].x + L.border + Math.trunc((L.cellW - 2 * L.border) / 2) - Math.trunc(L.pic.w / 2));
+  assert.equal(gbc.y, cells[3].y + L.border + L.imagePadTop);
   assert.deepEqual(at(gbc.x + 3, gbc.y + 3), [200, 10, 10]);
-  assert.deepEqual(at(pics[2].x + 3, pics[2].y + 3), [10, 10, 200], 'Game Boy: its normal picture');
+  assert.deepEqual(at(pics[1].x + 3, pics[1].y + 3), [10, 10, 200], 'Game Boy: its normal picture');
+  assert.deepEqual(at(pics[5].x + 3, pics[5].y + 3), [200, 200, 10], 'Homebrew: your picture');
+  // Focused, your picture's focused copy, not default_focused.
+  const hb = draw(5);
+  const hbPic = hb.regions.filter((r) => r.id === 'tilePicture')[5];
+  assert.equal(hbPic.file, 'catalogue/Folder/grid/Homebrew_focused.png');
+  assert.deepEqual([...hb.p.data.slice((hbPic.y + 3) * 2560 + (hbPic.x + 3) * 4, (hbPic.y + 3) * 2560 + (hbPic.x + 3) * 4 + 3)], [10, 200, 200]);
   // A cell without its picture shows the cell fill there.
   assert.deepEqual(at(pics[0].x + 3, pics[0].y + 3), rgbOf(col(t, 'tile.fill')));
   // The label: the folder's name in the focused text colour, centred near the bottom.
   const want = rgbOf(col(t, 'tileFocus.text'));
   let ink = 0, left = 640, right = 0;
-  for (let y = cells[4].y + L.cellH - 40; y < cells[4].y + L.cellH; y++) {
-    for (let x = cells[4].x; x < cells[4].x + L.cellW; x++) {
+  for (let y = cells[3].y + L.cellH - 40; y < cells[3].y + L.cellH; y++) {
+    for (let x = cells[3].x; x < cells[3].x + L.cellW; x++) {
       const px = at(x, y);
       if (px.every((v, k) => Math.abs(v - want[k]) < 8)) {
         ink++;
@@ -414,7 +514,33 @@ test('the preview: Explore\'s folders drawn as the grid, pictures placed as the 
     }
   }
   assert.ok(ink > 50, 'the label is drawn');
-  assert.ok(Math.abs((left + right) / 2 - (cells[4].x + L.cellW / 2)) <= 2, 'and centred');
+  assert.ok(Math.abs((left + right) / 2 - (cells[3].x + L.cellW / 2)) <= 2, 'and centred');
+  // A name too long for one line (NES, shown under its friendly name)
+  // wraps upwards: its lines end at the label's bottom and start a line
+  // higher, over the room left for them.
+  const { tinyTtf } = await import('../web/exact/stbtt.js');
+  const lineH = tinyTtf(bytes, t.font.panel).lineHeight;
+  const nes = draw(9);
+  const nesCell = nes.regions.filter((r) => r.id === 'tile' || r.id === 'tileFocus').find((c, i, all) => all.length && nes.regions.filter((r) => r.id === 'tilePicture')[i].name === 'NES');
+  const textOf = rgbOf(col(t, 'tileFocus.text'));
+  const rowsWithInk = [];
+  for (let y = nesCell.y; y < nesCell.y + L.cellH; y++) {
+    for (let x = nesCell.x + L.textPadSide; x < nesCell.x + L.cellW - L.textPadSide; x++) {
+      const o = (y * 640 + x) * 4;
+      if ([0, 1, 2].every((k) => Math.abs(nes.p.data[o + k] - textOf[k]) < 8)) {
+        rowsWithInk.push(y);
+        break;
+      }
+    }
+  }
+  const bottom = nesCell.y + L.cellH - L.border - L.textPad;
+  assert.ok(rowsWithInk.length, 'NES has a label');
+  assert.ok(Math.max(...rowsWithInk) < bottom, 'no line runs below the label\'s bottom');
+  const { layoutLabel } = await import('../web/exact/txt.js');
+  const lines = layoutLabel(tinyTtf(bytes, t.font.panel), 'Nintendo Entertainment System', 0, 0, L.cellW - 2 * L.textPadSide, { align: 'center', wrap: true }).length;
+  assert.ok(lines >= 2, 'the friendly name is too long for one line');
+  assert.ok(Math.min(...rowsWithInk) >= bottom - lines * lineH, 'its lines stack upwards from the bottom');
+  assert.ok(Math.max(...rowsWithInk) - Math.min(...rowsWithInk) > (lines - 1) * lineH, 'every line drawn');
   // No list rows, no box art; the counter sits above the grid; no Collect hint on folders.
   assert.ok(!regions.some((r) => r.id === 'item' || r.id === 'focusItem' || r.id === 'boxart'));
   const counter = regions.find((r) => r.id === 'counter');
@@ -453,4 +579,118 @@ test('the preview: labels as a carousel, Applications as labels when asked for',
   assert.equal(apps.filter((x) => x.id === 'tile' || x.id === 'tileFocus').length, 9);
   assert.ok(!apps.some((x) => x.id === 'item'));
   assert.ok(!contentGridOn(normalize({ contentGrid: { layout: 'tiles', apps: true } }), 'apps'));
+});
+
+test('the picture box never collapses: a tile is at least 48 px, its picture at least 24, or its labels go', LIMIT, () => {
+  assert.equal(MIN_TILE, 48);
+  assert.equal(MIN_PICTURE, 24);
+  for (const header of [24, 44, 72]) {
+    for (const cols of [1, 2, 3, 4, 5, 6]) {
+      for (const rows of [1, 2, 3, 4, 5]) {
+        for (const labels of ['below', 'none']) {
+          for (const [cellW, cellH, border, gap] of [[null, null, 2, 8], [null, null, 8, 40], [48, 48, 8, 0], [32, 32, 8, 40], [620, 400, 0, 0]]) {
+            const t = normalize({ header: { height: header }, footer: { height: header }, font: { panel: 36, list: 40 }, contentGrid: { layout: 'tiles', cols, rows, labels, cellW, cellH, border, gap } });
+            const g = layout(t).cgrid;
+            const what = JSON.stringify({ header, cols, rows, labels, cellW, cellH, border, gap });
+            assert.ok(g.cellW >= MIN_TILE && g.cellH >= MIN_TILE, what);
+            assert.ok(g.pic.w >= MIN_PICTURE && g.pic.h >= MIN_PICTURE, `${what}: ${g.pic.w}x${g.pic.h}`);
+            // What the scheme says agrees: no label text when the labels went.
+            const grid = parseIni(schemeFiles(t)['640x480/scheme/muxplore.ini']).grid;
+            assert.equal(grid.CELL_DEFAULT_TEXT_ALPHA, g.labels ? '255' : '0', what);
+            if (labels === 'none') assert.ok(!g.labels && !g.labelsDropped, what);
+            if (g.labelsDropped) assert.equal(grid.CELL_IMAGE_PADDING_TOP, '0', what);
+          }
+        }
+      }
+    }
+  }
+  // The reviewer's case: 6 x 5 with labels on Paper.
+  const paper = layout(normalize({ contentGrid: { layout: 'tiles', cols: 6, rows: 5 } })).cgrid;
+  assert.ok(paper.labelsDropped && paper.pic.h >= MIN_PICTURE);
+  // A cell typed lower than a tile may be is raised to one.
+  assert.equal(normalize({ contentGrid: { layout: 'tiles', cellH: 32 } }).contentGrid.cellH, MIN_TILE);
+  assert.equal(normalize({ contentGrid: { layout: 'labels', cellH: 32 } }).contentGrid.cellH, 32, 'labels may be lower');
+});
+
+test('controls: each shows only where it does something', LIMIT, () => {
+  const specs = GROUPS.find(([g]) => g === 'Content list')[1];
+  const shown = (path, grid) => specs.filter(([p, , , , when]) => p === path && (!when || when(normalize({ contentGrid: grid })))).length > 0;
+  assert.ok(!shown('contentGrid.textPad', { layout: 'list' }), 'Label from bottom is hidden under List');
+  assert.ok(!shown('contentGrid.textPad', { layout: 'tiles', labels: 'none' }));
+  assert.ok(shown('contentGrid.textPad', { layout: 'tiles' }));
+  assert.ok(shown('contentGrid.textPad', { layout: 'labels' }));
+  for (const path of ['contentGrid.cols', 'contentGrid.rows', 'contentGrid.cellW', 'contentGrid.cellH', 'contentGrid.gap', 'contentGrid.radius', 'contentGrid.own']) assert.ok(!shown(path, { layout: 'list' }), path);
+  // The cell height a tile can take starts at a tile's least.
+  const cellH = specs.filter(([p]) => p === 'contentGrid.cellH');
+  assert.equal(cellH.find(([, , , , when]) => when(normalize({ contentGrid: { layout: 'tiles' } })))[3][0], MIN_TILE);
+});
+
+test('a theme switched back to the list exports as if it never had the grid', LIMIT, async () => {
+  const { exportTheme } = await import('../tools/export.mjs');
+  // The frozen Paper, which the command line exports (today's variants have drawn boot pictures).
+  const paper = JSON.parse(await readFile(join(root, 'tests', 'vectors', 'frozen-variants', '1-paper.json'), 'utf8'));
+  const a = Buffer.from(await exportTheme(paper));
+  const b = Buffer.from(await exportTheme({ ...paper, contentGrid: { layout: 'list', cols: 5, rows: 4, gap: 20, builtin: false } }));
+  assert.ok(a.equals(b));
+  // The labels layout exports from the command line, with its transparent focused picture.
+  const labels = Buffer.from(await exportTheme({ ...paper, contentGrid: { layout: 'labels' } }));
+  // Read the file back from the archive (its local header and data).
+  const name = 'catalogue/Folder/grid/default_focused.svg';
+  const at = labels.indexOf(Buffer.from(name)) - 30;
+  assert.equal(labels.readUInt32LE(at), 0x04034b50);
+  const method = labels.readUInt16LE(at + 8), size = labels.readUInt32LE(at + 18), nlen = labels.readUInt16LE(at + 26), xlen = labels.readUInt16LE(at + 28);
+  const data = labels.subarray(at + 30 + nlen + xlen, at + 30 + nlen + xlen + size);
+  const { inflateRawSync } = globalThis.__zlib;
+  assert.equal((method === 8 ? inflateRawSync(data) : data).toString('utf8'), BLANK_SVG);
+});
+
+test('the D-pad: type 4 wraps inside the row', LIMIT, () => {
+  // 3 columns over 8 items: rows 0-2, 3-5, 6-7.
+  assert.equal(gridMove(3, 2, 8, 0, 'left', 4), 2, 'up handler at a row\'s first item: its last');
+  assert.equal(gridMove(3, 2, 8, 2, 'right', 4), 0, 'down handler at a row\'s last item: its first');
+  assert.equal(gridMove(3, 2, 8, 6, 'left', 4), 7, 'the short last row wraps over its own items');
+  assert.equal(gridMove(3, 2, 8, 7, 'right', 4), 6);
+  assert.equal(gridMove(3, 2, 8, 4, 'left', 4), 3, 'inside a row it steps');
+  assert.equal(gridMove(3, 2, 8, 1, 'down', 4), 4, 'and jumps rows as type 2');
+});
+
+test('Mustard, Frost and Noir have a content grid each, of a layout of their own; the others keep lists', LIMIT, async () => {
+  const grids = {};
+  for (const v of ['1-paper', '2-mustard', '3-noir', '4-rail', '5-marquee', '6-frost', '7-orbit', '8-ledger', '9-amber']) {
+    const g = layout(normalize(await variant(v))).cgrid;
+    if (g) grids[v] = g;
+  }
+  assert.deepEqual(Object.keys(grids).sort(), ['2-mustard', '3-noir', '6-frost']);
+  const shape = (g) => JSON.stringify([g.layout, g.cols, g.rows, g.labels, g.carousel]);
+  assert.equal(new Set(Object.values(grids).map(shape)).size, 3, 'three layouts, not one in three colour sets');
+  assert.deepEqual([grids['2-mustard'].layout, grids['2-mustard'].cols, grids['2-mustard'].rows, grids['2-mustard'].labels], ['tiles', 3, 2, true]);
+  assert.deepEqual([grids['6-frost'].layout, grids['6-frost'].cols, grids['6-frost'].rows, grids['6-frost'].labels], ['tiles', 4, 2, false]);
+  assert.deepEqual([grids['3-noir'].layout, grids['3-noir'].rows, grids['3-noir'].carousel], ['labels', 7, true]);
+});
+
+test('a switched variant still shows a folder of games as it did, and as its capture shows it', LIMIT, async () => {
+  const { drawScreen, fontMetrics } = await import('../web/render.js');
+  const { Painter } = await import('../web/exact/painter.js');
+  const { fontById } = await import('../web/fonts.js');
+  for (const v of ['2-mustard', '3-noir', '6-frost']) {
+    const raw = await variant(v);
+    const withGrid = normalize(raw);
+    const { contentGrid, ...rest } = raw;
+    assert.ok(contentGrid);
+    const asList = normalize(rest);
+    const f = fontById(withGrid.font.id);
+    const bytes = new Uint8Array(await readFile(join(root, 'web', 'fonts', f.id, f.file)));
+    const frame = (t, extra) => {
+      const p = new Painter(640, 480);
+      // What the browser would draw (the box art's stand-in) is left out, as the reference test leaves it.
+      p.approx = () => {};
+      drawScreen(p, t, 'content', { fontBytes: bytes, family: f.name, metrics: fontMetrics(bytes), customIcons: new Map(), overlay: 'none', focus: 1, regions: [], ...extra });
+      return Buffer.from(p.data);
+    };
+    assert.ok(frame(withGrid, { contentGames: true }).equals(frame(asList, {})), `${v}: the games level is the list it was`);
+    assert.ok(!frame(withGrid, {}).equals(frame(asList, {})), `${v}: the folder level is the grid`);
+  }
+  // The reference test draws its content captures as games levels.
+  const tool = await readFile(join(root, 'tools', 'reference.mjs'), 'utf8');
+  assert.match(tool, /contentGames: true/);
 });

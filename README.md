@@ -268,7 +268,10 @@ that on the console). Undo history starts afresh on reload.
   main menu layout: Paper (list), Mustard (grid), Noir (row), Rail (icon rail
   with the name beside it), and five picture menus: Marquee (title and icon
   strip), Frost (4×2), Orbit (carousel), Ledger (3 + 5) and Amber (prompt
-  list). Each has a palette of named colours built in OKLCH with a role for
+  list). Three show their content lists as a content grid, each its own:
+  Mustard tiles 3 × 2 with labels under, Frost tiles 4 × 2 without labels,
+  Noir centred labels, seven rows as a carousel; the others keep lists.
+  Each has a palette of named colours built in OKLCH with a role for
   every colour, and every part of every screen and window links to one of
   them; see "Variant rules" below.
 
@@ -435,6 +438,7 @@ font/muxcharge.ttf           only with a charging screen font of its own
 640x480/scheme/muxapp.ini    only with the labels layout on Applications too
 catalogue/Folder/grid/<system or folder>.png, <name>_focused.png   tiles: built-in and your own
 catalogue/{Folder,Collection}/grid/default.png, default_focused.png  tiles: the default
+catalogue/{Folder,Collection,Application}/grid/default_focused.svg   labels: a transparent focused picture
 640x480/preview.png          Theme Picker preview
 640x480/image/wall/default.png       with an image wallpaper or a decoration on every screen
 640x480/image/wall/<module>.png      one per module of each screen with its own wallpaper (see Wallpapers)
@@ -699,6 +703,14 @@ top), Collections and History as a grid instead of a list:
   name under it (or no label, the picture centred).
 - **Labels**: one column of centred names, without pictures; with
   "Applications as labels too" the Applications screen gets it as well.
+  The console shows the focused cell's focused picture whatever the theme's
+  picture opacity says, so musth writes a transparent `default_focused.svg`
+  for it. Being an SVG it is found before any PNG the console's own
+  catalogue may hold; what still comes first is an SVG there named after
+  the folder or system with `_focused`, an app's own grid glyph
+  `<icon>_focused`, and on levels of games (with Content Grid Mode on) the
+  console's art for the game, which a theme cannot supply. Those then show
+  on the focused cell over its name.
 
 The controls set the counts, the cell size (worked out from the counts
 unless set), the space between cells, radius, frame, cell fill and where
@@ -726,20 +738,37 @@ cell's picture is found, the D-pad and the window of rows) and
   its catalogue name, so it shows on any folder assigned to that system
   whatever the folder is called, and the default tile; each in the tile ink
   and again in the focused ink as `<name>_focused.png`, which the focused
-  cell shows in place of the normal one. A tile is the system's kind as a
+  cell shows in place of the normal one. The console looks the focused
+  picture up on its own (`<folder>_focused`, `<system>_focused`,
+  `default_focused`) and uses the normal one only when that finds nothing,
+  so every picture gets its focused copy. A tile is the system's kind as a
   Bootstrap icon with a short name, in the theme font. Built-in system tiles
   can be switched off (the whole set is about 770 KB at the default size).
   Pictures the console's own catalogue holds for a folder or system (on the
   SD card) come before the theme's default.
 - **Your own pictures.** Type a folder or system name (or `default`) and
-  choose a picture: PNG, JPEG or WebP, 20 MB at most, drawn again by the
+  choose a picture: PNG, JPEG or WebP (told by its first bytes; anything
+  else is refused before it is decoded), 20 MB at most, drawn again by the
   page at most 384 px on its longer side and kept as that PNG (512 KB at
   most, 64 pictures at most), then drawn again at the tile's size at
   export. A name the SD card or the console could not use is refused with
-  the reason (a dot, `/ \ : * ? " < > |`, a name ending in `_focused`). Your
-  picture replaces the built-in tile of the same name and serves focus too.
+  the reason: a dot, `/ \ : * ? " < > |`, control or invisible format
+  characters, half a character, a name ending in `_focused`, or another
+  spelling of a name you already have (the SD card compares names without
+  regard to case, and accented letters written apart look the same). Your
+  picture replaces the built-in tile of the same name, and is written again
+  as `<name>_focused.png` so it shows on the focused cell too; the focused
+  fill and frame mark the focus around it.
+- **Sizes.** A tile is at least 48 px across and down, and its picture box at
+  least 24 px: the space between tiles and the margin round the picture
+  give way first. With labels under the pictures the box leaves room for
+  two lines of label, or one when two would leave it under 24 px (a longer
+  name wraps upwards over the picture, as on the console); when even one
+  line would, the labels are left out and the page says so.
 - **The preview.** The Content list screen shows invented system folders at
-  the top of Explore, with the picture each would get. "Content list: a
+  the top of Explore, with the picture each would get by the console's
+  lookups, under the names Friendly Folder Names (on by default) gives them
+  and in the order Explore sorts those names. "Content list: a
   folder of games" (Preview only) shows a folder of games instead, a list as
   on the console. The arrow keys move the focus as the console's D-pad does.
 - `tools/export.mjs` cannot draw the tiles, so it refuses a theme with the

@@ -199,6 +199,9 @@ export function frame(rec, variant, screenName) {
     level: v.volume,
     title: st.title,
     oskText: st.oskText,
+    // The captured content screens show a folder of games, which stays a
+    // list on the console (Content Grid Mode off) whatever the theme's grid.
+    contentGames: true,
   };
   const p = new Painter(W, H);
   // What the page hands to the browser (a stand-in icon) is not the exact

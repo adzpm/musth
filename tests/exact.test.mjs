@@ -261,7 +261,10 @@ test('exported pictures are composed exactly as on main (compose.js is main rend
     t.skip(`the pictures were recorded in ${V.browser}; this is ${got.browser}, whose canvas text differs`);
     return;
   }
-  assert.deepEqual(got.themes, V.themes);
+  // The content grid's tiles (three variants have a grid since) are pictures
+  // main never made; their drawing is held by the recorded logs below.
+  const mainKinds = Object.fromEntries(Object.entries(got.themes).map(([n, files]) => [n, Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('catalogue/')))]));
+  assert.deepEqual(mainKinds, V.themes);
 });
 
 // The same pictures without a browser: every drawing operation of every

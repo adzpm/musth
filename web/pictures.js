@@ -102,16 +102,17 @@ export function composePreview(canvas, t, media, preview) {
 
 // One picture of the content grid (web/tiles.js tileFiles entry `f`) at
 // the size of the layout's picture box: a drawn tile in the tile ink (the
-// focused ink for a "_focused" picture), or one's own picture drawn again
-// (media.tileImages: { name: decoded picture }).
+// focused ink for a "_focused" picture), or one's own picture drawn again,
+// the same for its "_focused" copy (media.tileImages: { name: decoded
+// picture }).
 export function composeTile(canvas, t, f, media) {
   const { w, h } = layout(t).cgrid.pic;
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (f.own) {
-    const img = media.tileImages && media.tileImages[f.name];
-    if (!img) throw new Error(`Your picture for "${f.name}" could not be read.`);
+    const img = media.tileImages && media.tileImages[f.ownName];
+    if (!img) throw new Error(`Your picture for "${f.ownName}" could not be read.`);
     drawOwnTile(ctx, w, h, img);
   } else drawTile(ctx, w, h, f.tile, col(t, f.focused ? 'tileFocus.ink' : 'tile.ink'), media.font);
 }
@@ -132,7 +133,8 @@ export function exportPictures(t, media, preview) {
   for (const role of Object.keys(SPLASH_ROLES)) {
     if (t.boot[role].kind !== 'console') out.push({ key: `boot/${role}`, draw: (c) => composeSplash(c, t, role, media) });
   }
-  for (const f of tileFiles(t)) out.push({ key: `tile/${f.file}`, draw: (c) => composeTile(c, t, f, media) });
+  // The transparent focused picture of the labels layout is a fixed file, not drawn.
+  for (const f of tileFiles(t)) if (!f.blank) out.push({ key: `tile/${f.file}`, draw: (c) => composeTile(c, t, f, media) });
   return out;
 }
 

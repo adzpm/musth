@@ -13,7 +13,7 @@ import { renameFont, scaleEm, fontInfo, MAX_FONT_BYTES } from './ttf.js';
 import { wavRebuild, SOUND_NAMES, MAX_SOUND_BYTES } from './wav.js';
 import { SET_IDS, TUNE_IDS, SOUND_DEFAULTS, soundSettings, soundWav } from './sfx.js';
 import { FONTS } from './fonts.js';
-import { GRID_LAYOUTS, cleanOwnTiles, tileFiles, isCarousel } from './tiles.js';
+import { GRID_LAYOUTS, cleanOwnTiles, tileFiles, isCarousel, BLANK_SVG } from './tiles.js';
 import { defaultMenu, cleanLayers, cleanItems, MENU_ITEMS, NAV, NAV_IDS, TEMPLATE_IDS, LATER_TEMPLATES, menuPicturePath, defaultDecor, cleanDecor, SPLASH_ROLES, defaultSplash, cleanSplash } from './scene.js';
 
 export const SCREEN = { w: 640, h: 480 };
@@ -824,6 +824,10 @@ export function normalize(input) {
     }
   }
   if (out.launcher.columns % 2 === 0) out.launcher.columns = 3; // a row is a centred carousel: odd counts only
+  // Tiles are at least MIN_TILE across and down (labels may be lower).
+  if (out.contentGrid.layout === 'tiles') {
+    for (const k of ['cellW', 'cellH']) if (out.contentGrid[k] !== null && out.contentGrid[k] < MIN_TILE) out.contentGrid[k] = MIN_TILE;
+  }
   if (!out.font.own) {
     if (out.font.id === 'own') out.font.id = fontById('').id;
     if (out.font.charge === 'own') out.font.charge = '';
@@ -1179,8 +1183,7 @@ export function layout(t) {
 // the pictures musth writes: the cell inside its frame, less a margin, and
 // with labels less the label's line and paddings. A label is one line of
 // the panel font tall (about 1.25 times its size, worked out without the
-// font), at CELL_TEXT_PADDING_BOTTOM above the bottom of the cell's inside;
-// the box leaves room for two lines, as a long name wraps upwards.
+// font), at CELL_TEXT_PADDING_BOTTOM above the bottom of the cell's inside.
 function contentGridLayout(t, hh, fh, counter) {
   const g = t.contentGrid;
   if (!g || g.layout === 'list') return null;
@@ -1191,24 +1194,43 @@ function contentGridLayout(t, hh, fh, counter) {
   const availH = H - fh - 2 - top;
   const cols = tiles ? g.cols : 1;
   const rows = tiles ? g.rows : g.lines;
-  const gap = tiles ? g.gap : g.lineGap;
+  // A tile is never smaller than MIN_TILE across or down (the space between
+  // tiles gives way first), so its picture box is never under MIN_PICTURE.
+  const least = tiles ? MIN_TILE : 16;
+  const gap = Math.min(tiles ? g.gap : g.lineGap, Math.max(0, Math.floor(availH / rows) - least));
   const side = tiles ? 12 : Math.max(12, t.list.margin);
   const vpad = tiles ? 6 : 0;
   const most = (room, n) => Math.floor(room / n) - gap;
-  const cellW = Math.max(16, Math.min(g.cellW ?? most(W - 2 * side, cols), most(W, cols)));
-  const cellH = Math.max(16, Math.min(g.cellH ?? most(availH - 2 * vpad, rows), most(availH, rows)));
+  const cellW = Math.max(least, Math.min(g.cellW ?? most(W - 2 * side, cols), most(W, cols)));
+  const cellH = Math.max(least, Math.min(g.cellH ?? most(availH - 2 * vpad, rows), most(availH, rows)));
   const colW = cellW + gap;
   const rowH = cellH + gap;
   const border = Math.min(g.border, Math.floor(Math.min(cellW, cellH) / 4));
-  const labels = !tiles || g.labels === 'below';
   const textLine = Math.round(t.font.panel * 1.25);
   const textPad = g.textPad ?? (tiles ? 6 : Math.max(0, Math.floor((cellH - 2 * border - textLine) / 2)));
-  const imagePadTop = tiles && labels ? 6 : 0;
-  const inset = 6;
+  // With labels under the pictures the box leaves room for two lines of
+  // label (a long name wraps upwards), else for one; when even one line
+  // leaves less than MIN_PICTURE, the labels are left out (and the page
+  // says so).
+  let labels = !tiles || g.labels === 'below';
+  let labelLines = 0;
+  let labelsDropped = false;
+  const imagePadTop = 6;
+  const room = cellH - 2 * border - imagePadTop - textPad;
+  if (tiles && labels) {
+    labelLines = room - 2 * textLine >= MIN_PICTURE ? 2 : room - textLine >= MIN_PICTURE ? 1 : 0;
+    if (!labelLines) {
+      labels = false;
+      labelsDropped = true;
+    }
+  }
+  // The margin round a picture gives way down to 0 before the box goes
+  // under MIN_PICTURE.
+  const inset = (n) => Math.max(0, Math.min(6, Math.floor((n - 2 * border - MIN_PICTURE) / 2)));
   const pic = tiles
     ? {
-        w: Math.max(8, cellW - 2 * border - 2 * inset),
-        h: Math.max(8, labels ? cellH - 2 * border - imagePadTop - 2 * textLine - textPad : cellH - 2 * border - 2 * inset),
+        w: cellW - 2 * border - 2 * inset(cellW),
+        h: labels ? room - labelLines * textLine : cellH - 2 * border - 2 * inset(cellH),
       }
     : null;
   return {
@@ -1216,13 +1238,17 @@ function contentGridLayout(t, hh, fh, counter) {
     x: Math.floor((W - cols * colW) / 2),
     y: top + Math.floor((availH - rows * rowH) / 2),
     radius: Math.min(g.radius, Math.floor(Math.min(cellW, cellH) / 2)),
-    border, labels, textLine, textPad, textPadSide: 6, imagePadTop, pic,
+    border, labels, labelLines, labelsDropped, textLine, textPad, textPadSide: 6,
+    imagePadTop: tiles && labels ? imagePadTop : 0, pic,
     carousel: isCarousel(cols, rows),
     // [grid] NAVIGATION_TYPE: 2 for tiles (left and right step, up and down
     // jump a row, after the axis swap), 0 for labels (up and down step).
     nav: tiles ? 2 : 0,
   };
 }
+// The smallest tile and picture box the layout makes.
+export const MIN_TILE = 48;
+export const MIN_PICTURE = 24;
 
 // The quick editor's grid and name-label values, applied on top of the
 // layout worked out above.
@@ -1829,8 +1855,9 @@ function trimLater(saved) {
     else for (const b of Object.values(saved.boot)) b.image = '';
   }
   if (saved.sounds && !Object.keys(saved.sounds).length) delete saved.sounds;
-  // The content grid came later: a theme that keeps its lists saves without it.
-  if (saved.contentGrid && JSON.stringify(saved.contentGrid) === JSON.stringify(defaultContentGrid())) delete saved.contentGrid;
+  // The content grid came later: a theme that keeps its lists saves without
+  // it, whatever its grid controls were left at (they do nothing then).
+  if (saved.contentGrid && (saved.contentGrid.layout === 'list' || JSON.stringify(saved.contentGrid) === JSON.stringify(defaultContentGrid()))) delete saved.contentGrid;
   // The icon set and its switches, and the header icon size, came later too.
   if (saved.icons) {
     const d = DEFAULT_THEME.icons;
@@ -1934,8 +1961,13 @@ export function themeEntries(input, assets = {}) {
 
   // The content grid's pictures (web/tiles.js tileFiles), drawn by the page
   // at their tile size, a drawn tile or one's own picture drawn again
-  // (assets.tiles: { file: PNG bytes }). Never passed on as stored.
+  // (assets.tiles: { file: PNG bytes }), never passed on as stored; and the
+  // labels layout's transparent focused picture, a fixed SVG.
   for (const f of tileFiles(t)) {
+    if (f.blank) {
+      add(f.file, BLANK_SVG);
+      continue;
+    }
     const bytes = assets.tiles && assets.tiles[f.file];
     if (!bytes) throw new Error('The content grid\'s tiles are drawn by the page (export from the builder page).');
     add(f.file, bytes);

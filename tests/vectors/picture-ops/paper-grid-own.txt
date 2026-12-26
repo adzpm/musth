@@ -378,6 +378,12 @@ clearRect(0,0,181,78)
 imageSmoothingEnabled=true
 imageSmoothingQuality="high"
 drawImage(image:8dafcada36f86fd7:64x48,39,0,104,78)
+## tile/catalogue/Folder/grid/Nintendo Game Boy_focused.png
+size 181x78
+clearRect(0,0,181,78)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:8dafcada36f86fd7:64x48,39,0,104,78)
 ## archive
 version.txt 7 6ee31a9964202a8a
 name.txt 6 43268f6a0634e20c
@@ -392,7 +398,8 @@ catalogue/Folder/grid/default.png = image/png tile/catalogue/Folder/grid/default
 catalogue/Folder/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default_focused.png
 catalogue/Collection/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Collection/grid/default.png
 catalogue/Collection/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default_focused.png
-catalogue/Folder/grid/Nintendo Game Boy.png = image/png tile/catalogue/Folder/grid/Nintendo Game Boy.png
+catalogue/Folder/grid/Nintendo Game Boy.png = image/png tile/catalogue/Folder/grid/Nintendo Game Boy.png|tile/catalogue/Folder/grid/Nintendo Game Boy_focused.png
+catalogue/Folder/grid/Nintendo Game Boy_focused.png = image/png tile/catalogue/Folder/grid/Nintendo Game Boy.png|tile/catalogue/Folder/grid/Nintendo Game Boy_focused.png
 glyph/muxlaunch/explore.svg 1646 a72325a16e899345
 glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
 glyph/muxlaunch/history.svg 289 fb94681dd11462b9

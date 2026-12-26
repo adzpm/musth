@@ -14,7 +14,7 @@ import { scaleEm } from './ttf.js';
 import { keep } from './exact/cache.js';
 import { redraw, OutOfTime } from './exact/deadline.js';
 import { renderSvg, svgTargetSize, svgSize } from './exact/plutovg.js';
-import { PREVIEW_FOLDERS, gridCells, tileFor } from './tiles.js';
+import { PREVIEW_FOLDERS, gridCells, pictureFor } from './tiles.js';
 
 export const SCREENS = ['main', 'content', 'apps', 'settings', 'info'];
 export { Painter };
@@ -1019,21 +1019,26 @@ function drawBoxArt(ctx, t, L) {
 // clipped to it (the preview clips to its box, square corners). With tiles,
 // the picture sits TOP_MID at CELL_IMAGE_PADDING_TOP inside the frame when
 // labels show, else centred; the focused cell shows the focused picture in
-// place of the normal one (CELL_FOCUS_IMAGE_ALPHA 0). The pictures are the
-// PNGs the export writes (env.pictures.tiles, composed by the page), placed
-// as the console places a PNG, at its own size. The label is LONG_WRAP,
-// centred, CELL_WIDTH less twice CELL_TEXT_PADDING_SIDE wide, its bottom
-// CELL_TEXT_PADDING_BOTTOM above the bottom of the inside; a name that
-// wraps grows upwards. `items`: [[name, system]]; `env.gridStart`: the
+// place of the normal one (CELL_FOCUS_IMAGE_ALPHA 0). Which picture each
+// cell shows is the console's lookup over the files the export writes
+// (tiles.js pictureFor), the focused one by its own lookup, which falls
+// back to the normal picture only when it finds nothing; with labels it
+// finds the transparent default_focused and shows nothing. The pictures are
+// the PNGs the export writes (env.pictures.tiles, composed by the page),
+// placed as the console places a PNG, at its own size. The label is
+// LONG_WRAP, centred, CELL_WIDTH less twice CELL_TEXT_PADDING_SIDE wide, its
+// bottom CELL_TEXT_PADDING_BOTTOM above the bottom of the inside; a name
+// that wraps grows upwards. `items`: [[folder, system, name shown]];
+// `catalogue`: where its pictures are looked up; `env.gridStart`: the
 // window's first row as the last move left it.
-function drawContentGrid(ctx, t, L, env, focus, items) {
+function drawContentGrid(ctx, t, L, env, focus, items, catalogue = 'Folder') {
   const g = L.cgrid;
   const { cells } = gridCells(g.cols, g.rows, items.length, focus, env.gridStart ?? null);
   const pics = (env.pictures && env.pictures.tiles) || null;
   const inW = g.cellW - 2 * g.border;
   const inH = g.cellH - 2 * g.border;
   for (const c of cells) {
-    const [name, system] = items[c.index];
+    const [name, system, shown] = items[c.index];
     const x = g.x + c.col * g.colW + Math.floor((g.colW - g.cellW) / 2);
     const y = g.y + c.row * g.rowH + Math.floor((g.rowH - g.cellH) / 2);
     const focused = c.focused;
@@ -1046,20 +1051,21 @@ function drawContentGrid(ctx, t, L, env, focus, items) {
     }
     ctx.save();
     ctx.clipRect(x, y, g.cellW, g.cellH);
-    if (g.tiles) {
-      const f = tileFor(t, name, system);
-      const px = g.pic.w, py = g.pic.h;
-      const ix = x + g.border + lvCentre(inW, px);
-      const iy = g.labels ? y + g.border + g.imagePadTop : y + g.border + lvCentre(inH, py) + g.imagePadTop;
-      const file = f && (focused && !f.own ? f.file.replace(/\.png$/, '_focused.png') : f.file);
-      const pic = pics && file && pics[file];
-      if (pic) ctx.pixels(pic, ix, iy);
-      hit('tilePicture', ix, iy, px, py, { name, file: file || '' });
-    }
+    // The normal picture shows only with tiles (CELL_DEFAULT_IMAGE_ALPHA);
+    // the focused one whenever the focused lookup finds one.
+    const p = (g.tiles || focused) && pictureFor(t, name, system, focused, [], catalogue);
+    const file = p && p.entry && !p.entry.blank ? p.entry.file : '';
+    const pic = pics && file && pics[file];
+    const px = pic ? pic.w : g.pic ? g.pic.w : 0;
+    const py = pic ? pic.h : g.pic ? g.pic.h : 0;
+    const ix = x + g.border + lvCentre(inW, px);
+    const iy = g.labels ? y + g.border + g.imagePadTop : y + g.border + lvCentre(inH, py) + g.imagePadTop;
+    if (pic) ctx.pixels(pic, ix, iy);
+    if (g.tiles) hit('tilePicture', ix, iy, px, py, { name, file });
     if (g.labels) {
       const colour = focused ? col(t, 'tileFocus.text') : col(t, 'tile.text');
       const lw = g.cellW - 2 * g.textPadSide;
-      cellLabel(ctx, env, name, t.font.panel, x + g.border + lvCentre(inW, lw), y + g.cellH - g.border - g.textPad, lw, colour);
+      cellLabel(ctx, env, shown ?? name, t.font.panel, x + g.border + lvCentre(inW, lw), y + g.cellH - g.border - g.textPad, lw, colour);
     }
     ctx.restore();
   }
@@ -1971,7 +1977,7 @@ function drawScreenIn(ctx, theme, screen, env) {
   } else if (screen === 'settings') {
     drawList(ctx, t, L, env, SETTINGS_ITEMS, 'muxconfig', L.list.width, focus);
   } else if (screen === 'apps' && contentGridOn(t, 'apps')) {
-    drawContentGrid(ctx, t, L, env, focus, APPS_ITEMS.map(([, name]) => [name, '']));
+    drawContentGrid(ctx, t, L, env, focus, APPS_ITEMS.map(([, name]) => [name, '', name]), 'Application');
   } else if (screen === 'apps') {
     drawList(ctx, t, L, env, APPS_ITEMS, 'muxapp', L.list.width, focus);
   } else if (screen === 'info') {

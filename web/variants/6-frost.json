@@ -292,6 +292,15 @@
   "boxart": {
     "listWidth": 380
   },
+  "contentGrid": {
+    "layout": "tiles",
+    "cols": 4,
+    "rows": 2,
+    "labels": "none",
+    "radius": 14,
+    "border": 2,
+    "cellAlpha": 150
+  },
   "links": {
     "screen.background": "mist",
     "screen.gradient": "haze",

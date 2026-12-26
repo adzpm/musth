@@ -138,7 +138,19 @@ clearRect(0,0,130,162)
 imageSmoothingEnabled=true
 imageSmoothingQuality="high"
 drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## tile/catalogue/Folder/grid/default_focused.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
 ## tile/catalogue/Collection/grid/default.png
+size 130x162
+clearRect(0,0,130,162)
+imageSmoothingEnabled=true
+imageSmoothingQuality="high"
+drawImage(image:e8a0b4119153b467:40x40,25,41,80,80)
+## tile/catalogue/Collection/grid/default_focused.png
 size 130x162
 clearRect(0,0,130,162)
 imageSmoothingEnabled=true
@@ -154,8 +166,10 @@ credits.txt 356 ee64449d5f307a7a
 640x480/scheme/muxhistory.ini 2145 50d1b5731be1c2aa
 640x480/scheme/muxcollect.ini 2145 50d1b5731be1c2aa
 640x480/preview.png = image/png preview
-catalogue/Folder/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Collection/grid/default.png
-catalogue/Collection/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Collection/grid/default.png
+catalogue/Folder/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Folder/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Collection/grid/default.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
+catalogue/Collection/grid/default_focused.png = image/png tile/catalogue/Folder/grid/default.png|tile/catalogue/Folder/grid/default_focused.png|tile/catalogue/Collection/grid/default.png|tile/catalogue/Collection/grid/default_focused.png
 glyph/muxlaunch/explore.svg 1646 a72325a16e899345
 glyph/muxlaunch/collection.svg 299 0bfe474bc6e26fc6
 glyph/muxlaunch/history.svg 289 fb94681dd11462b9

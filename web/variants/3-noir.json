@@ -87,6 +87,14 @@
   "boxart": {
     "listWidth": 360
   },
+  "contentGrid": {
+    "layout": "labels",
+    "lines": 7,
+    "radius": 0,
+    "border": 0,
+    "cellAlpha": 0,
+    "lineGap": 2
+  },
   "links": {
     "screen.background": "black",
     "screen.gradient": "black",

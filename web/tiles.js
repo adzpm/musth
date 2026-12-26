@@ -11,9 +11,11 @@
 //
 // - When a screen is a grid. A theme turns grids on for a module by giving
 //   it a column and a row count both above 0 (common/display/theme.c
-//   load_theme: grid.enabled). The scheme of a module is default.ini and
-//   then <module>.ini over it, so [grid] in muxplore.ini is a grid for
-//   Explore alone. Explore (module/muxplore.c create_content_items) shows a
+//   load_theme: grid.enabled). load_theme reads global.ini, default.ini,
+//   <module>.ini, then the alternative scheme the console's theme settings
+//   name and the console's own theme/override/<module>.ini, each over the
+//   last, so [grid] in muxplore.ini is a grid for Explore alone (unless the
+//   console's override says otherwise). Explore (module/muxplore.c create_content_items) shows a
 //   level as a grid when the theme's grid is on, the folder has no
 //   `.nogrid` file in it (common/ui/grid.c disable_grid_file_exists), and
 //   either the level holds folders and no files, or it holds files and the
@@ -31,7 +33,8 @@
 //   up as "Dr"), and, on Explore only, the catalogue name of the system the
 //   folder is assigned to (the third line of its core.cfg, which muOS's
 //   automatic assignment writes from its core manifest: a folder named
-//   "Game Boy", "gb" or "GameBoy" becomes "Nintendo Game Boy"). Then
+//   "Game Boy", "gb" or "GameBoy" becomes "Nintendo Game Boy"; see
+//   PREVIEW_FOLDERS for where that rule is). Then
 //   "default". For each picture type in turn (svg, png, apng, jpg, jpeg,
 //   webp, qoi, tga, gif, bmp, pcx; common/base/image_ext.c) it tries, in
 //   this order: the theme's catalogue/<Catalogue>/grid/640x480/<folder>,
@@ -51,14 +54,22 @@
 //   comes before the theme's default, and one in SVG even before the
 //   theme's PNG for the same name, since every name is tried as SVG first.
 // - The focused picture. The same lookup runs again with "_focused" added
-//   to both names and with "default_focused" last; when nothing is found
-//   the cell's normal picture is used for focus too. A cell holds its
-//   picture and, over it, a second picture object for the focused one,
-//   which is shown (opacity 255, its own size) only while the cell has the
-//   focus (common/ui/common.c grid_item_focus_event_cb). The normal picture
-//   stays under it at CELL_FOCUS_IMAGE_ALPHA; musth writes 0 there, so the
-//   focused picture replaces the normal one instead of being blended over
-//   it.
+//   to both names and with "default_focused" last; only when that whole
+//   lookup finds nothing is the cell's normal picture used for focus too.
+//   So a picture of one's own needs its own "_focused" copy, or the focused
+//   cell shows default_focused (or a system's focused tile) instead. A cell
+//   holds its picture and, over it, a second picture object for the focused
+//   one, which is shown at opacity 255 and its own size while the cell has
+//   the focus (common/ui/common.c grid_item_focus_event_cb), whatever
+//   CELL_FOCUS_IMAGE_ALPHA says: that key is the normal picture's opacity in
+//   the focused cell. musth writes 0 there, so the focused picture replaces
+//   the normal one instead of being blended over it. The console's Bold
+//   Focus (Interface Options, common/display/theme.c apply_accessibility)
+//   forces that opacity to 255, so the normal picture then shows under the
+//   focused one (with musth's pictures only their soft edges mix). With
+//   labels and no pictures the focused cell would still show whatever the
+//   focused lookup finds, so musth writes a transparent default_focused
+//   there (see tileFiles).
 // - Sizes. A PNG is shown at its own size unless the grid glyph size is a
 //   fixed number of pixels (the console's Glyph Sizes for grids, else
 //   [glyph] GRID): then it is zoomed to fit that box and, by a quirk of
@@ -220,6 +231,12 @@ const SYSTEM_BY_KEY = new Map(SYSTEMS.map(([name, kind, abbr]) => [name.toLowerC
 // (strcasecmp over ASCII; other letters as they are).
 export const tileKey = (name) => String(name).replace(/[A-Z]/g, (c) => c.toLowerCase());
 
+// When two names of one's own would be the same file: exFAT compares names
+// through its upcase table, every letter without regard to case, and two
+// spellings of one letter (composed or not) look the same to the user, so
+// names are compared in composed form (NFC), in lower case.
+export const sameFileKey = (name) => String(name).normalize('NFC').toLowerCase();
+
 // The built-in tile for a name (a system catalogue name or "default"), or null.
 export function builtInTile(name) {
   const k = tileKey(name);
@@ -241,22 +258,42 @@ const OWN_TILE_URL = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 // Why a typed name cannot be a picture's name, or '' when it can. The file
 // is catalogue/Folder/grid/<name>.png on the console's SD card (FAT or
 // exFAT), and the console looks a folder up by its name cut at the last dot.
+// Control and format characters (C0, C1, bidi controls, zero-width marks)
+// would make a file name that is not what it seems, and half a surrogate
+// pair would be written as U+FFFD, not as typed.
 export function tileNameProblem(name) {
   if (typeof name !== 'string' || !name.length) return 'Type the folder or system name.';
   if (name !== name.trim()) return 'A name cannot start or end with a space.';
   if (name.length > MAX_TILE_NAME) return `A name is at most ${MAX_TILE_NAME} characters.`;
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'A name cannot hold control characters.';
+  if (/\p{Cs}/u.test(name)) return 'A name cannot hold half of a character (a lone surrogate).';
+  if (/\p{Cc}/u.test(name)) return 'A name cannot hold control characters.';
+  if (/\p{Cf}/u.test(name)) return 'A name cannot hold invisible format characters (direction marks, zero-width spaces and the like).';
   if (/[/\\:*?"<>|]/.test(name)) return 'A name cannot hold / \\ : * ? " < > or |, which the SD card does not allow in a file name.';
   if (name.includes('.')) return 'The console looks a folder up by its name cut at the last dot ("Dr. Who" as "Dr"), so a name with a dot would never be found; type the name without it.';
   if (/_focused$/i.test(name)) return 'Names ending in "_focused" are the console\'s focused pictures; type the folder\'s own name.';
   return '';
 }
 
-// A picture of one's own as kept in a theme: a PNG data URL within the size
-// limits, with a PNG header whose size is within OWN_TILE_SIDE.
+// Why `name` cannot be added next to the own pictures already kept, or ''.
+// The same name replaces its picture; another spelling of a kept name would
+// be the same file on the SD card.
+export function ownTileClash(own, name) {
+  const was = ownTileFor(own, name);
+  if (was && was[0] !== name) return `"${name}" would be the same file on the SD card as your picture "${was[0]}" (names are compared without regard to case or accents written apart); choose Replace… on that one.`;
+  return '';
+}
+
+// The size in bytes of the data in a base64 data URL.
+export function dataUrlBytes(url) {
+  const b64 = url.slice(url.indexOf(',') + 1);
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.floor((b64.length * 3) / 4) - pad;
+}
+
+// A picture of one's own as kept in a theme: a PNG data URL of at most
+// MAX_OWN_TILE_BYTES, with a PNG header whose size is within OWN_TILE_SIDE.
 export function isOwnTilePng(url) {
-  if (typeof url !== 'string' || !OWN_TILE_URL.test(url) || url.length > MAX_OWN_TILE_BYTES * 1.4) return false;
+  if (typeof url !== 'string' || url.length > MAX_OWN_TILE_BYTES * 2 || !OWN_TILE_URL.test(url) || dataUrlBytes(url) > MAX_OWN_TILE_BYTES) return false;
   try {
     const b64 = url.slice(url.indexOf(',') + 1, url.indexOf(',') + 1 + 44);
     const b = typeof atob === 'function' ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : new Uint8Array(Buffer.from(b64, 'base64'));
@@ -268,78 +305,161 @@ export function isOwnTilePng(url) {
   }
 }
 
-// The own pictures of a theme file, cleaned: valid names, one per name
-// without regard to case (the console could not tell them apart, nor could
-// the SD card hold both), valid pictures, at most MAX_OWN_TILES.
+// The kind of a picture file from its first bytes: 'png', 'jpeg', 'webp',
+// or null for anything else (a GIF, an SVG, …), which is refused before it
+// is decoded.
+export function ownPictureKind(head) {
+  const b = head instanceof Uint8Array ? head : new Uint8Array(head);
+  const at = (i, ...xs) => xs.every((x, k) => b[i + k] === x);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'png';
+  if (at(0, 0xff, 0xd8, 0xff)) return 'jpeg';
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'webp';
+  return null;
+}
+
+// The own pictures of a theme file, cleaned: valid names, one per file the
+// SD card could hold (sameFileKey), valid pictures, at most MAX_OWN_TILES.
 export function cleanOwnTiles(v) {
   const out = {};
   if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
   const seen = new Set();
   for (const [name, url] of Object.entries(v)) {
-    if (tileNameProblem(name) || seen.has(tileKey(name)) || !isOwnTilePng(url)) continue;
-    seen.add(tileKey(name));
+    if (tileNameProblem(name) || seen.has(sameFileKey(name)) || !isOwnTilePng(url)) continue;
+    seen.add(sameFileKey(name));
     out[name] = url;
     if (seen.size >= MAX_OWN_TILES) break;
   }
   return out;
 }
 
-// The own picture for a name, whatever its case: [name as kept, url] or null.
+// The own picture kept under the same file as `name`: [name as kept, url] or null.
 export function ownTileFor(own, name) {
-  const k = tileKey(name);
-  for (const [n, url] of Object.entries(own || {})) if (tileKey(n) === k) return [n, url];
+  const k = sameFileKey(name);
+  for (const [n, url] of Object.entries(own || {})) if (sameFileKey(n) === k) return [n, url];
   return null;
 }
 
 // ---------------------------------------------------------------- what is written
 
-// The pictures an export of the tiles layout writes, in order: { file, name,
-// focused, own, tile } where `file` is the path in the archive, `name` the
-// name the console looks up, `own` the user's picture (data URL) or null,
-// and `tile` the built-in tile drawn otherwise. The default tile is always
-// written, for Explore and for Collections; a built-in tile is written for
-// every system unless built-in tiles are off, except where a picture of
-// one's own has the same name. Drawn tiles come with a "_focused" picture in
-// the focused ink; one's own picture serves focus too (the console falls
-// back to the normal picture).
+// A picture that shows nothing: the focused picture of the labels layout.
+// An SVG, since every name is tried as SVG before PNG (see lookup below).
+export const BLANK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"><rect width="1" height="1" fill="#000000" fill-opacity="0"/></svg>\n';
+
+// The pictures an export writes, in order: { file, catalogue, key, focused,
+// own, tile, blank } where `file` is the path in the archive, `key` the name
+// the console looks up (the file name without its type), `own` the user's
+// picture (data URL) or null, `tile` the built-in tile drawn otherwise, and
+// `blank` the transparent picture.
+//
+// Tiles: the default tile for Explore and for Collections, a built-in tile
+// for every system unless built-in tiles are off (except where a picture of
+// one's own has the same name), and the pictures of one's own; each with a
+// "_focused" picture, since the focused lookup falls back to the normal
+// picture only when it finds no focused one at all, default_focused
+// included. A drawn tile's focused picture is drawn in the focused ink; one's
+// own picture's is the same picture again (the cell's focused fill and frame
+// mark the focus around it).
+//
+// Labels: a transparent default_focused under Folder and Collection (and
+// Application with labels on Applications). The focused picture object is
+// shown whatever the opacity keys say, so without it the focused cell would
+// show whatever the focused lookup finds: the console's own catalogue
+// pictures, or, falling back to the normal lookup, a normal picture from
+// it. Being an SVG, the theme's default_focused is found in the first pass,
+// before any PNG of the console's catalogue, named or not; what can still
+// come before it is an SVG named <folder>_focused or <system>_focused in the
+// console's own catalogue, and on Applications an app's own grid glyph
+// <icon>_focused, which then shows on the focused cell over its label. Game
+// levels (with Content Grid Mode on) are looked up in the system's
+// catalogue, which a theme cannot supply, so their focused cell shows the
+// console's art for the game when it has some.
 export function tileFiles(t) {
   const g = t.contentGrid;
-  if (!g || g.layout !== 'tiles') return [];
+  if (!g || g.layout === 'list') return [];
   const out = [];
-  const add = (catalogue, name, own, tile) => {
+  if (g.layout === 'labels') {
+    for (const catalogue of ['Folder', 'Collection', ...(g.apps ? ['Application'] : [])]) {
+      out.push({ file: `catalogue/${catalogue}/grid/default_focused.svg`, catalogue, key: 'default_focused', focused: true, own: null, tile: null, blank: true });
+    }
+    return out;
+  }
+  // `ownName`: the own picture's name as kept in the theme.
+  const add = (catalogue, name, own, tile, ownName = null) => {
     const base = `catalogue/${catalogue}/grid/${name}`;
-    out.push({ file: `${base}.png`, name, focused: false, own, tile });
-    if (!own) out.push({ file: `${base}_focused.png`, name, focused: true, own: null, tile });
+    out.push({ file: `${base}.png`, catalogue, key: name, name, focused: false, own, ownName, tile });
+    out.push({ file: `${base}_focused.png`, catalogue, key: `${name}_focused`, name, focused: true, own, ownName, tile });
   };
   const own = g.own || {};
   const ownDefault = ownTileFor(own, DEFAULT_TILE);
-  for (const catalogue of ['Folder', 'Collection']) add(catalogue, DEFAULT_TILE, ownDefault ? ownDefault[1] : null, builtInTile(DEFAULT_TILE));
+  for (const catalogue of ['Folder', 'Collection']) add(catalogue, DEFAULT_TILE, ownDefault ? ownDefault[1] : null, builtInTile(DEFAULT_TILE), ownDefault ? ownDefault[0] : null);
   const done = new Set([DEFAULT_TILE]);
   for (const [name, url] of Object.entries(own)) {
-    if (tileKey(name) === DEFAULT_TILE) continue;
-    done.add(tileKey(name));
-    add('Folder', name, url, null);
+    if (sameFileKey(name) === DEFAULT_TILE) continue;
+    done.add(sameFileKey(name));
+    add('Folder', name, url, null, name);
   }
   if (g.builtin) {
-    for (const [name] of SYSTEMS) if (!done.has(tileKey(name))) add('Folder', name, null, builtInTile(name));
+    for (const [name] of SYSTEMS) if (!done.has(sameFileKey(name))) add('Folder', name, null, builtInTile(name));
   }
   return out;
 }
 
-// The picture the console shows for a folder on Explore, as the lookup
-// above finds it among the pictures `t` writes: { name, own, tile } (the
-// name of the file it finds), for the folder's name and the catalogue name
-// of the system it is assigned to ('' when none). Pictures the console's
-// own catalogue may hold are not known here.
+// The picture types in the order the console tries them (common/base/
+// image_ext.c).
+export const PICTURE_TYPES = ['svg', 'png', 'apng', 'jpg', 'jpeg', 'webp', 'qoi', 'tga', 'gif', 'bmp', 'pcx'];
+
+// The console's catalogue lookup (common/content/catalogue.c
+// load_image_catalogue_exts) over two sets of files of one catalogue and
+// type: `theme` (files under the theme's catalogue/<Catalogue>/grid/, a
+// leading "640x480/" for the resolution folder) and `card` (the same under
+// the console's own MUOS/info/catalogue). For each picture type in turn:
+// the theme's <name> and <alt> in 640x480/ and then without it, the card's
+// the same four, then the theme's <fallback> (640x480/, then without) and
+// the card's. Names match without regard to ASCII case. `themeTaken`:
+// whether a theme may supply this catalogue at all (is_supported_theme_
+// catalogue). Returns { where: 'theme' | 'card', file } or null.
+export function catalogueLookup({ theme = [], card = [], themeTaken = true }, name, alt, fallback) {
+  const index = (list) => new Map(list.map((f) => [tileKey(f), f]));
+  const T = index(theme), C = index(card);
+  const places = [
+    ['theme', '640x480/', name], ['theme', '640x480/', alt], ['theme', '', name], ['theme', '', alt],
+    ['card', '640x480/', name], ['card', '640x480/', alt], ['card', '', name], ['card', '', alt],
+    ['theme', '640x480/', fallback], ['theme', '', fallback], ['card', '640x480/', fallback], ['card', '', fallback],
+  ];
+  for (const ext of PICTURE_TYPES) {
+    for (const [where, dim, n] of places) {
+      if (!n || (where === 'theme' && !themeTaken)) continue;
+      const hit = (where === 'theme' ? T : C).get(tileKey(`${dim}${n}.${ext}`));
+      if (hit) return { where, file: hit };
+    }
+  }
+  return null;
+}
+
+// What a cell on Explore shows, by the console's two lookups over the
+// pictures `t` writes and (`card`) pictures in the console's own catalogue
+// Folder/grid: the normal picture for the folder's name (cut at its last
+// dot) and the catalogue name of the system it is assigned to ('' when
+// none), then "default"; focused, the same with "_focused" and
+// "default_focused", and the normal picture only when that finds nothing.
+// Returns { where, file, entry } (entry: the tileFiles entry when the
+// theme's) or null.
+export function pictureFor(t, folder, system = '', focused = false, card = [], catalogue = 'Folder') {
+  const files = tileFiles(t).filter((f) => f.catalogue === catalogue);
+  const prefix = `catalogue/${catalogue}/grid/`;
+  const theme = files.map((f) => f.file.slice(prefix.length));
+  const base = folder.lastIndexOf('.') >= 0 ? folder.slice(0, folder.lastIndexOf('.')) : folder;
+  const sources = { theme, card, themeTaken: true };
+  const found = (focused && catalogueLookup(sources, `${base}_focused`, system ? `${system}_focused` : '', 'default_focused')) || catalogueLookup(sources, base, system, 'default');
+  if (!found) return null;
+  return { ...found, entry: found.where === 'theme' ? files.find((f) => f.file === prefix + found.file) : null };
+}
+
+// The normal picture the console shows for a folder on Explore among the
+// pictures `t` writes: its tileFiles entry, or null.
 export function tileFor(t, folder, system = '') {
-  const files = tileFiles(t).filter((f) => !f.focused && f.file.startsWith('catalogue/Folder/'));
-  const lookup = (n) => {
-    // The folder name is cut at its last dot; the system name is used as it is.
-    const k = tileKey(n);
-    return files.find((f) => tileKey(f.name) === k);
-  };
-  const own = folder.lastIndexOf('.') >= 0 ? folder.slice(0, folder.lastIndexOf('.')) : folder;
-  return (own && lookup(own)) || (system && lookup(system)) || lookup(DEFAULT_TILE) || null;
+  const p = pictureFor(t, folder, system, false);
+  return p && p.entry;
 }
 
 // ---------------------------------------------------------------- drawing
@@ -420,27 +540,42 @@ export function drawOwnTile(ctx, w, h, img) {
 // ---------------------------------------------------------------- the preview's folders
 
 // The folders the preview shows at the top of Explore: invented, named as
-// people often name system folders, with the catalogue name muOS's
-// automatic assignment gives each (its core manifest at 2606.0 matches the
-// folder name in lower case without spaces, "-", "_" or "+"), and one it
-// does not know. In the order Explore lists them (by name).
+// people often name system folders, and one muOS does not know. Each is
+// [folder name, system catalogue name, name shown].
+//
+// The system is the one muOS's automatic assignment gives the folder. The
+// frontend (common/content/core/common.c automatic_assign_core) takes the
+// folder's name in lower case without spaces, "-", "_" or "+" and looks it
+// up in assign.json, which MustardOS/internal script/system/assign.sh
+// builds from the "friendly" names of each system in the core manifest
+// (share/info/manifest/core.json, both at 2606.0_Andromeda); the system's
+// "catalogue" is then written into the folder's core.cfg.
+//
+// The name shown follows Friendly Folder Names (Interface Options, config
+// visual/friendlyfolder, on by default): module/muxshare.c
+// get_friendly_folder_name replaces a folder's name with the one
+// share/info/name/folder.json gives its name in lower case (three of these
+// folders have one there). Explore sorts folders by the name shown, without
+// regard to case and with numbers in order (common/content/collection
+// content_item_compare and order.c), so this is their order. The picture is
+// still looked up by the folder's own name.
 export const PREVIEW_FOLDERS = [
-  ['Arcade', 'Arcade'],
-  ['Dreamcast', 'Sega Dreamcast'],
-  ['Game Boy', 'Nintendo Game Boy'],
-  ['Game Boy Advance', 'Nintendo Game Boy Advance'],
-  ['Game Boy Color', 'Nintendo Game Boy Color'],
-  ['Game Gear', 'Sega Game Gear'],
-  ['Homebrew', ''],
-  ['Master System', 'Sega Master System'],
-  ['Mega Drive', 'Sega Mega Drive - Genesis'],
-  ['NES', 'Nintendo NES - Famicom'],
-  ['Neo Geo Pocket', 'SNK Neo Geo Pocket - Color'],
-  ['PICO-8', 'PICO-8'],
-  ['PlayStation', 'Sony PlayStation'],
-  ['Ports', 'External - Ports'],
-  ['SNES', 'Nintendo SNES - SFC'],
-  ['TurboGrafx-16', 'NEC PC Engine'],
+  ['Arcade', 'Arcade', 'Arcade'],
+  ['Game Boy', 'Nintendo Game Boy', 'Game Boy'],
+  ['Game Boy Advance', 'Nintendo Game Boy Advance', 'Game Boy Advance'],
+  ['Game Boy Color', 'Nintendo Game Boy Color', 'Game Boy Color'],
+  ['Game Gear', 'Sega Game Gear', 'Game Gear'],
+  ['Homebrew', '', 'Homebrew'],
+  ['Master System', 'Sega Master System', 'Master System'],
+  ['Mega Drive', 'Sega Mega Drive - Genesis', 'Mega Drive'],
+  ['Neo Geo Pocket', 'SNK Neo Geo Pocket - Color', 'Neo Geo Pocket'],
+  ['NES', 'Nintendo NES - Famicom', 'Nintendo Entertainment System'],
+  ['SNES', 'Nintendo SNES - SFC', 'Nintendo Super Entertainment System'],
+  ['PICO-8', 'PICO-8', 'PICO-8'],
+  ['PlayStation', 'Sony PlayStation', 'PlayStation'],
+  ['Ports', 'External - Ports', 'Ports'],
+  ['Dreamcast', 'Sega Dreamcast', 'SEGA Dreamcast'],
+  ['TurboGrafx-16', 'NEC PC Engine', 'TurboGrafx-16'],
 ];
 
 // ---------------------------------------------------------------- focus and scrolling

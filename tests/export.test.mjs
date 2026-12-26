@@ -10,7 +10,7 @@ import { ICONS } from '../web/icons.js';
 import { crc32 } from '../web/zip.js';
 import { exportTheme } from '../tools/export.mjs';
 import { MENU_ITEMS, NAV, navMove, navWarning, sceneOps, TEMPLATES, PROPS, templateLayers } from '../web/scene.js';
-import { KIND_ICON } from '../web/tiles.js';
+import { KIND_ICON, tileFiles } from '../web/tiles.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -93,8 +93,10 @@ async function exportAny(theme, extra = {}) {
   // Boot, charge, reboot and shutdown pictures the page draws.
   const boot = {};
   for (const [r, b] of Object.entries(t.boot)) if (b.kind !== 'console') boot[r] = SCREEN_PNG;
+  // The content grid's tiles the page draws.
+  const tiles = Object.fromEntries(tileFiles(t).filter((f) => !f.blank).map((f) => [f.file, SCREEN_PNG]));
   // Stands in for the page, which draws own PNG icons again itself.
-  return exportTheme(theme, { ...pics, walls, boot, ...extra }, { acceptOwnIcons: true });
+  return exportTheme(theme, { ...pics, walls, boot, tiles, ...extra }, { acceptOwnIcons: true });
 }
 
 test('bundled variants each have their own main menu layout', async () => {

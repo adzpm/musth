@@ -6,7 +6,7 @@
 
 import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole, previewGrid } from './render.js';
-import { gridMove, gridCells, tileFiles, tileFor, PREVIEW_FOLDERS, tileNameProblem, ownTileFor, MAX_OWN_TILES, OWN_TILE_SIDE, isOwnTilePng, SYSTEMS, DEFAULT_TILE } from './tiles.js';
+import { gridMove, gridCells, pictureFor, PREVIEW_FOLDERS, tileNameProblem, ownTileClash, ownTileFor, ownPictureKind, MAX_OWN_TILES, OWN_TILE_SIDE, isOwnTilePng, SYSTEMS, DEFAULT_TILE } from './tiles.js';
 // musth's own pictures are composed as they always were (compose.js); the
 // console shows them as PNGs, pixel for pixel.
 import { drawScreen as composeScreenOn } from './compose.js';
@@ -543,14 +543,14 @@ async function framePictures(t, screen, overlay, focus, media) {
   if (screen === 'content' && t.contentGrid.layout === 'tiles' && !media.contentGames) {
     out.tiles = {};
     const g = previewGrid(t, screen);
-    const files = new Map(tileFiles(t).map((f) => [f.file, f]));
     const { cells } = gridCells(g.cols, g.rows, g.n, Math.min(focus, g.n - 1), media.gridStart ?? null);
     for (const c of cells) {
-      const f = tileFor(t, ...PREVIEW_FOLDERS[c.index]);
-      if (!f) continue;
-      const file = c.focused && !f.own ? f.file.replace(/\.png$/, '_focused.png') : f.file;
-      const entry = files.get(file);
-      if (!entry || (entry.own && !media.tileImages[entry.name])) continue;
+      // The picture the console's lookup finds for this cell (tiles.js pictureFor).
+      const [folder, system] = PREVIEW_FOLDERS[c.index];
+      const p = pictureFor(t, folder, system, c.focused);
+      const entry = p && p.entry;
+      if (!entry || entry.blank || (entry.own && !media.tileImages[entry.ownName])) continue;
+      const file = entry.file;
       out.tiles[file] = await once(`tile:${file}`, async () => {
         const cv = document.createElement('canvas');
         composeTile(cv, t, entry, media);
@@ -893,6 +893,7 @@ export function specRow(spec) {
   }
   if (kind === 'fontOwn') return fontOwnRow(text, note);
   if (kind === 'tileOwn') return tileOwnRows(text, note, when);
+  if (kind === 'gridWarn') return gridWarnRow(when);
   if (kind === 'wallSlots') {
     const wrap = el('div', 'ctl-block');
     const lab = el('div', 'ctl-sub', text);
@@ -1424,12 +1425,33 @@ function wallSlotsList() {
 
 // ---------------------------------------------------------------- content grid pictures
 
-// One's own picture for a content grid cell: any picture the browser reads
-// (20 MB at most, as for the other pictures), drawn again by the page at
-// most OWN_TILE_SIDE on its longer side (never enlarged) and kept as the
-// PNG the page wrote; the export draws it again at the tile's size.
+// What the cell size does to the labels under the pictures: left out when
+// a line would leave the picture too small, one line when two would.
+export function gridWarning(t) {
+  const g = layout(t).cgrid;
+  if (!g || !g.tiles) return '';
+  if (g.labelsDropped) return 'The cells are too low for a picture and a label, so the labels are left out. Fewer rows or taller cells bring them back.';
+  if (g.labels && g.labelLines === 1) return 'Room for one line of label: a name too long for it wraps upwards over the picture.';
+  return '';
+}
+function gridWarnRow(when) {
+  const row = el('div', 'ctl-warn');
+  row.setAttribute('role', 'status');
+  return track(row, () => {
+    const w = gridWarning(state.theme);
+    row.textContent = w ? `⚠ ${w}` : '';
+    row.hidden = !w;
+  }, (t) => (!when || when(t)) && Boolean(gridWarning(t)));
+}
+
+// One's own picture for a content grid cell: a PNG, JPEG or WebP (told by
+// its first bytes, so anything else is refused before it is decoded), 20 MB
+// at most as for the other pictures, drawn again by the page at most
+// OWN_TILE_SIDE on its longer side (never enlarged) and kept as the PNG the
+// page wrote; the export draws it again at the tile's size.
 async function ownTilePicture(file) {
   if (file.size > 20 * 1024 * 1024) throw new Error('Pictures are limited to 20 MB.');
+  if (!ownPictureKind(new Uint8Array(await file.slice(0, 16).arrayBuffer()))) throw new Error('Only PNG, JPEG or WebP pictures are taken; this file is none of them.');
   const bmp = await createImageBitmap(file);
   const s = Math.min(1, OWN_TILE_SIDE / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
@@ -1449,6 +1471,8 @@ export async function setOwnTile(name, file) {
   const { url, note } = await ownTilePicture(file);
   const next = copy(state.theme);
   const own = next.contentGrid.own;
+  const clash = ownTileClash(own, name);
+  if (clash) throw new Error(clash);
   const was = ownTileFor(own, name);
   if (!was && Object.keys(own).length >= MAX_OWN_TILES) throw new Error(`A theme holds at most ${MAX_OWN_TILES} pictures of its own.`);
   if (was) delete own[was[0]];
@@ -1489,7 +1513,7 @@ function tileOwnRows(text, note, when) {
   const problem = el('div', 'ctl-warn');
   problem.hidden = true;
   const check = () => {
-    const p = input.value ? tileNameProblem(input.value) : '';
+    const p = input.value ? tileNameProblem(input.value) || ownTileClash(state.theme.contentGrid.own, input.value) : '';
     problem.textContent = p ? `⚠ ${p}` : '';
     problem.hidden = !p;
     choose.disabled = !input.value || Boolean(p);
