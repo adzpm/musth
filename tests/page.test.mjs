@@ -400,3 +400,216 @@ test('the editor is marked usable only with a frame drawn, and also when a libra
   assert.equal(await q.js('document.getElementById("library").hidden'), false);
   assert.deepEqual(q.problems(), []);
 });
+
+// ---------------------------------------------------------------- top bar
+
+test('the top bar: every control names what it does, in groups; the Console and Help menus open, move by keys and close', T, async (t) => {
+  const p = await page(t, { console: 'usb' });
+  if (!p) return;
+  // No button in the bar is only an icon: each has visible words.
+  const bare = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent && !b.textContent.trim()).map((b) => b.outerHTML.slice(0, 80))`);
+  assert.deepEqual(bare, []);
+  assert.deepEqual(await p.js(`[...document.querySelectorAll('#top [role=group]')].map((g) => g.getAttribute('aria-label'))`), ['Theme', 'Theme file', 'Console']);
+  const visible = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent).map((b) => b.textContent.trim().replace(/\\s+/g, ' '))`);
+  for (const want of ['Undo', 'Redo', 'Open…', 'Save', 'Export .muxthm', 'Messages', 'Help']) assert.ok(visible.includes(want), `${want} in ${visible}`);
+  assert.ok(visible.some((v) => v.startsWith('Console')), 'the Console menu');
+  assert.ok(visible.includes('Connect…') || visible.includes('Send to console'), 'the console action');
+  // The Console menu: its status on top, then its actions as menu items.
+  await p.click('#top .console-btn');
+  await p.waitFor('Boolean(document.querySelector(".pop [role=menu][aria-label=Console]"))', 'the Console menu open');
+  assert.equal(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-expanded")'), 'true');
+  const items = await p.js('[...document.querySelectorAll(".pop [role=menuitem]")].map((b) => b.textContent)');
+  for (const want of ['Capture console screen', 'Put back the theme from before', 'Choose another console…', 'Forget this console now', 'Check again']) assert.ok(items.includes(want), `${want} in ${items}`);
+  assert.equal(await p.js('Boolean(document.querySelector(".pop .menu-remember input[type=checkbox]"))'), true, 'Remember this console');
+  assert.ok((await p.js('document.querySelector(".pop .menu-status").textContent')).length > 5);
+  // The focus is on the first item it can take; the arrows move.
+  assert.equal(await p.js('document.activeElement.textContent'), 'Choose another console…');
+  await p.key('ArrowDown');
+  assert.equal(await p.js('document.activeElement.textContent'), 'Forget this console now');
+  await p.key('Escape');
+  await p.waitFor('!document.querySelector(".pop")', 'the menu closed');
+  assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true, 'the focus goes back to the button');
+  assert.equal(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-expanded")'), 'false');
+  // Help, opened from the keyboard: the keys, as the old page menu had them.
+  await p.js('document.querySelector("#top .top-page .menu-btn:not(.messages-btn)").focus()');
+  await p.key('Enter');
+  await p.waitFor('Boolean(document.querySelector(".pop .help-menu"))', 'the Help menu open');
+  const keys = await p.js('[...document.querySelectorAll(".pop .keys dt")].map((d) => d.textContent)');
+  assert.ok(keys.includes('/') && keys.includes('Esc') && keys.includes('5') && keys.includes('6'), String(keys));
+  // A second click on its button closes it.
+  await p.click('#top .top-page .menu-btn:not(.messages-btn)');
+  await p.waitFor('!document.querySelector(".pop")', 'the Help menu closed');
+  // The actions still work: a change, Undo and Redo by their buttons, / finds.
+  await p.click('input.name');
+  await p.key('End');
+  await p.type('z');
+  await p.key('Enter');
+  await p.waitFor('(async () => (await import("/ui.js")).state.theme.name === "Paperz")()', 'the name changed');
+  await p.click('[...document.querySelectorAll("#top .history-btn")].find((b) => b.textContent === "Undo")');
+  await p.waitFor('document.querySelector("input.name").value === "Paper"', 'undone');
+  await p.click('[...document.querySelectorAll("#top .history-btn")].find((b) => b.textContent === "Redo")');
+  await p.waitFor('document.querySelector("input.name").value === "Paperz"', 'redone');
+  await p.clickAt(700, 780);
+  await p.key('/');
+  assert.equal(await p.js('document.activeElement === document.querySelector("#top .find input")'), true);
+});
+
+test('the top bar fits a narrow window with every control still there', T, async (t) => {
+  const p = await page(t, { width: 1100, height: 760 });
+  if (!p) return;
+  assert.equal(await p.js('document.getElementById("top").scrollWidth <= document.getElementById("top").clientWidth'), true, 'nothing cut off');
+  const shown = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent).map((b) => b.getAttribute('aria-label') || b.textContent.trim())`);
+  for (const want of ['Undo', 'Redo', 'Open…', 'Save', 'Export .muxthm', 'Messages']) assert.ok(shown.some((v) => v.startsWith(want)), `${want} in ${shown}`);
+  assert.ok(shown.some((v) => v.startsWith('Console')));
+  // The right end of the bar stays inside the window.
+  const r = await p.box('#top .top-page');
+  assert.ok(r.x + r.w <= 1100, `${r.x + r.w}`);
+});
+
+// ---------------------------------------------------------------- messages
+
+test('messages: an error from opening a wrong file appears with its kind, subject and time; the count; read on opening; Clear', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(join(tmpdir(), 'musth-page-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'not-a-theme.json');
+  await writeFile(file, 'this is not JSON\n');
+  const count = () => p.js('document.querySelector("#top .messages-btn .count").hidden ? "" : document.querySelector("#top .messages-btn .count").textContent');
+  assert.equal(await count(), '');
+  // The preview's long note is gone from above the preview.
+  assert.equal(await p.js('Boolean(document.querySelector(".preview-note"))'), false);
+  await p.chooseFile('[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Open…")', file);
+  await p.waitFor(`document.querySelector("#top .messages-btn .count").textContent === "1"`, 'the count of unread errors');
+  assert.equal(await p.js('document.querySelector("#top .messages-btn .count").classList.contains("has-errors")'), true);
+  assert.match(await p.js('document.querySelector("#top .messages-btn").getAttribute("aria-label")'), /1 unread error/);
+  // The toast shows it for a moment too.
+  assert.match(await p.js('document.querySelector(".toast")?.textContent || ""'), /not-a-theme\.json is not a musth theme file/);
+  // A note (Start from) does not add to the count.
+  await p.click('#left .combo');
+  await p.click('[...document.querySelectorAll("[role=option]")].find((o) => o.textContent === "Rail")');
+  await p.waitFor(`document.querySelector('#left .combo-name').textContent === 'Rail'`, 'Rail loaded');
+  assert.equal(await count(), '1');
+  // The panel: newest first, kind, subject, time.
+  await p.click('#top .messages-btn');
+  await p.waitFor('Boolean(document.querySelector(".messages[role=dialog]"))', 'the panel open');
+  const rows = await p.js(`[...document.querySelectorAll('.messages .msg')].map((m) => ({ kind: m.dataset.kind, text: m.querySelector('.msg-text').textContent, about: m.querySelector('.msg-about').textContent, time: m.querySelector('time').dateTime }))`);
+  assert.equal(rows[0].kind, 'info');
+  assert.match(rows[0].text, /Note: Started from Rail/);
+  assert.equal(rows[0].about, 'Theme');
+  const err = rows.find((r) => r.kind === 'error');
+  assert.ok(err, JSON.stringify(rows));
+  assert.match(err.text, /^Error: not-a-theme\.json is not a musth theme file/);
+  assert.equal(err.about, 'File');
+  assert.ok(!Number.isNaN(Date.parse(err.time)));
+  assert.ok(rows.indexOf(err) > 0, 'older below');
+  // Opening it marks them read.
+  await p.waitFor('document.querySelector("#top .messages-btn .count").hidden', 'the count cleared');
+  // Esc closes it; Clear empties it.
+  await p.key('Escape');
+  await p.waitFor('!document.querySelector(".messages")', 'the panel closed');
+  await p.click('#top .messages-btn');
+  await p.waitFor('Boolean(document.querySelector(".messages"))', 'the panel open');
+  await p.click('[...document.querySelectorAll(".messages-head button")].find((b) => b.textContent === "Clear")');
+  await p.click('#top .messages-btn');
+  await p.waitFor('Boolean(document.querySelector(".messages"))', 'the panel open');
+  assert.equal(await p.js('document.querySelectorAll(".messages .msg").length'), 0);
+  assert.equal(await p.js('document.querySelector(".messages .msg-empty").hidden'), false);
+  assert.equal(await p.js('[...document.querySelectorAll(".messages-head button")].find((b) => b.textContent === "Clear").disabled'), true);
+});
+
+test('messages: what the preview could not draw the console\u2019s way is a note in the panel, not a line above the preview', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  // The terminal overlay says it shows a stand-in for the console's font.
+  await p.click('[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === "Terminal")');
+  await p.waitFor('(async () => (await import("/messages.js")).list().some((m) => m.about.startsWith("Preview")))()', 'a preview note');
+  await p.click('#top .messages-btn');
+  await p.waitFor('Boolean(document.querySelector(".messages .msg-info"))', 'the note listed');
+  assert.match(await p.js('document.querySelector(".messages .msg-info .msg-about").textContent'), /^Preview: /);
+  assert.equal(await p.js('document.querySelector("#top .messages-btn .count").hidden'), true, 'notes are not counted');
+});
+
+// ---------------------------------------------------------------- loading screen
+
+test('the loading screen: shown while the editor loads, gone the moment it is usable', T, async (t) => {
+  let release;
+  const p = await page(t, { ready: false, before: ({ hold }) => (release = hold(/^\/render\.js$/)) });
+  if (!p) return;
+  // The editor's code is held back: the loading screen appears, the
+  // half-built editor stays hidden.
+  await p.waitFor('getComputedStyle(document.querySelector(".boot-card")).opacity === "1"', 'the loading screen shown');
+  assert.equal(await p.js('getComputedStyle(document.getElementById("top")).visibility'), 'hidden');
+  assert.match(await p.js('document.getElementById("boot-step").textContent'), /Loading/);
+  assert.equal(await p.js('document.querySelector(".boot-card").getAttribute("role")'), 'status');
+  release();
+  await p.ready();
+  assert.equal(await p.js('getComputedStyle(document.getElementById("boot")).display'), 'none');
+  assert.equal(await p.js('getComputedStyle(document.getElementById("top")).visibility'), 'visible');
+  assert.equal(await p.js('document.querySelectorAll("[role=option], #left .combo").length > 0'), true);
+  // On a fast load it never shows: it fades in only after a moment.
+  const delay = await p.js('getComputedStyle(document.querySelector(".boot-card")).animationDelay');
+  assert.ok(parseFloat(delay) >= 0.3, delay);
+});
+
+test('the loading screen with reduced motion: no sliding bar, and it still appears on a slow load', T, async (t) => {
+  let release;
+  const p = await page(t, { ready: false, reducedMotion: true, before: ({ hold }) => (release = hold(/^\/scheme\.js$/)) });
+  if (!p) return;
+  await p.waitFor('getComputedStyle(document.querySelector(".boot-card")).opacity === "1"', 'the loading screen shown');
+  assert.equal(await p.js('getComputedStyle(document.querySelector(".boot-bar span")).animationName'), 'none');
+  release();
+  await p.ready();
+});
+
+test('the loading screen says what failed and how to retry: a module that does not load, then a reload that works', T, async (t) => {
+  const p = await page(t, { ready: false, broken: ['/scheme.js'] });
+  if (!p) return;
+  await p.waitFor('document.documentElement.dataset.editor === "failed"', 'the failure');
+  await p.waitFor('!document.getElementById("boot-failed").hidden', 'the failure shown');
+  const why = await p.js('document.getElementById("boot-why").textContent');
+  assert.match(why, /scheme\.js \(404\)/);
+  assert.equal(await p.js('getComputedStyle(document.querySelector(".boot-card")).display'), 'none');
+  assert.equal(await p.js('document.activeElement.id'), 'boot-retry');
+  assert.equal(await p.js('document.getElementById("boot-failed").getAttribute("role")'), 'alert');
+  // The file is back: Reload starts the editor.
+  p.broken.clear();
+  await p.click('#boot-retry');
+  await p.ready();
+  assert.equal(await p.js('getComputedStyle(document.getElementById("boot")).display'), 'none');
+});
+
+test('the loading screen says so when the variants cannot be loaded', T, async (t) => {
+  const p = await page(t, { ready: false, broken: ['/variants/index.json'] });
+  if (!p) return;
+  await p.waitFor('!document.getElementById("boot-failed").hidden', 'the failure shown');
+  assert.match(await p.js('document.getElementById("boot-why").textContent'), /variants could not be loaded \(variants\/index\.json answered 404\)/);
+});
+
+test('messages.js: a condition replaces itself and goes when it ends; events stay until cleared; only warnings and errors count', async () => {
+  const M = await import('../web/messages.js');
+  M.clear();
+  const at = new Date(2026, 0, 2, 3, 4, 5);
+  M.post('info', 'a note', { now: at });
+  M.post('warning', 'too large', { key: 'storage', about: 'Kept draft', now: at });
+  M.post('warning', 'too large', { key: 'storage', about: 'Kept draft', now: at });
+  assert.equal(M.list().length, 2, 'the same condition again changes nothing');
+  assert.deepEqual(M.unread(), { count: 1, errors: 0 });
+  M.post('error', 'broke', { now: at });
+  assert.deepEqual(M.list().map((m) => m.text), ['broke', 'too large', 'a note'], 'newest first');
+  assert.deepEqual(M.unread(), { count: 2, errors: 1 });
+  M.markRead();
+  assert.deepEqual(M.unread(), { count: 0, errors: 0 });
+  M.post('warning', 'still too large', { key: 'storage', about: 'Kept draft', now: at });
+  assert.equal(M.list()[0].text, 'still too large');
+  assert.equal(M.list().filter((m) => m.key === 'storage').length, 1);
+  assert.deepEqual(M.unread(), { count: 1, errors: 0 });
+  M.drop('storage');
+  assert.deepEqual(M.list().map((m) => m.text), ['broke', 'a note']);
+  assert.equal(M.clockTime(at), '03:04:05');
+  assert.throws(() => M.post('loud', 'x'));
+  M.clear();
+  assert.equal(M.list().length, 0);
+});

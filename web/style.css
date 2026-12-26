@@ -209,7 +209,7 @@ input.own::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #c3c8cf; flex: none; }
 .dot.ok { background: #3d9a5b; }
 .dot.off { background: #c3c8cf; }
-.console-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.console-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
 
 /* icon library */
 .library { display: flex; flex-direction: column; min-height: 0; height: 100%; }
@@ -243,6 +243,9 @@ input.name:hover, input.name:focus { border-color: var(--line); background: var(
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
+  /* The loading screen still appears late (an instant step, no motion). */
+  .boot .boot-card, .boot .boot-slow { animation: boot-show 0s var(--boot-delay, 0.4s) both !important; }
+  .boot .boot-slow { --boot-delay: 12s; }
 }
 .top > * { flex-shrink: 0; }
 .top .spacer { flex-shrink: 1; }
@@ -313,7 +316,7 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .lib-tile .mini { font-size: 10.5px; padding: 1px 6px; }
 .library > .dim { margin: 8px 0 0; }
 @media (max-width: 1360px) {
-  .console-text { max-width: 150px; }
+  .console-text { max-width: 110px; }
   .top input.name { width: 120px; }
 }
 .file-pick { position: fixed; left: -100px; top: 0; width: 1px; height: 1px; opacity: 0; }
@@ -345,8 +348,6 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .danger-solid { background: var(--warn); border-color: var(--warn); color: #fff; }
 .danger-solid:hover { background: #973621; }
-.storage-warn.console-warn { border: 0; cursor: pointer; padding: 2px 9px; white-space: nowrap; }
-.storage-warn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); }
 .menu-remember { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); max-width: 300px; }
 .menu-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .ctl-input input[type="text"] { flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); font: inherit; }
@@ -395,4 +396,99 @@ a.menu-item { color: var(--ink); text-decoration: none; display: block; }
 .sound-toggle[aria-pressed="false"] { color: var(--muted); }
 @media (max-width: 1100px) { .snd-row { grid-template-columns: 28px 120px minmax(0, 1fr) auto; } .snd-len { display: none; } .snd-wave { width: 120px; } }
 .sound-actions { justify-content: flex-end; margin: 2px 0 4px; }
-.preview-note { color: var(--muted); font-size: var(--fs-s); max-width: 46ch; line-height: 1.3; }
+
+
+/* ---------------------------------------------------------- the top bar
+   Groups, each control naming what it does: the theme and its file, find,
+   the console (its state opens its menu; Send beside it), the page
+   (messages and help). */
+.top-group { display: flex; align-items: center; gap: 2px; }
+.top-sep { width: 1px; height: 20px; background: var(--line); flex: none; }
+.top .top-theme { gap: var(--s2); }
+.history { gap: 0; }
+.history-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; color: var(--ink); }
+.history-btn .bi { width: 13px; height: 13px; }
+.history-btn:hover:not(:disabled), .top-files .ghost:hover:not(:disabled) { background: var(--line-soft); border-color: transparent; }
+.top-files { gap: 2px; }
+.top-files .mini { margin-left: 4px; }
+/* a button that opens a menu: its name, and a chevron */
+.menu-btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: var(--r-control);
+  background: transparent; padding: 3px 7px; white-space: nowrap; min-width: 0;
+}
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { background: var(--line-soft); }
+.menu-btn .bi { width: 14px; height: 14px; }
+.menu-chevron { width: 10px; height: 10px; fill: currentColor; color: var(--muted); flex: none; }
+.console { gap: var(--s2); }
+.console-btn { border-color: var(--line); background: var(--raised); }
+.console-btn:hover, .console-btn[aria-expanded="true"] { background: var(--raised); border-color: #b9bec7; }
+.console-label { font-weight: 700; }
+.messages-btn .count {
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: #c98a1b; color: #fff;
+  font-size: 11px; line-height: 17px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.messages-btn .count.has-errors { background: var(--warn); }
+.menu-status { display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px 2px; max-width: 320px; line-height: 1.35; }
+.menu-status .dot { margin-top: 5px; }
+.menu-via { padding: 0 8px 6px 23px; color: var(--muted); font-size: var(--fs-s); border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; }
+.menu-item:disabled { opacity: 0.45; }
+.menu-item:focus-visible { outline-offset: -2px; }
+.menu-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 4px; font-weight: 700; }
+.menu-head .bi { width: 14px; height: 14px; color: var(--muted); }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; padding: 2px 8px 8px; font-size: var(--fs-s); max-width: 360px; }
+.keys dt { color: var(--ink); font-weight: 700; white-space: nowrap; }
+.keys dd { margin: 0; color: var(--muted); }
+.help-menu a.menu-item { border-top: 1px solid var(--line-soft); border-radius: 0 0 var(--r-control) var(--r-control); }
+@media (max-width: 1250px) {
+  .console-text { display: none; }
+  .top .find { width: 170px; }
+}
+@media (max-width: 1060px) {
+  .messages-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* ---------------------------------------------------------- messages */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.messages-pop { padding: 0; }
+.messages { width: min(420px, calc(100vw - 24px)); display: flex; flex-direction: column; max-height: calc(100vh - 72px); outline: none; }
+.messages-head { display: flex; align-items: center; gap: var(--s2); padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.messages-head h2 { flex: 1; }
+.messages-head .icon-btn .bi { width: 12px; height: 12px; }
+.msg-list { list-style: none; margin: 0; padding: 4px; overflow: auto; }
+.msg { display: grid; grid-template-columns: 16px 1fr; gap: 9px; padding: 7px 8px; border-radius: var(--r-control); }
+.msg + .msg { border-top: 1px solid var(--line-soft); border-radius: 0; }
+.msg-icon { width: 15px; height: 15px; margin-top: 2px; fill: currentColor; }
+.msg-info .msg-icon { color: var(--muted); }
+.msg-warning .msg-icon { color: #c98a1b; }
+.msg-error .msg-icon { color: var(--warn); }
+.msg-body { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.msg-text { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.msg-meta { color: var(--muted); font-size: var(--fs-s); }
+.msg-about { color: var(--ink); }
+.msg-empty { margin: 0; padding: 14px 12px 16px; color: var(--muted); }
+
+/* ---------------------------------------------------------- loading screen
+   From the first paint until the editor is usable (data-editor="ready" on
+   <html>, set by app.js) the half-built editor stays hidden and this shows
+   instead; it appears only after a moment, so a fast load never flashes it.
+   On a failure boot.js says what failed (data-editor="failed"). */
+html:not([data-editor="ready"]) body > :not(.boot) { visibility: hidden; }
+html[data-editor="ready"] .boot { display: none; }
+.boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--ground); }
+.boot-card, .boot-failed {
+  width: min(380px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel);
+  padding: 22px 24px 20px; box-shadow: 0 14px 40px rgba(20, 24, 32, 0.1);
+}
+.boot-card { opacity: 0; animation: boot-show 0.2s ease-out 0.4s both; }
+.boot-brand { font-weight: 700; font-size: var(--fs-l); letter-spacing: 0.01em; }
+.boot-step { margin: 10px 0 12px; color: var(--muted); }
+.boot-bar { height: 3px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
+.boot-bar span { display: block; width: 30%; height: 100%; border-radius: 2px; background: var(--signal); animation: boot-slide 1.3s ease-in-out infinite; }
+.boot-slow { margin: 12px 0 0; font-size: var(--fs-s); color: var(--muted); opacity: 0; animation: boot-show 0.2s 12s both; }
+html[data-editor="failed"] .boot-card { display: none; }
+.boot-failed h1 { font-size: var(--fs-l); margin: 0 0 8px; }
+.boot-failed p { margin: 0 0 10px; line-height: 1.45; }
+#boot-why { color: var(--warn); overflow-wrap: anywhere; }
+.boot-hint { color: var(--muted); font-size: var(--fs-s); }
+@keyframes boot-show { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }

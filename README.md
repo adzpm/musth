@@ -84,7 +84,7 @@ one of these:
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
   port does not read, pictures from files, moving backgrounds, and the
   console's own fonts and icons while no console is connected) is drawn by
-  the browser, and a small note above the preview says so.
+  the browser, and a note in the messages panel says so.
 
 The pictures musth makes itself (the picture-menu pictures, the wallpapers
 it writes as PNGs, the boot, charge, reboot and shutdown pictures and the
@@ -160,11 +160,36 @@ One window in three columns:
   `tools/bootstrap-icons.txt` and generated into `web/icons/editor.js`, a
   file of their own that never reaches a theme.
 
-The top bar has the theme name, undo and redo (also ⌘Z / ⇧⌘Z), `Find a
-setting` (or `/`), Open and Save (theme JSON), `Export .muxthm`, the console
-line with `Send to console` and a menu with the other console actions, and a
-page menu with the keys and a link to the classic page at `/classic/` (the
-previous layout, kept for now).
+The top bar is in groups, and every control in it says what it does:
+
+- **The theme**: its name, `Undo` and `Redo` (also ⌘Z / ⇧⌘Z), then its
+  file: `Open…` and `Save` (theme JSON) and `Export .muxthm`.
+- `Find a setting` (or `/`).
+- **The console**: a `Console` button showing its state (a dot and the
+  active theme, or why there is none) that opens the console menu, with
+  the whole status line on top and the console actions under it (see Send
+  to console), and beside it `Send to console`, or `Connect…` while there is
+  no console to send to.
+- **The page**: `Messages` and `Help`. Messages opens the messages panel:
+  every note about the preview, warning and error, newest first, each with
+  its kind, what it is about and when it happened (a theme too large to keep
+  after a reload, with `Save to a file`; the console's own icon sizes; a
+  console that cannot be reached; the result of an action, which a toast
+  also shows for a moment; what the preview could not draw the console's
+  way). The button counts the warnings and errors not seen yet; opening the
+  panel marks them seen, and `Clear` empties it. Questions that need an
+  answer at once (before replacing a theme, before discarding changes) are
+  still asked in the page. Help lists the keys and, with the local server,
+  links to the classic page at `/classic/` (the previous layout, kept for
+  now).
+
+Until the editor is usable (its code, the variants and the fonts loaded and
+the first frame drawn) the page shows a loading screen instead of a
+half-built editor. It appears only when loading takes a moment, so a fast
+load never flashes it. If the page's code or the variants cannot be loaded,
+it says what failed and offers a reload (`web/boot.js`, a small script that
+runs before the editor's modules; the screen itself is markup and CSS in the
+page, as the content security policy wants).
 
 Code: `web/app.js` lays out the page, `web/ui.js` holds the state and the
 controls, `web/defs.js` says which control edits which part, `web/sfx.js`
@@ -176,7 +201,7 @@ resets a part, `web/console.js` is the only place that talks to a console
 (a transport with status, send, capture, put back and remove: the local
 server's, or WebUSB from the browser). The classic page lives in
 `web/classic/` and only shares the model, renderer and definitions; removing
-it is deleting that folder and the link in the page menu.
+it is deleting that folder and the link in the Help menu.
 
 `tests/page.test.mjs` uses the page as a person does: it opens
 `web/index.html` in headless Chrome (the browser `tools/polish.mjs` finds)
@@ -455,8 +480,8 @@ The rules:
   stream with a cap and decode it, refusing anything that is not exactly
   the size it says; no name or folder from the console reaches this
   computer. A copy a pulled cable leaves in the
-  console's `/tmp` is removed by the next read. A note above the preview
-  says what was read.
+  console's `/tmp` is removed by the next read. A note in the messages
+  panel says what was read.
 - **What is not read, and stays a stand-in.** The icons of the console's
   applications: the preview lists invented applications, and reading the
   console's would need a command that lists what is installed on it, which

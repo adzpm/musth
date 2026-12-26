@@ -22,18 +22,19 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(root, 'web');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
 
-function serve({ broken = [] } = {}) {
+function serve({ broken = [], console: con = 'off' } = {}) {
   const holds = [];
   const srv = createServer(async (req, res) => {
     try {
       let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (path === '/') path = '/index.html';
       const file = normalize(join(WEB, path));
-      if (!file.startsWith(WEB + sep) || broken.includes(path)) throw new Error('not served');
+      if (!file.startsWith(WEB + sep) || broken.has(path)) throw new Error('not served');
       for (const h of holds) if (h.re.test(path)) await h.gate;
       let body = await readFile(file);
       // As python3 server.py --no-console serves it: no console actions.
-      if (path === '/index.html') body = Buffer.from(body.toString('utf8').replace('__MUSTH_TOKEN__', 'off'));
+      // console 'usb' keeps the placeholder: the page then offers WebUSB.
+      if (path === '/index.html' && con === 'off') body = Buffer.from(body.toString('utf8').replace('__MUSTH_TOKEN__', 'off'));
       res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
       res.end(body);
     } catch {
@@ -49,7 +50,7 @@ function serve({ broken = [] } = {}) {
   };
   return new Promise((ok, fail) => {
     srv.once('error', fail);
-    srv.listen(0, '127.0.0.1', () => ok({ srv, hold }));
+    srv.listen(0, '127.0.0.1', () => ok({ srv, hold, broken }));
   });
 }
 
@@ -79,8 +80,8 @@ function keyInfo(key) {
 }
 
 // Opens the page. `ready` (default) waits until the editor is usable.
-export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], before = null, ready = true } = {}) {
-  const { srv, hold } = await serve({ broken });
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', before = null, ready = true } = {}) {
+  const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con });
   let b;
   try {
     b = await launch();
@@ -110,7 +111,7 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     if (before) await before({ hold });
     const port = srv.address().port;
     await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
-    const page = makePage(b, { hold, close, port, problems });
+    const page = makePage(b, { hold, close, port, problems, broken: brokenSet });
     if (ready) await page.ready();
     return page;
   } catch (e) {
@@ -119,7 +120,7 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
   }
 }
 
-function makePage(b, { hold, close, port, problems }) {
+function makePage(b, { hold, close, port, problems, broken }) {
   const js = (expr) => evaluate(b, expr);
   // A guard of a minute: everything waited for here happens in well under
   // it. What follows at once from a key or a click gets a guard of 5 s, so
@@ -130,6 +131,8 @@ function makePage(b, { hold, close, port, problems }) {
     b,
     port,
     hold,
+    // Paths answered with 404 (a Set the test may change).
+    broken,
     close,
     js,
     waitFor,
@@ -183,6 +186,18 @@ function makePage(b, { hold, close, port, problems }) {
     },
     async type(text) {
       for (const ch of text) await page.key(ch);
+    },
+    // Clicks a control that opens the file chooser and gives it `file`, as
+    // a person picking it would.
+    async chooseFile(selector, file) {
+      await b.send('Page.setInterceptFileChooserDialog', { enabled: true });
+      const chosen = new Promise((ok) => {
+        b.on('Page.fileChooserOpened', ok);
+      });
+      await page.click(selector);
+      const ev = await chosen;
+      await b.send('DOM.setFileInputFiles', { files: [file], backendNodeId: ev.backendNodeId });
+      await b.send('Page.setInterceptFileChooserDialog', { enabled: false });
     },
     // The page's own modules, for reading state (never for acting).
     state: (expr) => js(`(async () => { const K = await import('/ui.js'); return (${expr}); })()`),

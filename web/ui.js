@@ -31,6 +31,7 @@ import { consoleAssetStore, pngIconFit } from './console-assets.js';
 import { confirmDiscard } from './discard.js';
 import { readSaved } from './saved.js';
 import { memoRetry, checkPictures, fontHash, draftFontDecision, rememberFontAnswer } from './media.js';
+import * as M from './messages.js';
 
 export { SCREEN, OVERLAYS, EDITORS, GROUPS, SLOTS, col, slotsUsing, motionOn, STATE_TEXT };
 
@@ -133,8 +134,13 @@ export function loadTheme(obj, name) {
 
 export async function loadVariants() {
   // Plain files next to the page, so they load with or without the server.
-  const files = await (await fetch('variants/index.json')).json();
-  state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await (await fetch(`variants/${file}`)).json()) })));
+  const get = async (path) => {
+    const res = await fetch(path);
+    if (!res.ok) throw new Error(`${path} answered ${res.status}`);
+    return res.json();
+  };
+  const files = await get('variants/index.json');
+  state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await get(`variants/${file}`)) })));
   if (!restored && state.variants.length) {
     hist.reset(entry(state.variants[0].theme));
   }
@@ -215,10 +221,15 @@ function save() {
   }
   const was = state.storage;
   state.storage = kept ? 'kept' : 'too-big';
-  if (was !== state.storage) for (const fn of listeners) fn('storage');
+  if (was !== state.storage) {
+    for (const fn of listeners) fn('storage');
+    // A warning in the messages panel while it holds, with the way out.
+    if (kept) M.drop('storage');
+    else M.post('warning', 'Too large to keep after a reload: browsers keep about 5 MB per site, and this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.', { about: 'Kept draft', key: 'storage', action: { label: 'Save to a file', run: () => saveJson() } });
+  }
   if (!kept && !quotaWarned) {
     quotaWarned = true;
-    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true);
+    toast('This theme is too large for the browser to keep between reloads; save it as a file.', true, 'Kept draft');
   }
 }
 export function restore() {
@@ -796,8 +807,11 @@ export function noteMark(text) {
   return wrap;
 }
 
+// A short line at the bottom for the result of an action; it is kept in
+// the messages panel too (messages.js), so nothing is only in a toast.
 let toastTimer = 0;
-export function toast(text, error = false) {
+export function toast(text, error = false, about = 'Page') {
+  M.post(error ? 'error' : 'info', text, { about });
   let t = document.querySelector('.toast');
   if (!t) {
     t = el('div', 'toast');
@@ -811,14 +825,20 @@ export function toast(text, error = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), error ? 7000 : 3500);
 }
-export function fail(e) {
-  toast(String(e && e.message ? e.message : e), true);
+export function fail(e, about = 'Page') {
+  toast(String(e && e.message ? e.message : e), true, about);
 }
 
 let openPop = null;
-export function closePop() {
+let popAnchor = null;
+export function closePop(refocus = false) {
   if (openPop) openPop.remove();
   openPop = null;
+  if (popAnchor) {
+    popAnchor.setAttribute('aria-expanded', 'false');
+    if (refocus) popAnchor.focus();
+    popAnchor = null;
+  }
 }
 document.addEventListener('pointerdown', (e) => {
   if (openPop && !openPop.contains(e.target) && !e.target.closest('[data-pop-anchor]')) closePop();
@@ -838,6 +858,44 @@ export function popAt(anchor, content) {
   p.style.left = `${left}px`;
   p.style.top = `${top}px`;
   openPop = p;
+  return p;
+}
+
+// A menu opened by a named button (a second click closes it): its items
+// are menuitems, the arrows, Home and End move between them, Esc closes
+// it and gives the focus back to the button.
+export function menuAt(anchor, menu) {
+  if (popAnchor === anchor && openPop) {
+    closePop();
+    return null;
+  }
+  const p = popAt(anchor, menu);
+  popAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  const items = () => [...menu.querySelectorAll('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]')];
+  p.addEventListener('keydown', (e) => {
+    const all = items();
+    const i = all.indexOf(document.activeElement);
+    let to = null;
+    if (e.key === 'ArrowDown') to = all[(i + 1) % all.length];
+    else if (e.key === 'ArrowUp') to = all[(i - 1 + all.length) % all.length];
+    else if (e.key === 'Home') to = all[0];
+    else if (e.key === 'End') to = all[all.length - 1];
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePop(true);
+      return;
+    } else if (e.key === 'Tab') {
+      closePop();
+      return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (to) to.focus();
+  });
+  menu.tabIndex = -1;
+  (items()[0] || menu).focus();
   return p;
 }
 
@@ -1979,7 +2037,7 @@ export function variantSelect() {
     combo.focus();
     if (!ok) return;
     loadTheme(v.theme, v.theme.name);
-    toast(`Started from ${v.theme.name}. Undo goes back.`);
+    toast(`Started from ${v.theme.name}. Undo goes back.`, false, 'Theme');
   };
   let typed = '';
   let typedAt = 0;
@@ -2130,7 +2188,7 @@ export function saveJson() {
   download(fileName('.json'), JSON.stringify(state.theme, null, 2) + '\n', 'application/json');
   hist.markClean();
   emit('saved');
-  toast(`Saved ${fileName('.json')}.`);
+  toast(`Saved ${fileName('.json')}.`, false, 'File');
 }
 
 export async function openJson() {
@@ -2143,16 +2201,16 @@ export async function openJson() {
     raw = JSON.parse(await file.text());
     t = normalize(raw);
   } catch {
-    toast(`${file.name} is not a musth theme file.`, true);
+    toast(`${file.name} is not a musth theme file.`, true, 'File');
     return;
   }
   // What normalize() left out, from its own pass (nothing is rebuilt twice).
   const refused = iconRefusals();
-  if (refused.length) toast(`Left out ${refused.length === 1 ? 'an SVG icon' : `${refused.length} SVG icons`} the page cannot rebuild: ${refused.slice(0, 4).map((r) => `${r.key} (${r.reason})`).join('; ')}${refused.length > 4 ? '; …' : ''}.`, true);
+  if (refused.length) toast(`Left out ${refused.length === 1 ? 'an SVG icon' : `${refused.length} SVG icons`} the page cannot rebuild: ${refused.slice(0, 4).map((r) => `${r.key} (${r.reason})`).join('; ')}${refused.length > 4 ? '; …' : ''}.`, true, 'File');
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
-  toast(`Opened ${file.name}.`);
+  toast(`Opened ${file.name}.`, false, 'File');
 }
 
 const canvasPng = encodePicture;
@@ -2171,7 +2229,7 @@ async function motionAssets(t) {
     return { motionVideo: dataUrlBytes(m.video), motionPoster: await canvasPng(poster) };
   }
   const frames = m.seconds * MOTION_FPS;
-  toast(`Encoding the moving background (${frames} frames)…`);
+  toast(`Encoding the moving background (${frames} frames)…`, false, 'Export');
   const video = await encodeFrames(frames, MOTION_FPS, (ctx, i) => paintMotion(ctx, t, m.kind, i / frames));
   paintMotion(pctx, t, m.kind, 0);
   return { motionVideo: video, motionPoster: await canvasPng(poster) };
@@ -2234,10 +2292,10 @@ export async function buildArchive() {
 
 export async function exportArchive() {
   try {
-    toast('Building the archive…');
+    toast('Building the archive…', false, 'Export');
     const zip = await buildArchive();
     download(fileName('.muxthm'), zip, 'application/zip');
-    toast(`Exported ${fileName('.muxthm')} (${Math.round(zip.length / 1024)} KB). Put it in ARCHIVE on the SD card and install it with Archive Manager, or use Send to console.`);
+    toast(`Exported ${fileName('.muxthm')} (${Math.round(zip.length / 1024)} KB). Put it in ARCHIVE on the SD card and install it with Archive Manager, or use Send to console.`, false, 'Export');
   } catch (e) {
     fail(e);
   }
@@ -2262,6 +2320,10 @@ export function schemeView() {
 
 export const consoleState = { status: { connected: false, state: transport.available ? 'checking' : 'none' }, running: false, shot: null };
 
+const CONSOLE_PROBLEMS = {
+  'no-webusb': 'warning', 'other-tab': 'warning', several: 'warning', claimed: 'error', auth: 'error', stalled: 'error',
+  'no-interface': 'error', 'no-adb': 'error', unauthorized: 'error', offline: 'error', error: 'error', server: 'error',
+};
 export async function checkConsole() {
   if (!transport.available) return;
   let next = await transport.status();
@@ -2269,9 +2331,13 @@ export async function checkConsole() {
   // A busy or slow answer keeps what we knew, so the line does not flap.
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
+  // A console that cannot be reached for a reason the user can act on is
+  // a message while it lasts (not merely unplugged or not chosen yet).
+  if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console' });
+  else M.drop('console');
   emit('console');
   // An install whose answer was lost, now settled: told once.
-  if (next.state === 'ok' && next.settled) toast(settledText(next.settled), next.settled.result !== 'installed');
+  if (next.state === 'ok' && next.settled) toast(settledText(next.settled), next.settled.result !== 'installed', 'Console');
   consoleStore.update(next);
 }
 
@@ -2347,7 +2413,7 @@ export async function consoleAction(fn) {
   try {
     await fn();
   } catch (e) {
-    fail(e);
+    fail(e, 'Console');
   } finally {
     consoleState.running = false;
     await checkConsole();
@@ -2369,7 +2435,7 @@ export async function capture(caption) {
 
 export async function sendToConsole() {
   const name = slug(state.theme.name);
-  toast(`Building and sending musth-${name}…`);
+  toast(`Building and sending musth-${name}…`, false, 'Console');
   const zip = await buildArchive();
   try {
     await transport.send(name, zip, PAGE_SESSION);
@@ -2382,21 +2448,21 @@ export async function sendToConsole() {
       discard: 'Replace it',
     });
     if (!yes) {
-      toast(`Not sent; ${e.folder} stays as it was.`);
+      toast(`Not sent; ${e.folder} stays as it was.`, false, 'Console');
       return;
     }
     await transport.send(name, zip, PAGE_SESSION, { replace: true });
   }
-  toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`);
+  toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`, false, 'Console');
   await sleep(10000);
   await capture(`Console: musth-${name}`);
-  toast(`musth-${name} is active on the console.`);
+  toast(`musth-${name} is active on the console.`, false, 'Console');
 }
 
 export async function putBack() {
-  toast('Putting the previous theme back…');
+  toast('Putting the previous theme back…', false, 'Console');
   const r = await transport.putBack();
-  toast(`The console is back on “${r.active}”.`);
+  toast(`The console is back on “${r.active}”.`, false, 'Console');
 }
 
 // The console's own Glyph Sizes setting against this theme (console.js).
@@ -2453,67 +2519,90 @@ export function removable(s = consoleState.status) {
 // named in the menu, so themes kept on purpose are not swept away.
 export async function removeSent(folder) {
   await transport.remove(folder);
-  toast(`Removed ${folder} from the console.`);
+  toast(`Removed ${folder} from the console.`, false, 'Console');
 }
 
-// The status line, the main action and a menu with the others.
+// The console in the bar: a button with its state that opens the menu of
+// its actions (with the full status line on top), and the main action,
+// Send (or Connect while there is no console to send to).
 export function consoleWidget() {
-  const wrap = el('div', 'console');
+  const wrap = el('div', 'console top-group');
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', 'Console');
+  const btn = el('button', 'menu-btn console-btn');
+  btn.type = 'button';
+  btn.dataset.popAnchor = '1';
+  btn.setAttribute('aria-haspopup', 'true');
+  btn.setAttribute('aria-expanded', 'false');
   const dot = el('span', 'dot');
+  dot.setAttribute('aria-hidden', 'true');
+  const label = el('span', 'console-label', 'Console');
   const text = el('span', 'console-text');
+  btn.append(dot, label, text, glyph('chevron-down', 'menu-chevron'));
   const send = el('button', 'primary', 'Send to console');
   const connect = el('button', 'primary', 'Connect…');
-  const more = el('button', 'mini', '•••');
-  more.dataset.popAnchor = '1';
-  more.setAttribute('aria-label', 'More console actions');
-  connect.title = 'Choose the console in the browser’s USB list. It is forgotten again when you are done, unless you choose to remember it (••• menu).';
-  for (const b of [send, connect, more]) b.type = 'button';
+  connect.title = 'Choose the console in the browser’s USB list. It is forgotten again when you are done, unless you choose to remember it (Console menu).';
+  for (const b of [send, connect]) b.type = 'button';
   send.addEventListener('click', () => consoleAction(sendToConsole));
   connect.addEventListener('click', () => consoleAction(connectConsole));
-  more.addEventListener('click', () => {
+  btn.addEventListener('click', () => {
     const s = consoleState.status;
-    const m = el('div', 'menu');
-    const items = [
-      ['Capture console screen', () => consoleAction(() => capture()), s.connected],
-      [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
-      ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
-      ...(transport.needsConnect ? [['Choose another console…', () => consoleAction(connectConsole), true], ['Forget this console now', () => consoleAction(() => transport.disconnect()), true]] : []),
-      ['Check again', () => checkConsole(), true],
-    ];
-    for (const [label, fn, ok] of items) {
-      const b = el('button', 'menu-item', label);
-      b.type = 'button';
-      b.disabled = !ok || consoleState.running;
-      b.addEventListener('click', () => {
-        closePop();
-        fn();
-      });
-      m.append(b);
+    const m = el('div', 'menu console-menu');
+    m.setAttribute('role', 'menu');
+    m.setAttribute('aria-label', 'Console');
+    const head = el('div', 'menu-status');
+    const hd = el('span', `dot ${s.connected ? 'ok' : 'off'}`);
+    hd.setAttribute('aria-hidden', 'true');
+    head.append(hd, el('span', '', consoleState.running ? 'Working…' : consoleLine(s)));
+    m.append(head);
+    if (transport.available) {
+      m.append(el('div', 'menu-via', `Through ${transport.name}`));
+      const items = [
+        ['Capture console screen', () => consoleAction(() => capture()), s.connected],
+        [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
+        ...removable(s).map((f) => [`Remove ${f} from the console`, () => consoleAction(() => removeSent(f)), s.connected]),
+        ...(transport.needsConnect ? [['Choose another console…', () => consoleAction(connectConsole), true], ['Forget this console now', () => consoleAction(() => transport.disconnect()), true]] : []),
+        ['Check again', () => checkConsole(), true],
+      ];
+      for (const [itemLabel, fn, ok] of items) {
+        const b = el('button', 'menu-item', itemLabel);
+        b.type = 'button';
+        b.setAttribute('role', 'menuitem');
+        b.disabled = !ok || consoleState.running;
+        b.addEventListener('click', () => {
+          closePop(true);
+          fn();
+        });
+        m.append(b);
+      }
+      if (transport.needsConnect) m.append(rememberRow());
     }
-    if (transport.needsConnect) m.append(rememberRow());
-    popAt(more, m);
+    menuAt(btn, m);
   });
-  const glyphWarn = el('button', 'storage-warn console-warn', 'Icon sizes set on the console');
-  glyphWarn.type = 'button';
-  glyphWarn.addEventListener('click', () => toast(glyphOverrideText()));
-  wrap.append(dot, text, glyphWarn, send, connect, more);
-  if (!transport.available) {
-    more.hidden = true;
-    send.hidden = true;
-  }
+  wrap.append(btn, send, connect);
+  if (!transport.available) send.hidden = true;
   connect.hidden = true;
+  let glyphSaid = '';
   const sync = () => {
     const s = consoleState.status;
     dot.className = `dot ${s.connected ? 'ok' : 'off'}`;
-    text.textContent = consoleState.running ? 'Working…' : consoleLine(s);
-    wrap.title = `Console: ${consoleLine(s)} (via ${transport.name})`;
+    const line = consoleState.running ? 'Working…' : consoleLine(s);
+    // The bar shows a short state; the menu shows the whole line.
+    text.textContent = !transport.available ? 'off' : consoleState.running ? 'working…' : s.connected ? s.active : s.state === 'checking' ? 'checking…' : 'not connected';
+    btn.title = `Console: ${line} (via ${transport.name}). Its actions are in this menu.`;
+    btn.setAttribute('aria-label', `Console: ${line}`);
     // Never over an install still running on the console.
     const installing = s.installing !== null && s.installing !== undefined;
     send.disabled = !s.connected || consoleState.running || installing;
     send.title = installing ? 'An install is still running on the console; Send comes back when it has finished.' : '';
+    // The console's own icon sizes against this theme: a warning in the
+    // messages panel while they differ.
     const gw = s.connected ? glyphOverrideText(s) : '';
-    glyphWarn.hidden = !gw;
-    glyphWarn.title = gw;
+    if (gw !== glyphSaid) {
+      glyphSaid = gw;
+      if (gw) M.post('warning', gw, { about: 'Console', key: 'glyph' });
+      else M.drop('glyph');
+    }
     // Connect replaces Send while there is no console to send to.
     const ask = Boolean(transport.available && transport.needsConnect && CONNECT_STATES.has(s.state));
     connect.hidden = !ask;
@@ -2523,6 +2612,110 @@ export function consoleWidget() {
   on((what) => (what === 'console' || what === 'theme') && sync());
   sync();
   return wrap;
+}
+
+// The messages panel's button: how many warnings and errors are unread.
+// The panel lists every message, newest first, with its kind, what it is
+// about and when; Clear empties it.
+const KIND_ICON = { info: 'info-circle', warning: 'exclamation-triangle', error: 'x-circle' };
+const KIND_NAME = { info: 'Note', warning: 'Warning', error: 'Error' };
+export function messagesButton() {
+  const b = el('button', 'menu-btn messages-btn');
+  b.type = 'button';
+  b.dataset.popAnchor = '1';
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.setAttribute('aria-expanded', 'false');
+  const count = el('span', 'count');
+  count.setAttribute('aria-hidden', 'true');
+  b.append(glyph('bell'), el('span', 'messages-label', 'Messages'), count);
+  let panel = null;
+  let list = null;
+  let clear = null;
+  const row = (m) => {
+    const li = el('li', `msg msg-${m.kind}`);
+    li.dataset.kind = m.kind;
+    const icon = glyph(KIND_ICON[m.kind], 'msg-icon');
+    const body = el('div', 'msg-body');
+    const t = el('p', 'msg-text');
+    t.append(el('span', 'sr-only', `${KIND_NAME[m.kind]}: `), document.createTextNode(m.text));
+    const meta = el('div', 'msg-meta');
+    const time = el('time', '', M.clockTime(m.time));
+    time.dateTime = m.time.toISOString();
+    meta.append(el('span', 'msg-about', m.about), document.createTextNode(' · '), time);
+    body.append(t, meta);
+    if (m.action) {
+      const a = el('button', 'mini', m.action.label);
+      a.type = 'button';
+      a.addEventListener('click', m.action.run);
+      body.append(a);
+    }
+    li.append(icon, body);
+    return li;
+  };
+  const fill = () => {
+    if (!panel) return;
+    const all = M.list();
+    list.replaceChildren(...all.map(row));
+    list.hidden = !all.length;
+    panel.querySelector('.msg-empty').hidden = Boolean(all.length);
+    clear.disabled = !all.length;
+  };
+  const sync = () => {
+    const u = M.unread();
+    count.textContent = u.count ? String(u.count) : '';
+    count.hidden = !u.count;
+    count.classList.toggle('has-errors', u.errors > 0);
+    b.setAttribute('aria-label', u.count ? `Messages: ${u.count} unread ${u.count === 1 ? (u.errors ? 'error' : 'warning') : 'warnings and errors'}` : 'Messages');
+    b.title = u.count ? `${u.count} unread: ${u.errors} ${u.errors === 1 ? 'error' : 'errors'}, ${u.count - u.errors} ${u.count - u.errors === 1 ? 'warning' : 'warnings'}` : 'Notes about the preview, warnings and errors';
+    if (panel && panel.isConnected) {
+      fill();
+      M.markRead();
+    }
+  };
+  M.subscribe(sync);
+  b.addEventListener('click', () => {
+    if (panel && panel.isConnected) {
+      closePop(true);
+      return;
+    }
+    panel = el('section', 'messages');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Messages');
+    const head = el('div', 'messages-head');
+    clear = el('button', 'mini', 'Clear');
+    clear.type = 'button';
+    clear.addEventListener('click', () => {
+      M.clear();
+      b.focus();
+      closePop();
+    });
+    const close = el('button', 'icon-btn', '');
+    close.type = 'button';
+    close.append(glyph('x-lg'));
+    close.setAttribute('aria-label', 'Close the messages');
+    close.addEventListener('click', () => closePop(true));
+    head.append(el('h2', '', 'Messages'), clear, close);
+    list = el('ol', 'msg-list');
+    const empty = el('p', 'msg-empty', 'No messages. Notes about the preview, warnings and errors appear here, newest first.');
+    panel.append(head, list, empty);
+    const p = popAt(b, panel);
+    p.classList.add('messages-pop');
+    popAnchor = b;
+    b.setAttribute('aria-expanded', 'true');
+    p.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closePop(true);
+      }
+    });
+    fill();
+    M.markRead();
+    panel.tabIndex = -1;
+    panel.focus();
+  });
+  sync();
+  return b;
 }
 
 setInterval(() => {
@@ -2870,13 +3063,13 @@ export function wireKeys({ onEscape, onIcons, onArrows }) {
 
 export function historyButtons() {
   const wrap = el('div', 'history');
-  const u = el('button', 'icon-btn', '↶');
-  const r = el('button', 'icon-btn', '↷');
+  const u = el('button', 'ghost history-btn');
+  const r = el('button', 'ghost history-btn');
+  u.append(glyph('arrow-counterclockwise'), el('span', '', 'Undo'));
+  r.append(glyph('arrow-clockwise'), el('span', '', 'Redo'));
   u.type = r.type = 'button';
   u.title = 'Undo (⌘Z)';
   r.title = 'Redo (⇧⌘Z)';
-  u.setAttribute('aria-label', 'Undo');
-  r.setAttribute('aria-label', 'Redo');
   u.addEventListener('click', undo);
   r.addEventListener('click', redo);
   wrap.append(u, r);
