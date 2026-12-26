@@ -98,7 +98,9 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     const problems = [];
     b.on('Runtime.exceptionThrown', (e) => problems.push(`exception: ${e.exceptionDetails.exception?.description || e.exceptionDetails.text}`));
     b.on('Runtime.consoleAPICalled', (e) => e.type === 'error' && problems.push(`console.error: ${e.args.map((a) => a.value ?? a.description).join(' ')}`));
-    b.on('Log.entryAdded', (e) => e.entry.level === 'error' && problems.push(`${e.entry.source}: ${e.entry.text}`));
+    // (The browser's own request for /favicon.ico, which the page does not
+    // have, is not the page's.)
+    b.on('Log.entryAdded', (e) => e.entry.level === 'error' && !/\/favicon\.ico$/.test(e.entry.url || '') && problems.push(`${e.entry.source}: ${e.entry.text} ${e.entry.url || ''}`.trim()));
     await b.send('Page.enable');
     await b.send('Runtime.enable');
     await b.send('Log.enable');
