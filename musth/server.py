@@ -349,6 +349,14 @@ def load_variants():
     return out
 
 
+class _Server(ThreadingHTTPServer):
+    # The page asks for its modules, fonts and the nine variants at once; the
+    # default listen backlog (5) let the system drop some of those
+    # connections before they were accepted, and the page saw "Failed to
+    # fetch". 128 holds far more than a browser opens to one host.
+    request_queue_size = 128
+
+
 def make_server(port=8686, console=None, state=None, token=None, static=False, console_off=False):
     """static: serve the page as plain files, the way the published image does: no
     API and no token in the page, so the page talks to the console over
@@ -359,7 +367,7 @@ def make_server(port=8686, console=None, state=None, token=None, static=False, c
         handler = make_handler(token, None, None, port_holder, static=True, console_off=console_off)
     else:
         handler = make_handler(token, console or Console(), state or State(), port_holder)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    httpd = _Server(("127.0.0.1", port), handler)
     port_holder[0] = httpd.server_address[1]
     httpd.token = token
     return httpd

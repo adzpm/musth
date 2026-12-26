@@ -7,9 +7,25 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>musth: muOS theme builder</title>
   <link rel="stylesheet" href="style.css">
+  <script src="boot.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <div class="boot" id="boot">
+    <div class="boot-card" role="status">
+      <div class="boot-brand">musth</div>
+      <p class="boot-step" id="boot-step">Loading the editor…</p>
+      <noscript><p class="boot-noscript">The editor needs JavaScript, which is switched off for this page. Switch it on and reload.</p></noscript>
+      <div class="boot-bar" aria-hidden="true"><span></span></div>
+      <p class="boot-slow">This is taking longer than usual. It goes on by itself; reloading the page starts it again.</p>
+    </div>
+    <div class="boot-failed" id="boot-failed" role="alert" hidden>
+      <h1>The editor could not start</h1>
+      <p id="boot-why"></p>
+      <p class="boot-hint">Reload the page to try again. Your kept draft is safe: it stays in this browser until the editor opens it. If it fails again, check that the page's server is still running.</p>
+      <button type="button" class="primary" id="boot-retry">Reload the page</button>
+    </div>
+  </div>
   <header class="top" id="top"></header>
   <nav class="left" id="left" aria-label="Variants, screens, overlays and parts"></nav>
   <main class="stage" id="stage">

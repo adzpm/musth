@@ -8,6 +8,7 @@ import re
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -252,6 +253,52 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.req("POST", f"/api/console/send?name={name}", b"PK..", tok)[0], 400, name)
         self.assertEqual(self.req("POST", "/api/console/send?name=ok", b"notzip", tok)[0], 400)
         self.assertEqual(self.console.calls, [])
+
+
+class BacklogTest(unittest.TestCase):
+    """The page opens many connections at once (its modules, fonts and the nine
+    variants). More connections than the old listen backlog of 5 held, made
+    before the server accepts any, all get their answer."""
+
+    def test_more_parallel_connections_than_the_old_backlog_all_answered(self):
+        httpd = make_server(0, static=True, console_off=True)
+        port = httpd.server_address[1]
+        n = 24
+        socks, errors = [None] * n, []
+
+        def connect(i):
+            try:
+                socks[i] = socket.create_connection(("127.0.0.1", port), timeout=20)
+            except OSError as e:
+                errors.append(f"{i}: {e}")
+
+        # Every connection is opened while the server is not yet accepting,
+        # so all of them wait in the backlog together.
+        threads = [threading.Thread(target=connect, args=(i,)) for i in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        serving = threading.Thread(target=httpd.serve_forever, daemon=True)
+        serving.start()
+        try:
+            self.assertEqual(errors, [])
+            answers = []
+            for s in socks:
+                s.sendall(f"GET /app.js HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode())
+            for s in socks:
+                data = b""
+                while True:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+                answers.append(data.split(b"\r\n", 1)[0])
+                s.close()
+            self.assertEqual(answers, [b"HTTP/1.0 200 OK"] * n)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
 
 class ConsoleCommandTest(unittest.TestCase):

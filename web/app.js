@@ -4,6 +4,7 @@
 import * as K from './ui.js';
 import * as Z from './zoom.js';
 import * as S from './soundlib.js';
+import * as M from './messages.js';
 
 const { state, el } = K;
 const $ = (id) => document.getElementById(id);
@@ -25,26 +26,158 @@ function section(key, title, { open = true, cls = '' } = {}) {
 
 // ---------------------------------------------------------------- top bar
 
+// The bar in groups, each control saying what it does: the theme (its
+// name, undo and redo, and its file actions), finding a setting, the
+// console (its state with a menu of its actions, and Send), and the page
+// (messages and help).
 function buildTop() {
   const top = $('top');
   const find = K.findBox(go, { placeholder: 'Find a setting  (/)' });
   const open = el('button', 'ghost', 'Open…');
   const save = el('button', 'ghost', 'Save');
   const exp = el('button', 'mini', 'Export .muxthm');
+  for (const b of [open, save, exp]) b.type = 'button';
   open.title = 'Open a theme file (.json)';
   save.title = 'Save the theme as a file (.json)';
+  exp.title = 'Download the theme as a .muxthm archive for the console';
   open.addEventListener('click', K.openJson);
   save.addEventListener('click', K.saveJson);
   exp.addEventListener('click', K.exportArchive);
-  const menu = el('button', 'icon-btn', '☰');
-  menu.type = 'button';
-  menu.dataset.popAnchor = '1';
-  menu.setAttribute('aria-label', 'Page menu');
-  menu.addEventListener('click', () => {
+  const theme = el('div', 'top-group top-theme');
+  theme.setAttribute('role', 'group');
+  theme.setAttribute('aria-label', 'Theme');
+  // While the theme is too large for the browser to keep, a mark stands in
+  // the bar, with the way out one click away (a reload would lose it).
+  const kept = el('span', 'storage-warn');
+  kept.setAttribute('role', 'status');
+  const keptText = el('span', 'storage-text', 'Not kept after a reload');
+  const keptSave = el('button', 'mini', 'Save to a file');
+  keptSave.type = 'button';
+  keptSave.addEventListener('click', K.saveJson);
+  kept.append(K.glyph('exclamation-triangle'), keptText, keptSave);
+  kept.title = 'Browsers keep about 5 MB per site; this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.';
+  const syncKept = () => (kept.hidden = state.storage !== 'too-big');
+  syncKept();
+  K.on((what) => what === 'storage' && syncKept());
+  theme.append(K.nameField(), K.historyButtons(), kept);
+  const files = el('div', 'top-group top-files');
+  files.setAttribute('role', 'group');
+  files.setAttribute('aria-label', 'Theme file');
+  // In a narrow window the three file actions fold into one named menu.
+  const fileMenu = el('button', 'menu-btn file-menu-btn');
+  fileMenu.type = 'button';
+  fileMenu.dataset.popAnchor = '1';
+  fileMenu.setAttribute('aria-haspopup', 'true');
+  fileMenu.setAttribute('aria-expanded', 'false');
+  fileMenu.append(el('span', '', 'File'), K.glyph('chevron-down', 'menu-chevron'));
+  fileMenu.addEventListener('click', () => {
     const m = el('div', 'menu');
-    const keys = el('div', 'menu-note');
-    keys.textContent = 'Keys: 1–4 screens, 5 icons, 6 sounds, arrows move the focus, Enter, Backspace and M are the console\'s A, B and Menu, + − 0 zoom, space-drag pans, / finds, ⌘Z undo, ⇧⌘Z redo, Esc lets go.';
-    m.append(keys);
+    m.setAttribute('role', 'menu');
+    m.setAttribute('aria-label', 'Theme file');
+    for (const [label, title, run] of [['Open…', open.title, K.openJson], ['Save', save.title, K.saveJson], ['Export .muxthm', exp.title, K.exportArchive]]) {
+      const b = el('button', 'menu-item', label);
+      b.type = 'button';
+      b.title = title;
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => {
+        K.closePop(true);
+        run();
+      });
+      m.append(b);
+    }
+    K.menuAt(fileMenu, m);
+  });
+  files.append(open, save, exp, fileMenu);
+  for (const b of [open, save, exp]) K.standIn(b, fileMenu);
+  K.standIn(fileMenu, open);
+  const page = el('div', 'top-group top-page');
+  page.append(K.messagesButton(), helpMenu());
+  top.append(el('span', 'brand', 'musth'), theme, el('span', 'top-sep'), files, el('span', 'top-sep'), find, el('span', 'spacer'), K.consoleWidget(), el('span', 'top-sep'), page);
+  // The bar fits whatever it holds: measured whenever its width or its
+  // contents change (the console's state, the count, the draft mark).
+  const refit = () => fitBar(top);
+  new ResizeObserver(refit).observe(top);
+  new MutationObserver(refit).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  document.fonts.addEventListener('loadingdone', refit);
+  refit();
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !e.target.closest('input, select, textarea')) {
+      e.preventDefault();
+      find.focusInput();
+    }
+  });
+}
+
+// The steps by which the bar makes room, in order (style.css): the
+// console's short state is cut, the draft mark's words go, the short state
+// goes, the file actions fold into File, Send to console becomes Send, the
+// gaps and the search field narrow, the brand goes, Messages keeps its bell.
+const BAR_STEPS = ['fold-console-cut', 'fold-mark-text', 'fold-console-text', 'fold-files', 'fold-send', 'fold-tight', 'fold-brand', 'fold-bell'];
+
+// Whether every control of the bar is inside it and none is drawn over
+// another (the draft mark counts as one control).
+function barFits(top) {
+  if (top.scrollWidth > top.clientWidth) return false;
+  const edge = top.getBoundingClientRect().right - parseFloat(getComputedStyle(top).paddingRight) + 0.5;
+  const boxes = [...top.querySelectorAll('button, input, .storage-warn')]
+    .filter((e) => e.offsetParent && !e.parentElement.closest('.storage-warn'))
+    .map((e) => e.getBoundingClientRect());
+  for (const r of boxes) if (r.right > edge) return false;
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5) return false;
+    }
+  }
+  return true;
+}
+
+// From no step up, the fewest steps with which the bar fits, applied
+// before the next paint. The same contents at the same width always give
+// the same steps, so nothing flickers between two of them.
+function fitBar(top) {
+  const apply = (n) => BAR_STEPS.forEach((c, i) => top.classList.toggle(c, i < n));
+  let n = 0;
+  apply(0);
+  while (n < BAR_STEPS.length && !barFits(top)) apply(++n);
+  if (top.dataset.fold !== String(n)) {
+    top.dataset.fold = String(n);
+    K.followHidden();
+  }
+}
+
+// What the page offers beyond the theme: its keys, and the classic page.
+const KEYS = [
+  ['1 – 4', 'Main menu, content list, settings, passcode'],
+  ['5', 'Icon library'],
+  ['6', 'Sound library'],
+  ['Arrows', 'The console\u2019s D-pad on the preview'],
+  ['Enter, Backspace, M', 'The console\u2019s A, B and Menu'],
+  ['+  −  0', 'Zoom in, out, 100%'],
+  ['Space + drag', 'Pan the preview'],
+  ['/', 'Find a setting'],
+  ['⌘Z  ⇧⌘Z', 'Undo, redo'],
+  ['Esc', 'Let go of the part'],
+];
+function helpMenu() {
+  const b = el('button', 'menu-btn help-btn');
+  b.type = 'button';
+  b.dataset.popAnchor = '1';
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.setAttribute('aria-expanded', 'false');
+  b.append(K.glyph('question-circle'), el('span', '', 'Help'), K.glyph('chevron-down', 'menu-chevron'));
+  b.addEventListener('click', () => {
+    // Not a menu: a short panel with the keys (and the classic page's link).
+    const m = el('section', 'menu help-menu');
+    m.setAttribute('role', 'dialog');
+    const head = el('h2', 'menu-head');
+    head.id = 'help-keys';
+    head.append(K.glyph('keyboard'), el('span', '', 'Keys'));
+    m.setAttribute('aria-labelledby', head.id);
+    const keys = el('dl', 'keys');
+    for (const [k, what] of KEYS) keys.append(el('dt', '', k), el('dd', '', what));
+    m.append(head, keys);
     // The classic page only works with the local server (and is not in the
     // published image).
     if (K.transport.kind === 'server') {
@@ -52,25 +185,9 @@ function buildTop() {
       classic.href = 'classic/';
       m.append(classic);
     }
-    K.popAt(menu, m);
+    K.popoverAt(b, m);
   });
-  const warn = el('span', 'storage-warn');
-  warn.setAttribute('role', 'status');
-  const warnSave = el('button', 'mini', 'Save to a file');
-  warnSave.type = 'button';
-  warnSave.addEventListener('click', K.saveJson);
-  warn.append(el('span', '', 'Too large to keep after a reload'), warnSave);
-  warn.title = 'Browsers keep about 5 MB per site; this theme has larger pictures or a video. It stays here until you reload; save it as a file to keep it.';
-  const syncWarn = () => (warn.hidden = state.storage !== 'too-big');
-  syncWarn();
-  K.on((what) => what === 'storage' && syncWarn());
-  top.append(el('span', 'brand', 'musth'), K.nameField(), warn, K.historyButtons(), find, el('span', 'spacer'), open, save, exp, K.consoleWidget(), menu);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === '/' && !e.target.closest('input, select, textarea')) {
-      e.preventDefault();
-      find.focusInput();
-    }
-  });
+  return b;
 }
 
 function go(e) {
@@ -89,7 +206,7 @@ function go(e) {
     K.setUi('group', e.group);
     K.select(null);
     buildInspector();
-  } else if (e.console) K.toast('Console actions are at the top right: Send, and ••• for the others.');
+  } else if (e.console) K.toast('Console actions are at the top right: Send, and the Console menu for the others.');
   else if (e.zoom) K.toast('Zoom: the buttons above the preview, ⌘ or Ctrl with the wheel, or + − 0.');
 }
 
@@ -146,7 +263,7 @@ function listKeys(list, label) {
   list.rove = () => {
     if (list.contains(document.activeElement)) return;
     const all = rows();
-    rove(all.find((r) => r.getAttribute('aria-current') === 'true') || all[0]);
+    rove(all.find((r) => r.getAttribute('aria-current') === 'true' || r.getAttribute('aria-pressed') === 'true') || all[0]);
   };
   list.addEventListener('focusin', (e) => e.target.classList.contains('side-row') && rove(e.target));
   list.addEventListener('keydown', (e) => {
@@ -211,8 +328,10 @@ function buildLeft() {
 function syncLeft() {
   const screenName = K.SCREENS.find(([s]) => s === state.screen)[1];
   for (const t of thumbs) {
+    // A screen row is where the page is; a window row is a switch (a second
+    // click hides the window).
     const on = t.kind === 'screen' ? view === 'screen' && state.screen === t.screen : state.overlay === t.overlay;
-    t.b.setAttribute('aria-current', String(on));
+    t.b.setAttribute(t.kind === 'screen' ? 'aria-current' : 'aria-pressed', String(on));
     if (t.kind === 'overlay') {
       // A window the console never shows over this screen stays in the
       // list, greyed out, with the reason under its name.
@@ -262,7 +381,7 @@ let wrap;
 let marks;
 let zoomOut;
 let overlayChip;
-let previewNote;
+let previewNotes;
 let z = 1;
 
 function buildStage() {
@@ -286,9 +405,14 @@ function buildStage() {
   const zoomBox = el('div', 'zoom');
   zoomBox.append(minus, zoomOut, plus, fit, one);
   overlayChip = el('span', 'chip-overlay');
-  previewNote = el('span', 'preview-note');
-  previewNote.hidden = true;
-  bar.append(zoomBox, overlayChip, previewNote, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
+  // While the screen shown has notes (what the preview could not draw the
+  // console's way), a small mark says so and opens the messages panel.
+  previewNotes = el('button', 'mini preview-notes');
+  previewNotes.type = 'button';
+  previewNotes.dataset.popAnchor = '1';
+  previewNotes.hidden = true;
+  previewNotes.addEventListener('click', () => K.openMessages());
+  bar.append(zoomBox, overlayChip, previewNotes, el('span', 'spacer'), el('span', 'dim', 'Click a part to inspect it · arrows, Enter, Backspace and M are the console\'s buttons · Esc lets go'), S.previewSoundButton());
 
   wrap = $('view-wrap');
   viewport = $('viewport');
@@ -511,6 +635,7 @@ function syncChip() {
 
 let drawing = false;
 let drawAgain = false;
+const notesSaid = new Map(); // note → the screen it was last said for
 // Resolved once a draw that starts after the call has finished, or at once
 // while the preview is not shown (a library is open): nothing to draw then.
 let drawWaiters = [];
@@ -536,10 +661,25 @@ async function drawMain() {
   let ok = true;
   try {
     regions = await K.draw(viewC, { live: true });
-    // What this screen could not draw the console's way, in plain words.
-    const notes = regions.notes || [];
-    previewNote.textContent = notes.join(' ');
-    previewNote.hidden = !notes.length;
+    // What this screen could not draw the console's way, in plain words: a
+    // note in the messages panel (not counted: it is about the preview, not
+    // a fault of the theme). Each time a screen with a note is shown again,
+    // its note comes back to the top with the time and the screen.
+    const here = `${state.screen}|${state.overlay}`;
+    const n = (regions.notes || []).length;
+    previewNotes.hidden = !n;
+    previewNotes.replaceChildren(K.glyph('info-circle'), document.createTextNode(n === 1 ? '1 note on this preview' : `${n} notes on this preview`));
+    previewNotes.title = (regions.notes || []).join(' ');
+    for (const n of regions.notes || []) {
+      if (notesSaid.get(n) === here) continue;
+      notesSaid.set(n, here);
+      const screenName = K.SCREENS.find(([id]) => id === state.screen)[1];
+      const over = state.overlay === 'none' ? '' : `${K.OVERLAYS.find(([id]) => id === state.overlay)[1]} over the `;
+      M.post('info', n, { about: `Preview: ${over}${screenName}`, key: `note:${n}`, refresh: true });
+    }
+    // A note whose screen is left may come back with it.
+    for (const [n, at] of notesSaid) if (at === here && !(regions.notes || []).includes(n)) notesSaid.delete(n);
+    for (const [n, at] of notesSaid) if (at !== here) notesSaid.set(n, '');
   } catch (e) {
     ok = false;
     K.fail(e);
@@ -724,7 +864,14 @@ document.addEventListener('keydown', (e) => {
   S.press(button);
 });
 
+// The loading screen's line (index.html), while the editor is not usable.
+const bootStep = (text) => {
+  const e = document.getElementById('boot-step');
+  if (e) e.textContent = text;
+};
+
 (async () => {
+  bootStep('Building the editor…');
   K.restore();
   // Pictures of the kept draft that cannot be decoded are dropped, with a
   // note; its own font is asked about; a draft that froze the page last time
@@ -739,15 +886,26 @@ document.addEventListener('keydown', (e) => {
   applyZoom(state.ui.zoom);
   redraw();
   K.checkConsole();
+  bootStep('Loading the nine variants…');
   try {
     await K.loadVariants();
   } catch (e) {
-    K.fail(e);
+    // Without them the editor cannot start from anything: the loading
+    // screen says so and offers a reload.
+    globalThis.musthBootFailed?.(`The variants could not be loaded (${(e && e.message) || e}).`);
+    throw e;
   }
   buildLeft();
   buildInspector();
   drawThumbs();
+  bootStep('Loading fonts…');
+  await document.fonts.ready;
+  bootStep('Drawing the first frame…');
   await nextDraw();
-  // Usable: the variants are in and the first frame is drawn.
-  document.documentElement.dataset.editor = 'ready';
+  // Usable: the variants are in, the fonts loaded and the first frame drawn.
+  // Being usable wins over an earlier failure report (a stray error while
+  // loading that did not stop it): that report becomes a message.
+  const root = document.documentElement;
+  if (root.dataset.editor === 'failed') M.post('error', `While loading: ${document.getElementById('boot-why')?.textContent || 'an error'}`, { about: 'Page' });
+  root.dataset.editor = 'ready';
 })();
