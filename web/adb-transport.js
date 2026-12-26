@@ -80,6 +80,8 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   };
   const T = { install: 180000, apply: 90000, status: 20000, shot: 30000, ...timeouts };
   let conn = null;
+  // The connection opened last, kept after a drop until its close is done.
+  let lastConn = null;
   let device = null;
   let preferred = null;
   let running = false; // an action or a status check is using the cable
@@ -193,6 +195,10 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   async function connection() {
     if (conn && !conn.error) return conn;
     conn = null;
+    // A connection that was just dropped is still telling the console CLSE
+    // and then closes the device: a new one opened meanwhile would be
+    // closed under it.
+    if (lastConn && lastConn.error) await lastConn.gone;
     const all = (await usb.getDevices()).filter((d) => findAdbInterface(d));
     let d = all.find((x) => x === preferred);
     if (!d && all.length === 1) d = all[0];
@@ -203,6 +209,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     try {
       const io = await openUsb(d);
       const c = new AdbConnection(io, { timeouts, clock });
+      lastConn = c;
       await c.connect();
       device = d;
       conn = c;

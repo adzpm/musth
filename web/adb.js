@@ -201,6 +201,12 @@ export class AdbConnection {
     // an OKAY from the read loop cannot land between them.
     this.writes = Promise.resolve();
     this.writing = null;
+    // Settles once the USB side is closed after a drop (at most 2 * BYE_MS):
+    // a new connection to the same device waits for it, or this close
+    // would land on the new one.
+    this.gone = new Promise((resolve) => {
+      this._gone = resolve;
+    });
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
@@ -221,7 +227,13 @@ export class AdbConnection {
     for (const s of this.streams.values()) s._fail(err);
     this.streams.clear();
     this.closed.reject(err);
-    const close = () => this.io.close().catch(() => {});
+    const close = () => {
+      const t = setTimeout(this._gone, BYE_MS);
+      this.io.close().catch(() => {}).finally(() => {
+        clearTimeout(t);
+        this._gone();
+      });
+    };
     if (bye.length) {
       let timer;
       const ceiling = new Promise((resolve) => {

@@ -357,6 +357,35 @@ test('a write that never ends does not hold the drop past its ceiling', async ()
   assert.deepEqual(fake.violations, []);
 });
 
+// After a drop the old connection still sends its CLSE and then closes the
+// device. The next action connects again at once; it must wait for that
+// close, or the close would land on the new connection and end it too.
+test('a connection made right after a drop waits for the dropped one to close the device', async () => {
+  const fake = new FakeAdbd({ shell: async () => ({ out: 'Stock\n1\n' }) });
+  // The CLSE takes a while to go out, as a busy console can make it.
+  const out = fake.device.transferOut.bind(fake.device);
+  fake.device.transferOut = async (n, data) => {
+    if (data.byteLength === 24 && new DataView(data.buffer, data.byteOffset, 24).getUint32(0, true) === 0x45534c43) await new Promise((r) => setTimeout(r, 100));
+    return out(n, data);
+  };
+  const t = usbTransport({ usb: fakeUsb([fake.device]), storage: memoryStorage(), rules: RULES, timeouts: { status: 200 } });
+  try {
+    const first = await t.status();
+    assert.equal(first.state, 'ok', first.message);
+    const answer = fake.shell;
+    fake.shell = async () => new Promise(() => {});
+    assert.equal((await t.status()).state, 'stalled', 'the status command past its limit drops the connection');
+    fake.shell = answer;
+    const next = await t.status();
+    assert.equal(next.state, 'ok', `connected again right after the drop (${next.message || ''})`);
+    assert.equal((fake.hostCloses || []).length, 1, 'the dropped command was told CLSE');
+    assert.equal((await t.status()).state, 'ok', 'and the new connection was not closed under it');
+    assert.deepEqual(fake.violations, []);
+  } finally {
+    t.close();
+  }
+});
+
 test('unplugging mid-transfer fails the transfer and the connection, not the page', async () => {
   const fake = new FakeAdbd({ unplugAfterBytes: 100000 });
   const c = await client(fake);
