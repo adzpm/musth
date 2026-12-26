@@ -78,9 +78,9 @@ one of these:
   corners may differ by one level), and where two kinds of labels sit
   (measured on captures).
 - **Not yet drawn that way** (PNG icons, SVG icons that use features the
-  port does not read, pictures from files, moving backgrounds, the
-  console's own fonts) is drawn by the browser, and a small note above the
-  preview says so.
+  port does not read, pictures from files, moving backgrounds, and the
+  console's own fonts and icons while no console is connected) is drawn by
+  the browser, and a small note above the preview says so.
 
 The pictures musth makes itself (the picture-menu pictures, the wallpapers
 it writes as PNGs, the boot, charge, reboot and shutdown pictures and the
@@ -349,6 +349,39 @@ The rules:
 - **Reserved entries are not themes**: `active` and `override` in the theme
   folder are refused wherever a theme name is taken. (The stock theme,
   MustardOS, can be put back.)
+- **What the preview reads from a connected console stays in memory.** Its
+  further settings (clock, screen title, battery display, list icons, and in
+  System font mode its font sizes and scale, read by the status script) and
+  a few of its own files: the system font it uses in System font mode, the
+  font of the passcode digits, and the volume and brightness icons of its
+  own theme. Each file is copied by the fixed `asset` script from a fixed
+  folder to a `/tmp/musth-…` file, read back and removed; the script refuses
+  links, files over the size limit (2 MB for a font, 256 KB for an icon)
+  and files that do not start like a font or an icon, and the page checks a
+  font as it checks your own font and rebuilds an SVG as it rebuilds your
+  own icon (only the rebuilt form is kept and drawn).
+  Nothing read is put in the theme, the kept draft, an export or a saved
+  file, and nothing is sent anywhere. What is read belongs to the connection
+  it was read on: when the console is unplugged, forgotten or replaced, all
+  of it is dropped at once, and a read that answers later is discarded, so
+  one console's files never stand in for another's. A PNG icon is judged by
+  its header first (no larger than the console's screen) and kept redrawn
+  at the size the preview uses. The copy is never pulled as a path: the
+  fixed `readTmp` script prints its size and its bytes as hex text, which
+  a terminal's line ends cannot corrupt, and both transports read that
+  stream with a cap and decode it, refusing anything that is not exactly
+  the size it says; no name or folder from the console reaches this
+  computer. A copy a pulled cable leaves in the
+  console's `/tmp` is removed by the next read. A note above the preview
+  says what was read.
+- **What is not read, and stays a stand-in.** The icons of the console's
+  applications: the preview lists invented applications, and reading the
+  console's would need a command that lists what is installed on it, which
+  musth does not add (it would bring the owner's own content into the
+  page). The terminal's font: reading it would need another fixed path and
+  command, which this stage does not add; the terminal overlay says it
+  shows a stand-in. Also not read: the language font of font mode 0 and the
+  console's own content.
 - **The local server listens on 127.0.0.1 only** and every request needs the
   token in the page it serves. Anyone who can log in to this computer can read
   that page, and with it control the console as root over adb; keep that in

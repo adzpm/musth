@@ -91,6 +91,12 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   let last = null;
   let releaseWhenIdle = false;
   let idleTimer = null;
+  // Which plugging-in of which console the cable is on: a new number when a
+  // different device is opened, or the same one again after it was
+  // unplugged. Status answers and assets carry it, so the page can drop
+  // what it read from a console that has since gone.
+  let link = 0;
+  let linkDevice = null;
 
   const remembered = () => {
     try {
@@ -110,6 +116,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     if (forget && d) {
       device = null;
       preferred = null;
+      linkDevice = null;
       if (canForget(d)) {
         try {
           await d.forget();
@@ -134,6 +141,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       if (e.device !== device && e.device !== preferred) return;
       if (conn) conn.fail(new AdbError('closed', 'the console was unplugged'));
       conn = null;
+      linkDevice = null;
       if (!remembered() && canForget(e.device)) e.device.forget().catch(() => {});
       device = null;
     });
@@ -211,6 +219,11 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
       const c = new AdbConnection(io, { timeouts, clock });
       lastConn = c;
       await c.connect();
+      if (d !== linkDevice) {
+        linkDevice = d;
+        link++;
+      }
+      c.link = link;
       device = d;
       conn = c;
       return c;
@@ -252,7 +265,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   }
 
   async function readStatus(c) {
-    return { connected: true, serial: serialOf(device), ...R.parseStatus(await run(c, 'status', {}, T.status)) };
+    return { connected: true, serial: serialOf(device), link: c.link, ...R.parseStatus(await run(c, 'status', {}, T.status)) };
   }
 
   async function exists(c, folder) {
@@ -434,6 +447,31 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         return new Blob([R.decodeHex(text, R.shotLimit)], { type: 'image/png' });
       } finally {
         await run(c, 'rmTmp', { path: R.shotFile }).catch(() => {});
+      }
+    }),
+
+    // One of the console's own fonts or icons (assets in the rules), read
+    // into memory for the preview: copied by the asset script from its fixed
+    // folder to a /tmp/musth- file, read back by readTmp as hex text with
+    // a cap on what is read (the same path as musth/console.py), decoded and
+    // removed. { kind, bytes, link }; nothing is stored.
+    asset: (name) => action(async (c) => {
+      if (!R.assets.includes(name)) throw new Error('refused: not an asset musth reads');
+      const path = R.assetFile(name);
+      try {
+        const kind = (await run(c, 'asset', { asset: name, path })).trim().toLowerCase();
+        if (!R.assetKinds(name).includes(kind)) throw new Error('the console answered with an unexpected file');
+        let text;
+        try {
+          text = await run(c, 'readTmp', { path, limit: String(R.assetLimit(name)) }, 60000, R.hexCap(R.assetLimit(name)));
+        } catch (e) {
+          // Cut off at the cap: more than the limit allows.
+          if (e instanceof AdbError && /printed too much/.test(e.message)) throw new Error(R.json.exitCodes['14']);
+          throw e;
+        }
+        return { kind, bytes: R.decodeHex(text, R.assetLimit(name)), link: c.link };
+      } finally {
+        await run(c, 'rmTmp', { path }).catch(() => {});
       }
     }),
 
