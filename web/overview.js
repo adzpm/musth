@@ -186,6 +186,8 @@ export function createOverview(root, { open, onRegions = () => {} }) {
     const t = lifted;
     t.lift.style.transition = 'none';
     liftTile(t);
+    // Taken as it is now, before the transition comes back.
+    void getComputedStyle(t.lift).transform;
     requestAnimationFrame(() => t.lift.style.removeProperty('transition'));
   }, { passive: true });
 

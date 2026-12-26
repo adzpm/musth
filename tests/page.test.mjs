@@ -1315,7 +1315,8 @@ test('overview: a lifted tile stays inside the area, at the corners of a narrow 
   }
   // Lifted, then the area scrolls under it: placed again inside.
   await p.js('document.getElementById("overview").scrollTop = 0');
-  await p.hover('.ov-head');
+  // The pointer off the overview, so that what scrolls under it lifts no tile.
+  await p.hover('.stage-bar .spacer');
   await p.soon('!document.querySelector(".ov-tile.lifted")', 'nothing lifted');
   await p.key('PageDown');
   await p.key('Home');
