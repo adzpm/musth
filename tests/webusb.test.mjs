@@ -261,19 +261,19 @@ test('a stall times out at its limit, closes the device and leaves nothing pendi
   }
 });
 
-test('a command past its own time limit is stopped on the console (CLSE) and the connection stays', async () => {
+test('a command past its time limit drops the connection as before, and the console is told CLSE first, past a stuck write queue', async () => {
   for (const shellV2 of [true, false]) {
-    const fake = new FakeAdbd({
-      shellV2,
-      shell: async (cmd) => (cmd === 'hang' ? new Promise(() => {}) : { out: 'ok\n', code: 0 }),
-    });
+    const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
     const c = await client(fake);
-    await assert.rejects(c.exec('hang', { timeout: 50 }), (e) => e.kind === 'late' && /closed the command's stream/.test(e.message));
-    await waitFor(() => fake.streams.size === 0, 'the console closing the stream');
-    assert.equal(c.error, null, 'the connection is kept');
-    assert.equal((await c.shell('echo')).replace(/\r/g, ''), 'ok\n');
+    const run = c.exec('hang', { timeout: 100 });
+    await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+    // A write that never ends holds the connection's queue.
+    c.writes = new Promise(() => {});
+    await assert.rejects(run, (e) => e.kind === 'timeout' && /did not answer within/.test(e.message));
+    assert.ok(c.error, 'the connection is dropped, as before');
+    await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
+    assert.equal((fake.hostCloses || []).length, 1, 'the console was told CLSE for the running command');
     assert.deepEqual(fake.violations, []);
-    c.close();
   }
 });
 
@@ -562,14 +562,14 @@ test('cable pulled (or page closed) during the push: old copy, active theme and 
   }
 });
 
-test('an install past its time limit keeps the pending note: the script ignores the hang-up and may still finish', { skip: !hasUnzip && 'unzip not installed' }, async () => {
+test('an install past its time limit keeps the pending note, as on main: the answer was lost, not refused', { skip: !hasUnzip && 'unzip not installed' }, async () => {
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
     const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
     // unzip waits at its gate past the install's time limit.
     await writeFile(con.p('slow'), '');
-    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /closed the command's stream/.test(e.message));
+    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /did not answer within/.test(e.message));
     assert.equal((JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')) || {}).pending, 'musth-lost', 'the answer was lost, not refused');
     // The script goes on and finishes; the next status records the theme as sent from here.
     await writeFile(con.p('go'), '');

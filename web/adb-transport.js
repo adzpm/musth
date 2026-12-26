@@ -401,11 +401,8 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
         await run(c, 'install', { folder, upload }, T.install);
       } catch (e) {
         // A refusal from the script changes nothing on the console; a lost
-        // answer (the connection failed, or the script ran past its time
-        // limit: it ignores the hang-up and may still finish) is settled
-        // on the next status.
-        const lost = c.error || (e instanceof AdbError && (e.kind === 'timeout' || e.kind === 'late'));
-        if (!lost) keep(serial, rec);
+        // answer (the connection failed) is settled on the next status.
+        if (!c.error) keep(serial, rec);
         throw e;
       }
       keep(serial, afterInstall(planned, folder));

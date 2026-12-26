@@ -29,8 +29,7 @@ export const ADB_SUBCLASS = 0x42;
 export const ADB_PROTOCOL = 0x01;
 
 export class AdbError extends Error {
-  // kind: 'auth' | 'closed' | 'timeout' | 'late' | 'protocol' | 'refused' | 'fail' | 'busy' | 'no-interface'
-  // ('late': a command ran past its own time limit; the connection is kept)
+  // kind: 'auth' | 'closed' | 'timeout' | 'protocol' | 'refused' | 'fail' | 'busy' | 'no-interface'
   constructor(kind, message) {
     super(message);
     this.kind = kind;
@@ -178,6 +177,9 @@ function deferred() {
 export const TIMEOUTS = { connect: 10000, open: 10000, okay: 15000, read: 30000, write: 15000 };
 // What a stream may hold unread before the device is taken to be flooding it.
 export const MAX_QUEUE = 16 << 20;
+// How long a dropped connection waits for its CLSE packets to go out.
+export const BYE_MS = 300;
+
 // The oldest protocol version adbd speaks (adb.h A_VERSION_MIN).
 export const A_VERSION_MIN = 0x01000000;
 
@@ -201,33 +203,36 @@ export class AdbConnection {
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
+  // Before closing, each open stream the console knows of is told CLSE, so
+  // adbd closes what it runs for it (a timed-out command keeps no shell
+  // waiting on the console): written straight to the link, past a write
+  // queue that may be stuck, and given at most BYE_MS before the close.
   fail(err) {
     if (this.error) return;
     this.error = err;
+    const bye = [...this.streams.values()].filter((s) => s.remote).map((s) => encodePacket(A_CLSE, s.local, s.remote));
     for (const s of this.streams.values()) s._fail(err);
     this.streams.clear();
     this.closed.reject(err);
-    this.io.close().catch(() => {});
+    const close = () => this.io.close().catch(() => {});
+    if (bye.length) {
+      let timer;
+      const ceiling = new Promise((resolve) => {
+        timer = setTimeout(resolve, BYE_MS);
+      });
+      const sent = (async () => {
+        for (const p of bye) await this.io.write(p);
+      })().catch(() => {});
+      Promise.race([sent, ceiling]).finally(() => {
+        clearTimeout(timer);
+        close();
+      });
+    } else close();
     if (this.onclose) this.onclose(err);
   }
 
   close() {
     this.fail(new AdbError('closed', 'connection closed'));
-  }
-
-  // A command's own time limit: past it only that stream is closed (CLSE,
-  // so the console stops what it was running) and the command fails; the
-  // connection stays. Stalls of the link itself (open, okay, read, write)
-  // keep using limit(), which drops the connection.
-  streamLimit(s, promise, ms, what) {
-    let timer;
-    const t = new Promise((_, reject) => {
-      timer = this.clock.setTimeout(() => {
-        s.close().finally(() => s._wake());
-        reject(new AdbError('late', `${what}: the console did not finish within ${Math.round(ms / 1000)} s, so musth closed the command's stream`));
-      }, ms);
-    });
-    return Promise.race([promise, t, this.closed.promise]).finally(() => this.clock.clearTimeout(timer));
   }
 
   // A promise that rejects after ms, closing the connection.
@@ -366,11 +371,11 @@ export class AdbConnection {
   async exec(command, { timeout = 60000, maxBytes = 1 << 20 } = {}) {
     if (!this.shellV2) {
       const s = await this.open('shell:' + command);
-      const out = await this.streamLimit(s, s.readAll(maxBytes), timeout, 'running a command');
+      const out = await this.limit(s.readAll(maxBytes), timeout, 'running a command');
       return { output: dec.decode(out), code: null };
     }
     const s = await this.open('shell,v2,raw:' + command);
-    const raw = await this.streamLimit(s, s.readAll(maxBytes + 4096), timeout, 'running a command');
+    const raw = await this.limit(s.readAll(maxBytes + 4096), timeout, 'running a command');
     // Frames: 1 byte id, 4 bytes little-endian length, data.
     const parts = [];
     let code = null;
