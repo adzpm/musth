@@ -63,6 +63,8 @@ const KEYS = {
   ArrowDown: { code: 'ArrowDown', keyCode: 40 },
   ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
   ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+  PageUp: { code: 'PageUp', keyCode: 33 },
+  PageDown: { code: 'PageDown', keyCode: 34 },
   Home: { code: 'Home', keyCode: 36 },
   End: { code: 'End', keyCode: 35 },
 };
@@ -91,16 +93,22 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     srv.close();
   };
   try {
-    const failed = [];
-    b.onEvent = null;
+    // What went wrong in the page: uncaught exceptions, console errors and
+    // content security policy violations (page.problems()).
+    const problems = [];
+    b.on('Runtime.exceptionThrown', (e) => problems.push(`exception: ${e.exceptionDetails.exception?.description || e.exceptionDetails.text}`));
+    b.on('Runtime.consoleAPICalled', (e) => e.type === 'error' && problems.push(`console.error: ${e.args.map((a) => a.value ?? a.description).join(' ')}`));
+    b.on('Log.entryAdded', (e) => e.entry.level === 'error' && problems.push(`${e.entry.source}: ${e.entry.text}`));
     await b.send('Page.enable');
     await b.send('Runtime.enable');
+    await b.send('Log.enable');
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI));` });
     await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
     if (before) await before({ hold });
     const port = srv.address().port;
     await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
-    const page = makePage(b, { hold, close, port, failed });
+    const page = makePage(b, { hold, close, port, problems });
     if (ready) await page.ready();
     return page;
   } catch (e) {
@@ -109,10 +117,12 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
   }
 }
 
-function makePage(b, { hold, close, port }) {
+function makePage(b, { hold, close, port, problems }) {
   const js = (expr) => evaluate(b, expr);
-  // A guard of a minute: everything waited for here happens in well under it.
-  const waitFor = (expr, what) => polishWait(() => js(expr), what, { ceiling: 60000 });
+  // A guard of a minute: everything waited for here happens in well under
+  // it. What follows at once from a key or a click gets a guard of 5 s, so
+  // that a missing reaction fails quickly.
+  const waitFor = (expr, what, ceiling = 60000) => polishWait(() => js(expr), what, { ceiling });
   const mouse = (type, x, y, extra = {}) => b.send('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
   const page = {
     b,
@@ -121,14 +131,16 @@ function makePage(b, { hold, close, port }) {
     close,
     js,
     waitFor,
+    soon: (expr, what) => waitFor(expr, what, 5000),
+    problems: () => [...problems],
     // The editor is usable: the variants are loaded and the preview drawn.
     ready: () => waitFor('document.documentElement.dataset.editor === "ready"', 'the editor becoming usable'),
     // The centre of the first element that matches a selector (or that an
-    // expression starting with `document` or `[` gives), in CSS pixels,
+    // expression starting with `document` or `[...` gives), in CSS pixels,
     // after scrolling it into view.
     async box(selector) {
       const r = await js(`(() => {
-        const e = ${/^(document\b|\[)/.test(selector) ? selector : `document.querySelector(${JSON.stringify(selector)})`};
+        const e = ${/^(document\b|\[\.\.\.)/.test(selector) ? selector : `document.querySelector(${JSON.stringify(selector)})`};
         if (!e) return null;
         e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         const r = e.getBoundingClientRect();
@@ -149,6 +161,11 @@ function makePage(b, { hold, close, port }) {
       const r = await page.box(selector);
       await page.clickAt(r.cx, r.cy);
       return r;
+    },
+    // A click on a part of the page that takes no focus (the gap in the bar
+    // above the preview): the focus goes to the page itself.
+    async clickEmpty() {
+      await page.click('.stage-bar .spacer');
     },
     async hover(selector) {
       const r = await page.box(selector);

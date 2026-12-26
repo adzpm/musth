@@ -212,6 +212,8 @@ async function connect(proc, profile, close, keep, bin, failed, said) {
   });
   let id = 0;
   const pending = new Map();
+  // Events by method, for whoever listens (on).
+  const handlers = new Map();
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) {
@@ -219,14 +221,15 @@ async function connect(proc, profile, close, keep, bin, failed, said) {
       pending.delete(m.id);
       if (m.error) fail(new Error(m.error.message));
       else ok(m.result);
-    }
+    } else if (m.method) for (const fn of handlers.get(m.method) || []) fn(m.params);
   };
+  const on = (method, fn) => handlers.set(method, [...(handlers.get(method) || []), fn]);
   const send = (method, params = {}) => new Promise((ok, fail) => {
     const n = ++id;
     pending.set(n, { ok, fail });
     ws.send(JSON.stringify({ id: n, method, params }));
   });
-  return { send, close, bin };
+  return { send, on, close, bin };
 }
 
 export async function evaluate(b, expr) {

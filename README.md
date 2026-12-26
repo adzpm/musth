@@ -1150,6 +1150,9 @@ Two built-in icon sets, a theme choice (`Icons` › `Icon set`):
   regenerate, fetch the release once (`curl -LO` the tarball URL in the list)
   and run `node tools/bootstrap-icons.mjs bootstrap-icons-1.13.2.tgz`; it works
   offline, checks every sum, and refuses SVG features it does not convert.
+  The same run writes the editor's own icons (the list after the line
+  `editor`) to `web/icons/editor.js`, under the same licence; those are the
+  page's and never go into a theme.
   Drawn for musth on Bootstrap's shapes, and credited as such: the A, B, X,
   Y, Z, Menu and D-pad button marks (`BUTTON_MARKS`; Bootstrap letters only
   C, H, P and R in circles) on its own circle, to the weight of its letters;

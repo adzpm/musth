@@ -1905,8 +1905,10 @@ export function variantSelect() {
   list.id = nextId('variants');
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-labelledby', label.id);
-  list.tabIndex = -1;
   combo.setAttribute('aria-controls', list.id);
+  // The focus stays on the button: a press anywhere in the list (an option,
+  // its padding, its scrollbar) does not take it.
+  list.addEventListener('mousedown', (e) => e.preventDefault());
   const options = [];
   const thumbs = new Map(); // file -> drawn for this theme object
   let active = -1;
@@ -1923,7 +1925,6 @@ export function variantSelect() {
       const c = el('canvas', 'combo-thumb');
       c.setAttribute('aria-hidden', 'true');
       o.append(c, el('span', 'combo-name', v.theme.name));
-      o.addEventListener('mousedown', (e) => e.preventDefault()); // the focus stays on the button
       o.addEventListener('click', () => choose(i));
       o.addEventListener('mousemove', () => i !== active && mark(i));
       options.push({ o, c, v });
@@ -1987,6 +1988,8 @@ export function variantSelect() {
   combo.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey) return;
     const k = e.key;
+    // Any other key starts the first letters afresh.
+    if (k.length !== 1) typed = '';
     let handled = true;
     if (!isOpen()) {
       if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') open();
@@ -2007,14 +2010,17 @@ export function variantSelect() {
       close();
       handled = false;
     } else if (k.length === 1 && /\S/.test(k)) {
-      // First letters: jump to the next variant whose name starts so.
+      // First letters: jump to the next variant whose name starts so; the
+      // same letter again moves on to the next one that starts with it.
       const now = performance.now();
       typed = now - typedAt > 700 ? k.toLowerCase() : typed + k.toLowerCase();
       typedAt = now;
+      const same = [...typed].every((c) => c === typed[0]);
+      const want = same ? typed[0] : typed;
       const n = options.length;
-      for (let d = typed.length > 1 ? 0 : 1; d <= n; d++) {
+      for (let d = same ? 1 : 0; d <= n; d++) {
         const j = (Math.max(0, active) + d) % n;
-        if (options[j].v.theme.name.toLowerCase().startsWith(typed)) {
+        if (options[j].v.theme.name.toLowerCase().startsWith(want)) {
           mark(j);
           break;
         }
@@ -2025,9 +2031,25 @@ export function variantSelect() {
       e.stopPropagation(); // the page's own keys (Esc, Enter, arrows, digits) wait
     }
   });
+  // A press outside closes the list and does nothing else (as a native
+  // select): the click that follows it is swallowed.
+  let swallow = false;
   document.addEventListener('pointerdown', (e) => {
-    if (isOpen() && !list.contains(e.target) && !combo.contains(e.target)) close();
-  });
+    swallow = false;
+    if (isOpen() && !list.contains(e.target) && !combo.contains(e.target)) {
+      close();
+      swallow = true;
+      e.preventDefault();
+    }
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (!swallow) return;
+    swallow = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  // Placed once when it opens, so it closes when the column scrolls.
+  addEventListener('scroll', (e) => isOpen() && !list.contains(e.target) && close(), true);
   let drawnBase = null;
   return track(wrap, () => {
     name.textContent = current() >= 0 ? state.baseName : `${state.baseName} (your own)`;

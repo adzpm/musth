@@ -122,25 +122,43 @@ function sideRow({ name, key, icon, title }) {
   text.append(label, why);
   b.append(text);
   if (key) {
+    // The key is shown; assistive tools get it as the row's shortcut.
     const k = el('kbd', '', key);
     k.title = `Key ${key}`;
+    k.setAttribute('aria-hidden', 'true');
+    b.setAttribute('aria-keyshortcuts', key);
     b.append(k);
   }
   if (title) b.title = title;
   return { b, c, why };
 }
 
-// Up and down move between the rows of a side list (Enter or a click opens
-// one); the arrows elsewhere stay the console's buttons.
-function listKeys(list) {
+// A side list is one Tab stop (a vertical toolbar with a roving tabindex):
+// up, down, Home and End move between its rows, Enter or a click opens one;
+// the arrows elsewhere stay the console's buttons. Tab lands on the row
+// shown now, or the one last moved to.
+function listKeys(list, label) {
+  list.setAttribute('role', 'toolbar');
+  list.setAttribute('aria-orientation', 'vertical');
+  list.setAttribute('aria-label', label);
+  const rows = () => [...list.querySelectorAll('.side-row')];
+  const rove = (to) => rows().forEach((r) => (r.tabIndex = r === to ? 0 : -1));
+  list.rove = () => {
+    if (list.contains(document.activeElement)) return;
+    const all = rows();
+    rove(all.find((r) => r.getAttribute('aria-current') === 'true') || all[0]);
+  };
+  list.addEventListener('focusin', (e) => e.target.classList.contains('side-row') && rove(e.target));
   list.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const rows = [...list.querySelectorAll('.side-row')];
-    const i = rows.indexOf(document.activeElement);
+    const all = rows();
+    const i = all.indexOf(document.activeElement);
     if (i < 0) return;
+    const to = { ArrowDown: Math.min(all.length - 1, i + 1), ArrowUp: Math.max(0, i - 1), Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
     e.preventDefault();
-    rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+    all[to].focus();
   });
+  list.rove();
 }
 
 function buildLeft() {
@@ -166,7 +184,7 @@ function buildLeft() {
   sndBtn.classList.add('lib-link');
   sndBtn.addEventListener('click', showSounds);
   sg.append(libBtn, sndBtn);
-  listKeys(sg);
+  listKeys(sg, 'Screens');
   ss.append(sg);
   const os = section('left', 'Over the screen');
   const og = el('div', 'side-list overlays');
@@ -182,7 +200,7 @@ function buildLeft() {
     og.append(b);
     thumbs.push({ b, c, why, screen: null, overlay: id, kind: 'overlay', name });
   }
-  listKeys(og);
+  listKeys(og, 'Over the screen');
   os.append(og);
   const ps = section('left', 'Parts on this screen');
   partsList = el('div', 'parts');
@@ -207,6 +225,7 @@ function syncLeft() {
   }
   if (libBtn) libBtn.setAttribute('aria-current', String(view === 'icons'));
   if (sndBtn) sndBtn.setAttribute('aria-current', String(view === 'sounds'));
+  for (const l of document.querySelectorAll('#left .side-list')) l.rove?.();
   partsList.replaceChildren(...K.partsOf(regions).map((p) => {
     const b = el('button', '', K.partTitle(p.id));
     b.type = 'button';
@@ -492,14 +511,20 @@ function syncChip() {
 
 let drawing = false;
 let drawAgain = false;
-// Resolved once a draw that starts after the call has finished.
+// Resolved once a draw that starts after the call has finished, or at once
+// while the preview is not shown (a library is open): nothing to draw then.
 let drawWaiters = [];
 const nextDraw = () => new Promise((r) => {
   drawWaiters.push(r);
-  redraw();
+  drawMain();
 });
 async function drawMain() {
-  if (view !== 'screen') return;
+  if (view !== 'screen') {
+    const waiting = drawWaiters;
+    drawWaiters = [];
+    for (const r of waiting) r();
+    return;
+  }
   if (drawing) {
     drawAgain = true;
     return;
