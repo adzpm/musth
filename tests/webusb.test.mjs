@@ -261,20 +261,100 @@ test('a stall times out at its limit, closes the device and leaves nothing pendi
   }
 });
 
-test('a command past its time limit drops the connection as before, and the console is told CLSE first, past a stuck write queue', async () => {
+test('a command past its time limit drops the connection as before, and the console is told CLSE first', async () => {
   for (const shellV2 of [true, false]) {
     const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
     const c = await client(fake);
     const run = c.exec('hang', { timeout: 100 });
     await waitFor(() => fake.streams.size === 1, 'the command running on the console');
-    // A write that never ends holds the connection's queue.
-    c.writes = new Promise(() => {});
     await assert.rejects(run, (e) => e.kind === 'timeout' && /did not answer within/.test(e.message));
     assert.ok(c.error, 'the connection is dropped, as before');
     await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
     assert.equal((fake.hostCloses || []).length, 1, 'the console was told CLSE for the running command');
     assert.deepEqual(fake.violations, []);
   }
+});
+
+// A packet is two transfers, header and payload. The CLSE sent on a drop
+// must never land between them: adbd would take it as the payload and be
+// left reading the stream out of step, which no later host could fix.
+test('the CLSE sent on a drop waits for a packet on its way, and is written at once when none is', async () => {
+  const { A_OPEN } = await import('../web/adb.js');
+  for (const shellV2 of [true, false]) {
+    const fake = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c = await client(fake);
+    const run = c.exec('hang', { timeout: 60000 });
+    run.catch(() => {});
+    await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+    // The next OPEN's header reaches the console, but the transfer has not
+    // yet come back when the connection is dropped.
+    const write = c.io.write.bind(c.io);
+    let held = null;
+    let release;
+    c.io.write = async (data) => {
+      const r = await write(data);
+      if (!held && data.length === 24 && decodeHeader(data).command === A_OPEN) {
+        held = new Promise((resolve) => (release = resolve));
+        await held;
+      }
+      return r;
+    };
+    const open = c.open('sync:');
+    open.catch(() => {});
+    await waitFor(() => held !== null, 'the OPEN header on its way');
+    c.close();
+    await ticks();
+    assert.equal((fake.hostCloses || []).length, 0, 'no CLSE inside the packet');
+    release();
+    await assert.rejects(run, (e) => e instanceof AdbError);
+    await assert.rejects(open, (e) => e instanceof AdbError);
+    await waitFor(() => fake.device.opened === false, 'the device closed after the CLSE');
+    assert.deepEqual(fake.violations, [], 'every packet the console got was whole');
+    assert.equal(fake.hostCloses.length, 1, 'the CLSE came after the packet');
+    assert.ok(fake.log.includes(A_OPEN) && fake.log.lastIndexOf(0x45534c43) > fake.log.lastIndexOf(A_OPEN));
+
+    // With nothing on its way, the CLSE is handed to USB before close()
+    // returns, ahead of whatever the caller does next (pagehide's forget).
+    const fake2 = new FakeAdbd({ shellV2, shell: async () => new Promise(() => {}) });
+    const c2 = await client(fake2);
+    const run2 = c2.exec('hang', { timeout: 60000 });
+    run2.catch(() => {});
+    await waitFor(() => fake2.streams.size === 1, 'the command running on the console');
+    await ticks();
+    const out = [];
+    const write2 = c2.io.write.bind(c2.io);
+    c2.io.write = (data) => {
+      out.push(data.length === 24 ? decodeHeader(data).command : -1);
+      return write2(data);
+    };
+    c2.close();
+    assert.deepEqual(out, [0x45534c43], 'written in close() itself');
+    await assert.rejects(run2, (e) => e instanceof AdbError);
+    await waitFor(() => fake2.device.opened === false, 'the device closed after the CLSE');
+    assert.deepEqual(fake2.violations, []);
+  }
+});
+
+// A console that stopped reading its OUT endpoint cannot take a CLSE
+// either: the drop still closes the device within its ceiling.
+test('a write that never ends does not hold the drop past its ceiling', async () => {
+  const { BYE_MS } = await import('../web/adb.js');
+  const fake = new FakeAdbd({ shell: async () => new Promise(() => {}) });
+  const c = await client(fake);
+  const run = c.exec('hang', { timeout: 60000 });
+  run.catch(() => {});
+  await waitFor(() => fake.streams.size === 1, 'the command running on the console');
+  fake.stallOut = true;
+  fake.outCount = 0;
+  const stuck = c.open('sync:').catch((e) => e);
+  await ticks();
+  const t0 = Date.now();
+  c.close();
+  await assert.rejects(run, (e) => e instanceof AdbError);
+  await waitFor(() => fake.device.opened === false, 'the device closed at the ceiling', 5000);
+  assert.ok(Date.now() - t0 < BYE_MS + 2000, `closed ${Date.now() - t0} ms after the drop`);
+  assert.ok((await stuck) instanceof AdbError);
+  assert.deepEqual(fake.violations, []);
 });
 
 test('unplugging mid-transfer fails the transfer and the connection, not the page', async () => {

@@ -200,13 +200,20 @@ export class AdbConnection {
     // Writes go out one packet at a time, header and payload together, so
     // an OKAY from the read loop cannot land between them.
     this.writes = Promise.resolve();
+    this.writing = null;
   }
 
   // Fail every waiter and close the USB side (cancels pending transfers).
   // Before closing, each open stream the console knows of is told CLSE, so
   // adbd closes what it runs for it (a timed-out command keeps no shell
-  // waiting on the console): written straight to the link, past a write
-  // queue that may be stuck, and given at most BYE_MS before the close.
+  // waiting on the console), given at most BYE_MS before the close. A packet
+  // goes out as two transfers, header and payload, so a CLSE written while
+  // one is on its way would land inside it and adbd would read it as that
+  // packet's payload: the CLSE then waits for that packet to end (packets
+  // queued behind it see the error and are not written). With none on its
+  // way it is written at once, before anything the caller does next (the
+  // page's pagehide forgets the device right after). A write that never ends
+  // is a console no longer reading, which a CLSE could not reach either.
   fail(err) {
     if (this.error) return;
     this.error = err;
@@ -220,9 +227,10 @@ export class AdbConnection {
       const ceiling = new Promise((resolve) => {
         timer = setTimeout(resolve, BYE_MS);
       });
-      const sent = (async () => {
+      const write = async () => {
         for (const p of bye) await this.io.write(p);
-      })().catch(() => {});
+      };
+      const sent = (this.writing ? this.writing.then(write) : write()).catch(() => {});
       Promise.race([sent, ceiling]).finally(() => {
         clearTimeout(timer);
         close();
@@ -254,8 +262,14 @@ export class AdbConnection {
     if (this.error) throw this.error;
     const job = this.writes.then(async () => {
       if (this.error) throw this.error;
-      await this.io.write(encodePacket(command, arg0, arg1, data));
-      if (data.length) await this.io.write(data);
+      // The packet on its way, header to payload (see fail()).
+      this.writing = job.catch(() => {});
+      try {
+        await this.io.write(encodePacket(command, arg0, arg1, data));
+        if (data.length) await this.io.write(data);
+      } finally {
+        this.writing = null;
+      }
     });
     this.writes = job.catch(() => {});
     try {
