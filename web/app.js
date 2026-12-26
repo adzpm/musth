@@ -102,7 +102,9 @@ function buildTop() {
   // contents change (the console's state, the count, the draft mark).
   const refit = () => fitBar(top);
   new ResizeObserver(refit).observe(top);
-  new MutationObserver(refit).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
+  // A class or style of a control counts too (its look can change its
+  // width); the bar's own classes, which the fit sets, do not.
+  new MutationObserver((records) => records.some((r) => r.target !== top) && refit()).observe(top, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
   document.fonts.addEventListener('loadingdone', refit);
   refit();
   document.addEventListener('keydown', (e) => {
@@ -150,6 +152,8 @@ function fitBar(top) {
     top.dataset.fold = String(n);
     K.followHidden();
   }
+  // An open menu follows its button, which may have moved.
+  K.placePop();
 }
 
 // What the page offers beyond the theme: its keys, and the classic page.

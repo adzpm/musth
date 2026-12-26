@@ -797,6 +797,9 @@ test('the top bar fits by construction: random theme names, console states, coun
     await p.resize(combo.width);
     const c = await p.js(BAR_CHECK);
     assert.ok(barOk(c), `seed ${seed}, combination ${i}: ${JSON.stringify(combo)} → ${JSON.stringify(c)}`);
+    // And as the browser's layout reads it, apart from the page's measure.
+    const ind = await p.barBoxes();
+    assert.ok(ind.controls >= 6 && !ind.past.length && !ind.overlaps.length, `seed ${seed}, combination ${i}: ${JSON.stringify(combo)} → by the box model ${JSON.stringify(ind)}`);
   }
 });
 
@@ -825,12 +828,39 @@ test('the top bar in the cases a review found, every pixel across them: a count 
       await p.resize(w);
       const c = await p.js(BAR_CHECK);
       assert.ok(barOk(c), `${name} at ${w} px: ${JSON.stringify(c)}`);
+      const ind = await p.barBoxes();
+      assert.ok(!ind.past.length && !ind.overlaps.length, `${name} at ${w} px, by the box model: ${JSON.stringify(ind)}`);
     }
     // Help and the console's action are there at the narrowest.
     await p.resize(1000);
     assert.equal(barOk(await p.js(BAR_CHECK)), true);
     assert.equal(await p.js('Boolean([...document.querySelectorAll("#top button")].find((b) => b.offsetParent && b.textContent.startsWith("Help")))'), true, `${name}: Help`);
   }
+});
+
+test('an open menu follows its button when the bar refits, and a change of a control\'s style alone refits the bar', T, async (t) => {
+  const p = await page(t, { console: 'usb', width: 1300 });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the Console menu open');
+  const gap = () => p.js('(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const a = document.querySelector("#top .console-btn").getBoundingClientRect(); const m = document.querySelector(".pop").getBoundingClientRect(); return { dx: Math.round(m.left - a.left), dy: Math.round(m.top - a.bottom), x: Math.round(a.left) }; })()');
+  const before = await gap();
+  // The count grows (more warnings arrive): the button moves, the menu with it.
+  await p.js('(async () => { const M = await import("/messages.js"); for (let i = 0; i < 99; i++) M.post("warning", "w" + i); })()');
+  const after = await gap();
+  assert.notEqual(after.x, before.x, 'the button moved');
+  assert.deepEqual([after.dx, after.dy], [before.dx, before.dy], 'the menu kept its place under the button');
+  assert.equal(await p.js('Boolean(document.querySelector(".pop [role=menu]"))'), true, 'and stays open');
+  await p.key('Escape');
+  // A style change alone (a wider label) is fitted too.
+  await p.resize(1100);
+  const fits = async () => { const ind = await p.barBoxes(); return !ind.past.length && !ind.overlaps.length; };
+  assert.equal(await fits(), true);
+  const steps = Number(await p.js('document.getElementById("top").dataset.fold'));
+  await p.js('document.querySelector("#top .help-btn span").style.paddingLeft = "90px"');
+  assert.equal(await fits(), true, 'refitted after the style change');
+  assert.ok(Number(await p.js('document.getElementById("top").dataset.fold')) > steps, 'with more steps');
+  assert.equal(barOk(await p.js(BAR_CHECK)), true);
 });
 
 test('the console\u2019s short state shows whenever there is room for it, and goes back to the steps when there is not', T, async (t) => {

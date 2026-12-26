@@ -857,15 +857,29 @@ export function popAt(anchor, content) {
   const p = el('div', 'pop');
   p.append(content);
   document.body.append(p);
-  const r = anchor.getBoundingClientRect();
-  const w = p.offsetWidth;
-  const h = p.offsetHeight;
+  openPop = p;
+  placedAt = anchor;
+  placePop();
+  return p;
+}
+
+// Places the open menu or panel under its button (above it when there is
+// no room below), again whenever its button may have moved (the bar's
+// refit, app.js); one whose button is no longer shown closes.
+let placedAt = null;
+export function placePop() {
+  if (!openPop || !placedAt) return;
+  if (!placedAt.isConnected || !placedAt.offsetParent) {
+    closePop();
+    return;
+  }
+  const r = placedAt.getBoundingClientRect();
+  const w = openPop.offsetWidth;
+  const h = openPop.offsetHeight;
   const left = Math.min(window.innerWidth - w - 8, Math.max(8, r.left));
   const top = r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
-  p.style.left = `${left}px`;
-  p.style.top = `${top}px`;
-  openPop = p;
-  return p;
+  openPop.style.left = `${left}px`;
+  openPop.style.top = `${top}px`;
 }
 
 // A menu opened by a named button (a second click closes it): its items
