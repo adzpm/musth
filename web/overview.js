@@ -2,19 +2,27 @@
 // current theme at once, each a live frame of the exact engine (ui.js
 // draw, the same frames as the preview's), scaled down to fit.
 //
-// - Hover or keyboard focus grows a tile to the console's own size
-//   (640×480 CSS pixels, less only when the area is smaller) above its
-//   neighbours, by a transform, so nothing moves.
-// - The tiles drift a little (a slow transform), except the one under the
-//   pointer; with reduced motion they keep still.
-// - It is a simulation: the focused tile is the editor's current screen
-//   (and window), so the console's buttons on it (the arrows, Enter,
-//   Backspace, M) do what they do in the editor, by the same rules
+// - The tile under the pointer, or with the keyboard focus, grows to the
+//   console's own size (640×480 CSS pixels, less only when the area is
+//   smaller) above its neighbours, by a transform, so nothing moves. The
+//   grown picture lets the pointer through: what is under the pointer is
+//   always the tile whose own place it is, the one that grows and opens.
+// - The tiles drift a little (a slow transform, run by the browser's
+//   compositor), except the one under the pointer; they come to rest a few
+//   seconds after the last move of the pointer or key, and when the window
+//   is in the background, so an overview left open costs next to nothing.
+//   With reduced motion they keep still.
+// - It is a simulation: the console's buttons (the arrows, Enter,
+//   Backspace, M) on a tile make it the editor's current screen (and
+//   window) and then do what they do in the editor, by the same rules
 //   (soundlib.js). When they lead to another screen or window, the focus
-//   moves to that tile.
+//   moves to that tile. The overview is one Tab stop; Page Down and Page Up
+//   (Home, End) move the focus between tiles, which changes nothing in the
+//   editor until a console key or a click.
 // - A click opens that screen in the editor.
-// - Edits redraw the tiles: the visible ones first, one at a time with the
-//   page free in between, the others when they come into view.
+// - Edits redraw the tiles: at most once each per frame, within a budget per
+//   frame, the editor's own tile first, then the one grown, then the others
+//   in view; the others when they come into view.
 
 import * as K from './ui.js';
 
@@ -34,11 +42,21 @@ export function overviewTiles() {
 const screenUnder = (t) => t.screen || (K.overlayAllowed(t.overlay, state.screen) ? state.screen : K.overlayScreens(t.overlay)[0]);
 const screenName = (s) => K.SCREENS.find(([id]) => id === s)[1];
 
+// Tiles at rest after this long without a move of the pointer or a key.
+const CALM_MS = 6000;
+// The time a pass of drawing may take in one frame.
+const FRAME_BUDGET_MS = 8;
+const CONSOLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Backspace', 'm', 'M']);
+
 export function createOverview(root, { open, onRegions = () => {} }) {
   const tiles = overviewTiles();
   const grids = el('div', 'ov-body');
-  const hint = el('p', 'ov-hint', 'Every screen of the theme at once. The arrows, Enter, Backspace and M are the console\u2019s buttons on the screen with the focus; a click opens a screen in the editor.');
+  // Said once, for the whole overview.
+  const hint = el('p', 'ov-hint', 'Every screen of the theme at once. Page Down and Page Up move between the screens; the arrows, Enter, Backspace and M are the console\u2019s buttons on the screen with the focus; a click opens a screen in the editor.');
   hint.id = 'ov-hint';
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-label', 'Overview');
+  root.setAttribute('aria-describedby', hint.id);
   grids.append(hint);
   const sections = { screen: el('div', 'ov-grid'), overlay: el('div', 'ov-grid') };
   for (const [kind, title] of [['screen', 'Screens'], ['overlay', 'Over the screen']]) {
@@ -51,14 +69,17 @@ export function createOverview(root, { open, onRegions = () => {} }) {
   let version = 0; // of everything a frame depends on but the focus
   let active = false;
   let lifted = null;
+  let hovered = null;
   const visible = new Set();
 
   for (const [i, t] of tiles.entries()) {
     const box = el('div', `ov-tile ov-${t.kind}`);
-    box.tabIndex = 0;
-    box.setAttribute('role', 'group');
-    box.setAttribute('aria-describedby', hint.id);
+    box.tabIndex = -1;
+    // A screen that acts: a click opens it, the console's keys work on it.
+    box.setAttribute('role', 'button');
+    box.setAttribute('aria-roledescription', 'screen');
     box.dataset.key = t.key;
+    box.dataset.draws = '0';
     const drift = el('div', 'ov-drift');
     // Each tile drifts on its own path and time.
     drift.style.setProperty('--ov-dur', `${9 + ((i * 7) % 6)}s`);
@@ -79,33 +100,65 @@ export function createOverview(root, { open, onRegions = () => {} }) {
     box.append(drift);
     sections[t.kind].append(box);
     Object.assign(t, { box, lift, c, under, drawn: null });
-    box.addEventListener('pointerenter', () => liftTile(t));
+    // The tile's own place takes the pointer (the picture lets it through).
+    box.addEventListener('pointerenter', () => {
+      hovered = t;
+      liftTile(t);
+    });
     box.addEventListener('pointerleave', () => {
-      if (lifted === t && document.activeElement !== box) liftTile(null);
+      if (hovered === t) hovered = null;
+      // Down again, unless it has the keyboard focus; the tile that has it
+      // comes up again.
+      if (lifted === t) liftTile(keyboardTile());
     });
     box.addEventListener('focus', () => {
-      // Lifted by keyboard focus (not by the focus a click leaves).
+      rove(t);
+      // Lifted by keyboard focus (not by the focus a click or the page
+      // leaves).
       if (box.matches(':focus-visible')) liftTile(t);
-      if (!follow(t)) choose(t);
     });
     box.addEventListener('blur', () => {
-      if (lifted === t && !box.matches(':hover')) liftTile(null);
+      if (lifted === t && hovered !== t) liftTile(null);
     });
     box.addEventListener('click', () => open(screenUnder(t), t.overlay));
+  }
+  const keyboardTile = () => tiles.find((x) => x.box === document.activeElement && x.box.matches(':focus-visible')) || null;
+  // One Tab stop: the tile last moved to, or the editor's own.
+  function rove(to) {
+    for (const t of tiles) t.box.tabIndex = t === to ? 0 : -1;
   }
 
   // The tile the editor's state is on now.
   const current = () => tiles.find((t) => (state.overlay === 'none' ? t.kind === 'screen' && t.screen === state.screen : t.overlay === state.overlay));
   // Whether the tile is the editor's state already.
   const follow = (t) => current() === t;
-  // Focusing a tile makes it the editor's screen (and window).
+  // A tile made the editor's screen (and window).
   function choose(t) {
     if (t.kind === 'screen') K.setScreen(t.screen);
     else K.setOverlay(t.overlay);
   }
 
-  // Hover and focus grow a tile to 640×480 (or the area, if smaller), from
-  // a corner chosen so that it stays inside the area.
+  // Keys on a tile: Page Down, Page Up, Home and End move the focus between
+  // tiles (keys the console does not have, so its own stay its own); a
+  // console key on a tile that is not the editor's screen makes it so first,
+  // then does what it does there (app.js).
+  root.addEventListener('keydown', (e) => {
+    const t = tiles.find((x) => x.box === e.target);
+    if (!t || e.metaKey || e.ctrlKey || e.altKey) return;
+    const i = tiles.indexOf(t);
+    const to = { PageDown: i + 1, PageUp: i - 1, Home: 0, End: tiles.length - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      e.stopPropagation();
+      tiles[Math.max(0, Math.min(tiles.length - 1, to))].box.focus();
+      return;
+    }
+    if (CONSOLE_KEYS.has(e.key) && !follow(t)) choose(t);
+  }, true);
+
+  // The grown tile goes from its own place to a place inside the area, at
+  // 640×480 (or the area, if smaller), and is placed again when the area
+  // scrolls.
   function liftTile(t) {
     if (lifted && lifted !== t) {
       lifted.box.classList.remove('lifted');
@@ -127,50 +180,79 @@ export function createOverview(root, { open, onRegions = () => {} }) {
     t.lift.style.transform = `translate(${Math.round(L - r.left)}px, ${Math.round(T - r.top)}px) scale(${g})`;
     t.box.classList.add('lifted');
   }
+  root.addEventListener('scroll', () => {
+    if (!lifted) return;
+    // At once, without the transition, so it does not trail the scroll.
+    const t = lifted;
+    t.lift.style.transition = 'none';
+    liftTile(t);
+    requestAnimationFrame(() => t.lift.style.removeProperty('transition'));
+  }, { passive: true });
+
+  // The drift runs while someone is there: it comes to rest after CALM_MS
+  // without a move of the pointer or a key, and while the window is in the
+  // background (a hidden tab runs no animation at all).
+  let calmTimer = 0;
+  function stir() {
+    clearTimeout(calmTimer);
+    root.classList.remove('ov-calm');
+    calmTimer = setTimeout(() => root.classList.add('ov-calm'), CALM_MS);
+  }
+  root.addEventListener('pointermove', stir, { passive: true });
+  root.addEventListener('keydown', stir);
+  addEventListener('blur', () => {
+    clearTimeout(calmTimer);
+    root.classList.add('ov-calm');
+  });
+  addEventListener('focus', () => active && stir());
 
   // ------------------------------------------------------------ drawing
 
   const want = (t) => JSON.stringify([version, screenUnder(t), t.overlay, state.focus[screenUnder(t)], state.gridStart[screenUnder(t)] ?? null]);
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
   let running = false;
-  let again = false;
-  const yieldNow = () => new Promise((r) => setTimeout(r, 0));
+  let dirty = false;
+  async function draw1(t) {
+    const key = want(t);
+    const under = screenUnder(t);
+    const regions = await K.draw(t.c, { screen: under, overlay: t.overlay, focus: state.focus[under], scale: 1 });
+    t.drawn = key;
+    t.regions = regions;
+    t.box.dataset.drawn = String(JSON.parse(key)[0]);
+    t.box.dataset.draws = String(Number(t.box.dataset.draws) + 1);
+    // The editor's screen: its parts, for the list beside.
+    if (t === current()) onRegions(regions);
+    t.under.textContent = t.kind === 'overlay' ? `over the ${screenName(under)}` : '';
+  }
+  // Each frame: the tiles whose picture is out of date, each at most once,
+  // the editor's own first (its parts are listed beside), then the grown
+  // one, then the others in view, until the frame's budget is spent.
   async function pass() {
-    if (running) {
-      again = true;
-      return;
-    }
+    dirty = true;
+    if (running) return;
     running = true;
-    const started = performance.now();
-    let drawn = 0;
     try {
-      for (;;) {
-        again = false;
-        if (!active) break;
-        // The focused tile, the one under the pointer, then the others on
-        // screen, in order.
-        const order = [current(), lifted, ...tiles.filter((t) => visible.has(t))].filter(Boolean);
-        const next = order.find((t) => t.drawn !== want(t));
-        if (!next) break;
-        const key = want(next);
-        const under = screenUnder(next);
-        const regions = await K.draw(next.c, { screen: under, overlay: next.overlay, focus: state.focus[under], scale: 1 });
-        next.drawn = key;
-        next.regions = regions;
-        next.box.dataset.drawn = String(JSON.parse(key)[0]);
-        // The editor's screen: its parts, for the list beside.
-        if (next === current()) onRegions(regions);
-        next.under.textContent = next.kind === 'overlay' ? `over the ${screenName(under)}` : '';
-        drawn++;
-        await yieldNow();
+      while (active && dirty) {
+        dirty = false;
+        await frame();
+        const started = performance.now();
+        const done = new Set();
+        for (;;) {
+          const order = [current(), lifted, ...tiles.filter((t) => visible.has(t))].filter(Boolean);
+          const next = order.find((t) => !done.has(t) && t.drawn !== want(t));
+          if (!next) break;
+          done.add(next);
+          await draw1(next);
+          if (performance.now() - started > FRAME_BUDGET_MS) {
+            dirty = true;
+            break;
+          }
+        }
+        if (done.size) root.dataset.lastDraw = `${done.size} ${Math.round(performance.now() - started)}`;
       }
     } finally {
       running = false;
-      if (drawn) {
-        // For the record: how long the last redraw took, and of how many.
-        root.dataset.lastDraw = `${drawn} ${Math.round(performance.now() - started)}`;
-      }
     }
-    if (again) pass();
   }
 
   const io = new IntersectionObserver((entries) => {
@@ -190,7 +272,11 @@ export function createOverview(root, { open, onRegions = () => {} }) {
     for (const t of tiles) t.box.setAttribute('aria-label', `${t.name}${t.kind === 'overlay' ? ` over the ${screenName(screenUnder(t))}` : ''}`);
     const t = current();
     if (active && t && t.regions) onRegions(t.regions);
-    if (!active || !root.contains(document.activeElement)) return;
+    if (!root.contains(document.activeElement)) {
+      if (t) rove(t);
+      return;
+    }
+    if (!active) return;
     if (t && document.activeElement !== t.box) t.box.focus();
   }
 
@@ -209,11 +295,14 @@ export function createOverview(root, { open, onRegions = () => {} }) {
       active = true;
       root.hidden = false;
       syncFocus();
+      stir();
       pass();
     },
     hide() {
       active = false;
+      hovered = null;
       liftTile(null);
+      clearTimeout(calmTimer);
       root.hidden = true;
     },
     // Whether a key event's target is a tile (the console's buttons apply).
