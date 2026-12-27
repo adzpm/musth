@@ -33,6 +33,10 @@ const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.use
 
 let back = null;
 let panel = null;
+// The control in the window that had the focus last, and one to give it
+// back to once it can take it again.
+let lastIn = null;
+let giveBack = null;
 let parts = null;
 let inerted = [];
 let opener = null;
@@ -200,6 +204,15 @@ function build() {
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'guide-title');
+  // Focusable itself, so a click on its text or its drawn screen keeps the
+  // focus in the window instead of dropping it to the page; a press on the
+  // dimmed page around it moves the focus nowhere.
+  panel.tabIndex = -1;
+  back.addEventListener('mousedown', (e) => e.target === back && e.preventDefault());
+  panel.addEventListener('focusin', (e) => {
+    lastIn = e.target;
+    if (e.target !== panel && e.target.id !== 'guide-title') giveBack = null;
+  });
   const head = el('div', 'guide-head');
   const title = el('h2', '', 'Connect a console');
   title.id = 'guide-title';
@@ -298,7 +311,7 @@ function build() {
       const first = all[0];
       const last = all[all.length - 1];
       const at = document.activeElement;
-      if (e.shiftKey && (at === first || !all.includes(at))) {
+      if (e.shiftKey && (at === first || at === panel || !all.includes(at))) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && (at === last || !panel.contains(at))) {
@@ -311,6 +324,20 @@ function build() {
   parts = { via, live, rows, how, act, tlist, trouble, doneBefore: false, done, doneText, walkBack, walkShown: false };
   document.body.append(back);
 }
+
+// While the window is open no key reaches the editor behind it, wherever
+// the focus is: should it be outside the window (it should not be), a key
+// is stopped there, Esc closes the window and any other key brings the
+// focus back into it. A question the page asks over the window (askDialog)
+// keeps its own keys. (askDialog holds its keys the same way.)
+document.addEventListener('keydown', (e) => {
+  if (!guideOpen() || back.contains(e.target) || document.querySelector('.modal-back')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === 'Escape') closeGuide();
+  else if (e.key === 'Tab') (focusables()[0] || panel).focus();
+  else panel.querySelector('#guide-title').focus();
+}, true);
 
 // What Tab goes through in the window, in order.
 function focusables() {
@@ -370,11 +397,21 @@ function update() {
   parts.done.hidden = !m.connected;
   parts.walkBack.hidden = parts.walkShown;
   parts.doneText.textContent = m.steps.find((x) => x.id === 'ready').text;
-  // A control that had the focus and is gone now (Connect… once connected)
-  // leaves it in the window: on Send when there is one, else the title.
-  const at = document.activeElement;
-  if ((!at || at === document.body || !back.contains(at) || !at.getClientRects().length) && !document.querySelector('.modal-back')) {
-    (shown(act.send) && !act.send.disabled ? act.send : panel.querySelector('#guide-title')).focus();
+  // A control that had the focus and is gone or off now (Connect… while
+  // the console is checked, or once connected) leaves it in the window: on
+  // Send when there is one, else the title; and when that control comes
+  // back (the check over), the focus goes back to it.
+  if (!document.querySelector('.modal-back')) {
+    const at = document.activeElement;
+    const usable = (e) => Boolean(e && e !== panel && panel.contains(e) && e.getClientRects().length && !e.disabled);
+    const resting = at === panel || (at && at.id === 'guide-title');
+    if (giveBack && usable(giveBack) && resting) {
+      giveBack.focus();
+      giveBack = null;
+    } else if (!at || at === document.body || !back.contains(at) || (!resting && !usable(at))) {
+      if (lastIn && lastIn !== panel && lastIn.id !== 'guide-title' && !usable(lastIn)) giveBack = lastIn;
+      (usable(act.send) ? act.send : panel.querySelector('#guide-title')).focus();
+    }
   }
   parts.tlist.replaceChildren(...m.trouble.map((t) => {
     const li = el('li', `g-trouble-item${t.likely ? ' likely' : ''}`);

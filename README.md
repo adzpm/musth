@@ -50,9 +50,11 @@ The console then shows up in the browser's USB list under its board name in
 capitals (such as RG35XX-H), made by MustardOS. Its USB ids are 1d6b:0105;
 a console switched to ADB from Media Transfer Protocol keeps 1d6b:0100 until
 it restarts, since muOS keeps the USB gadget it made for MTP. On Linux the
-browser and adb need a udev rule to open it (in `/etc/udev/rules.d/`);
-`TAG+="uaccess"` gives the logged-in user access on systemd distributions,
-and elsewhere your user must be in the plugdev group:
+browser and adb need a udev rule to open it. Save it as
+`/etc/udev/rules.d/51-musth-console.rules` (numbered below 73, or systemd
+does not apply `TAG+="uaccess"`, which gives the logged-in user access on
+systemd distributions; elsewhere your user must be in the plugdev group),
+run `sudo udevadm control --reload-rules` and plug the console in again:
 `SUBSYSTEM=="usb", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0105|0100", MODE="0664", GROUP="plugdev", TAG+="uaccess"`.
 All of this is read from the muOS 2606.0 sources (MustardOS/frontend and
 MustardOS/internal at the tag 2606.0_Andromeda); `web/adb-guide.js` names
@@ -287,6 +289,9 @@ the window. Answered (`Show the guide`, `No thanks`, or Esc in it), it
 never comes back. Unanswered, it goes with the next click elsewhere (another
 `Connect…` included) or Esc, and is offered at most once per page load.
 Esc or × closes the window and gives the focus back to what opened it.
+While it is open no key reaches the editor behind it, wherever the focus
+is (a click on the window's text or on the dimmed page keeps it in the
+window), and Esc always closes it.
 Nothing in it calls anywhere. The steps and the console's words live in one place,
 `web/adb-guide.js`; `tests/guide.test.mjs` holds this README to it.
 

@@ -134,6 +134,11 @@ export const DEVICE_NAME = {
 // packaged as android-sdk-platform-tools-common), gives the logged-in user
 // access on systemd distributions, which may have no plugdev group. Both
 // product ids, separated by | (udev's alternative patterns).
+// Where it goes: a rules file numbered below 73, since systemd applies
+// the uaccess tag in its 73-seat-late.rules (the android-udev-rules set
+// uses 51).
+export const UDEV_FILE = '/etc/udev/rules.d/51-musth-console.rules';
+
 export const UDEV_RULE = `SUBSYSTEM=="usb", ATTR{idVendor}=="${DEVICE_NAME.vendorId}", ATTR{idProduct}=="${DEVICE_NAME.productId}|${DEVICE_NAME.productIdAfterMtp}", MODE="0664", GROUP="plugdev", TAG+="uaccess"`;
 
 // ---------------------------------------------------------------- what the page can tell
@@ -286,7 +291,7 @@ function troubleList(ctx, s) {
     list.push({
       id: 'linux',
       title: 'Linux does not let you open it',
-      text: 'On most Linux systems USB devices are read-only for users. Add this udev rule for the console (in /etc/udev/rules.d/), then plug it in again. On a system without systemd, also add your user to the plugdev group.',
+      text: `On most Linux systems USB devices are read-only for users. Save this udev rule as ${UDEV_FILE} (its number must be below 73, or systemd does not apply uaccess), run sudo udevadm control --reload-rules, then plug the console in again. On a system without systemd, also add your user to the plugdev group.`,
       code: UDEV_RULE,
       likely: usb && st === 'claimed',
     });

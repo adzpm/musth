@@ -132,6 +132,10 @@ test('the trouble list says which setting Direct Link wants changed, and the ude
   assert.match(G.UDEV_RULE, /ATTR\{idProduct\}=="0105\|0100"/);
   assert.match(G.UDEV_RULE, /TAG\+="uaccess"/);
   assert.match(G.UDEV_RULE, /GROUP="plugdev"/);
+  // A rules file numbered below 73, or systemd does not apply uaccess.
+  assert.match(G.UDEV_FILE, /^\/etc\/udev\/rules\.d\/([0-6]\d|7[0-2])-[a-z-]+\.rules$/);
+  const linux = usb('no-device-chosen', { ctx: { linux: true } }).trouble.find((x) => x.id === 'linux').text;
+  assert.ok(linux.includes(G.UDEV_FILE) && linux.includes('udevadm control --reload-rules'), linux);
 });
 
 test('the local server’s check: one at a time, a second one shares the first one’s answer', QUICK, async () => {
@@ -197,6 +201,7 @@ test('the README carries the path and every word of the walk from web/adb-guide.
   for (const c of G.ADB_PATH) assert.ok(start.includes(c.word), `"${c.word}" in Start`);
   for (const v of G.USB_FUNCTION_VALUES) assert.ok(start.includes(v), `the value "${v}" in Start`);
   assert.ok(start.includes(G.UDEV_RULE), 'the udev rule');
+  assert.ok(start.includes(G.UDEV_FILE) && start.includes('udevadm control --reload-rules'), 'where the udev rule goes');
   assert.ok(start.includes(`${G.DEVICE_NAME.vendorId}:${G.DEVICE_NAME.productId}`) && start.includes(G.DEVICE_NAME.example) && start.includes(G.DEVICE_NAME.manufacturer), 'the console as the browser lists it');
   // The presses too: every button the walk names, in order, is the one the
   // README's numbered steps name ("press X", "then A", "or Left").
@@ -583,6 +588,76 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
   await p.key('Escape');
   await p.soon(guideClosed, 'closed');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true);
+});
+
+test('no key reaches the editor behind the window, even after a click on its text or on the dimmed page; Esc always closes it', T, async (t) => {
+  const p = await page(t, { console: 'usb' });
+  if (!p) return;
+  // A change that undo would take back.
+  await p.click('input.name');
+  await p.key('End');
+  await p.type('z');
+  await p.key('Enter');
+  await p.waitFor('(async () => (await import("/ui.js")).state.theme.name.endsWith("z"))()', 'the name changed');
+  const name = await p.state('K.state.theme.name');
+  const zoom = await p.state('K.state.ui.zoom');
+  const behind = async () => ({ screen: await p.state('K.state.screen'), name: await p.state('K.state.theme.name'), zoom: await p.state('K.state.ui.zoom'), sounds: await p.js('document.getElementById("sounds").hidden') });
+  const still = { screen: 'main', name, zoom, sounds: true };
+  const press = async () => {
+    for (const k of ['2', '+', '6', '/']) await p.key(k);
+    await p.key('z', { meta: true });
+    await p.key('ArrowDown');
+    await p.key('Enter');
+  };
+  for (const [where, at] of [['the dimmed page', async () => p.clickAt(20, 400)], ['a step\u2019s text', async () => p.click('.g-step[data-step="cable"] .g-step-text')], ['the drawn screen', async () => p.click('.g-walk-pic .g-shot')]]) {
+    await p.click('#top .help-btn');
+    await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+    await p.click('.pop .help-guide');
+    await p.soon(guideOpen, 'the guide open');
+    await at();
+    assert.equal(await p.js('document.querySelector(".guide-back").contains(document.activeElement)'), true, `the focus stays in the window after a click on ${where}`);
+    await press();
+    assert.deepEqual(await behind(), still, `nothing changed behind after a click on ${where}`);
+    assert.equal(await p.js(guideOpen), true);
+    await p.key('Escape');
+    await p.soon(guideClosed, `Esc closes it after a click on ${where}`);
+  }
+  // Even with the focus put outside the window (it cannot get there by the
+  // mouse or Tab), a key is stopped and Esc closes.
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+  await p.click('.pop .help-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.js('document.activeElement.blur()');
+  assert.equal(await p.js('document.activeElement === document.body'), true);
+  await press();
+  assert.deepEqual(await behind(), still, 'nothing changed behind with the focus on the page');
+  assert.equal(await p.js('document.querySelector(".guide").contains(document.activeElement)'), true, 'a key brings the focus back in');
+  await p.js('document.activeElement.blur()');
+  await p.key('Escape');
+  await p.soon(guideClosed, 'Esc closes it with the focus on the page');
+});
+
+test('after a Connect attempt in the window the focus is back on Connect…', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.waitFor(`${stepState('connect')} === "todo"`, 'not chosen yet');
+  // Held by adb, by the keyboard: Tab to Connect…, Enter.
+  await p.js('window.__usb.choose = "busy"');
+  await p.js(`${shownBtn('connect', 'Connect…')}.focus()`);
+  await p.key('Enter');
+  await p.waitFor(`${stepState('connect')} === "problem"`, 'held by adb');
+  await p.soon(`document.activeElement === ${shownBtn('connect', 'Connect…')}`, 'the focus back on Connect…');
+  // The list cancelled: the same.
+  await p.js('window.__usb.choose = null');
+  await p.key('Enter');
+  await p.waitFor('window.__usb.requests === 2', 'the list opened again');
+  await p.waitFor(connectDone, 'the Connect done');
+  await p.soon(`document.activeElement === ${shownBtn('connect', 'Connect…')}`, 'the focus still on Connect…');
 });
 
 test('the window fits 1280×800 without scrolling; at 1000 px and in a short window it scrolls inside itself, the page never', T, async (t) => {
