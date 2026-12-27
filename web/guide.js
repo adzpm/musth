@@ -24,6 +24,7 @@
 
 import * as K from './ui.js';
 import * as G from './adb-guide.js';
+import { count } from './counting.js';
 
 const { el, glyph } = K;
 
@@ -468,11 +469,13 @@ function stopPoll() {
 }
 
 // Opens the guide (or brings the focus to it when it is open already).
-export function openGuide(from = document.activeElement) {
+// source: where it was opened from, as the counting has it.
+export function openGuide(from = document.activeElement, source = '') {
   removeOffer();
   K.closePop();
   if (!panel) build();
   if (back.hidden) {
+    count('guide-opened', { from: source });
     opener = from && from !== document.body && !back.contains(from) ? from : null;
     parts.live.textContent = '';
     setInert(true);
@@ -526,7 +529,7 @@ export function offerGuide() {
   text.id = 'guide-offer-text';
   const show = button('Show the guide', 'primary', () => {
     K.setUi('guideOffer', true, { now: true });
-    openGuide(anchor);
+    openGuide(anchor, 'offer');
   });
   const no = button('No thanks', 'mini', () => dismissOffer(anchor));
   for (const b of [show, no]) b.setAttribute('aria-describedby', text.id);

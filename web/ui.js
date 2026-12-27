@@ -4,6 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
+import { count } from './counting.js';
 import { DEFAULT_THEME, FIRST_VARIANT, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole, previewGrid } from './render.js';
 import { gridMove, gridCells, pictureFor, PREVIEW_FOLDERS, tileNameProblem, ownTileClash, ownTileFor, ownPictureKind, MAX_OWN_TILES, OWN_TILE_SIDE, isOwnTilePng, SYSTEMS, DEFAULT_TILE } from './tiles.js';
@@ -2123,6 +2124,7 @@ export function variantSelect() {
     combo.focus();
     if (!ok) return;
     loadTheme(v.theme, v.theme.name);
+    count('variant-picked', { variant: v.file.replace(/\.json$/, '') });
     toast(`Started from ${v.theme.name}. Undo goes back.`, false, 'Theme');
   };
   let typed = '';
@@ -2285,6 +2287,7 @@ export function saveJson() {
   download(fileName('.json'), JSON.stringify(state.theme, null, 2) + '\n', 'application/json');
   hist.markClean();
   emit('saved');
+  count('theme-saved');
   toast(`Saved ${fileName('.json')}.`, false, 'File');
 }
 
@@ -2307,6 +2310,7 @@ export async function openJson() {
   t = await withoutBadPictures(t);
   t = await confirmOwnFont(t, 'this file');
   loadTheme(t, file.name);
+  count('theme-opened');
   toast(`Opened ${file.name}.`, false, 'File');
 }
 
@@ -2392,6 +2396,7 @@ export async function exportArchive() {
     toast('Building the archive…', false, 'Export');
     const zip = await buildArchive();
     download(fileName('.muxthm'), zip, 'application/zip');
+    count('theme-exported');
     toast(`Exported ${fileName('.muxthm')} (${Math.round(zip.length / 1024)} KB). Put it in ARCHIVE on the SD card and install it with Archive Manager, or use Send to console.`, false, 'Export');
   } catch (e) {
     fail(e);
@@ -2424,7 +2429,7 @@ const guide = { open: () => {}, offer: () => {}, refocus: () => {} };
 export function setGuide(fns) {
   Object.assign(guide, fns);
 }
-export const openGuide = (from) => guide.open(from);
+export const openGuide = (from, source) => guide.open(from, source);
 
 // What a console problem in the messages offers: the guide.
 const GUIDE_ACTION = {
@@ -2432,7 +2437,7 @@ const GUIDE_ACTION = {
   run: () => {
     const from = document.querySelector('#top .messages-btn');
     closePop();
-    openGuide(from);
+    openGuide(from, 'messages');
   },
 };
 const CONSOLE_PROBLEMS = {
@@ -2446,6 +2451,7 @@ export async function checkConsole() {
   // A busy or slow answer keeps what we knew, so the line does not flap.
   if ((next.state === 'busy' || next.state === 'slow') && prev.connected) next = { ...prev, state: next.state, previous: next.previous, installed: next.installed };
   consoleState.status = next;
+  if (next.connected && !prev.connected) count('console-connected', { transport: transport.kind });
   // A console that cannot be reached for a reason the user can act on is
   // a message while it lasts (not merely unplugged or not chosen yet).
   if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console', standing: true, action: GUIDE_ACTION });
@@ -2548,7 +2554,25 @@ export async function capture(caption) {
   emit('console');
 }
 
+// How a send ended, as the counting has it (counting.js): one of a fixed
+// set of words, never an error's text.
+const sendResult = (e) => (e && e.code === 'lost' ? 'lost' : e && e.code === 'installing' ? 'busy' : 'failed');
+
 export async function sendToConsole() {
+  let counted = false;
+  const counted1 = (result) => {
+    if (!counted) count('theme-sent', { transport: transport.kind, result });
+    counted = true;
+  };
+  try {
+    await sendTheme(counted1);
+  } catch (e) {
+    counted1(sendResult(e));
+    throw e;
+  }
+}
+
+async function sendTheme(done) {
   const name = slug(state.theme.name);
   toast(`Building and sending musth-${name}…`, false, 'Console');
   const zip = await buildArchive();
@@ -2563,11 +2587,13 @@ export async function sendToConsole() {
       discard: 'Replace it',
     });
     if (!yes) {
+      done('cancelled');
       toast(`Not sent; ${e.folder} stays as it was.`, false, 'Console');
       return;
     }
     await transport.send(name, zip, PAGE_SESSION, { replace: true });
   }
+  done('ok');
   toast(`Installed and applied musth-${name}. Waiting for the menu to come back…`, false, 'Console');
   await sleep(10000);
   await capture(`Console: musth-${name}`);
@@ -2576,7 +2602,14 @@ export async function sendToConsole() {
 
 export async function putBack() {
   toast('Putting the previous theme back…', false, 'Console');
-  const r = await transport.putBack();
+  let r;
+  try {
+    r = await transport.putBack();
+  } catch (e) {
+    count('put-back', { result: 'failed' });
+    throw e;
+  }
+  count('put-back', { result: 'ok' });
   toast(`The console is back on “${r.active}”.`, false, 'Console');
 }
 
@@ -2707,7 +2740,7 @@ export function consoleWidget() {
     guideItem.type = 'button';
     guideItem.addEventListener('click', () => {
       closePop();
-      openGuide(btn);
+      openGuide(btn, 'console-menu');
     });
     if (!transport.available) {
       m.setAttribute('role', 'dialog');

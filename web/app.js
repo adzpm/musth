@@ -6,6 +6,7 @@ import * as Z from './zoom.js';
 import * as S from './soundlib.js';
 import * as M from './messages.js';
 import { createOverview } from './overview.js';
+import { counter, count, countingState, setCounting } from './counting.js';
 import './guide.js';
 
 const { state, el } = K;
@@ -170,6 +171,30 @@ const KEYS = [
   ['⌘Z  ⇧⌘Z', 'Undo, redo'],
   ['Esc', 'Let go of the part'],
 ];
+// The switch for the anonymous counting (counting.js), with what it counts
+// in one sentence; off by itself where the page does not count.
+const COUNTING_TEXT = 'Counts, without cookies or anything that tells who you are, that the page was opened, which actions were used (connect, send, export, save, open, a variant, the overview, the guide) and how long it stayed open, on musth\u2019s own server. Never your theme, files or console.';
+const COUNTING_OFF = {
+  host: 'Nothing is counted here: only the published site, musth.adz.pm, counts.',
+  browser: 'Off: this browser asks sites not to track it.',
+};
+function countingRow() {
+  const wrap = el('div', 'help-count');
+  const label = el('label', 'help-count-switch');
+  const box = el('input');
+  box.type = 'checkbox';
+  const why = countingState();
+  box.checked = why === '';
+  box.disabled = why === 'host' || why === 'browser';
+  box.addEventListener('change', () => setCounting(box.checked));
+  label.append(box, el('span', '', 'Count visits anonymously'));
+  const note = el('p', 'help-count-note', COUNTING_OFF[why] ? `${COUNTING_OFF[why]} ${COUNTING_TEXT}` : COUNTING_TEXT);
+  note.id = 'help-count-note';
+  box.setAttribute('aria-describedby', note.id);
+  wrap.append(label, note);
+  return wrap;
+}
+
 function helpMenu() {
   const b = el('button', 'menu-btn help-btn');
   b.type = 'button';
@@ -192,9 +217,9 @@ function helpMenu() {
     guide.type = 'button';
     guide.addEventListener('click', () => {
       K.closePop();
-      K.openGuide(b);
+      K.openGuide(b, 'help');
     });
-    m.append(head, keys, guide);
+    m.append(head, keys, guide, countingRow());
     // The classic page only works with the local server (and is not in the
     // published image).
     if (K.transport.kind === 'server') {
@@ -505,6 +530,7 @@ function setMode(m) {
   mode = m;
   syncMode();
   if (mode === 'overview') {
+    count('overview-opened');
     $('view-wrap').hidden = true;
     overview.show();
     overview.focusCurrent();
@@ -988,4 +1014,7 @@ const bootStep = (text) => {
   const root = document.documentElement;
   if (root.dataset.editor === 'failed') M.post('error', `While loading: ${document.getElementById('boot-why')?.textContent || 'an error'}`, { about: 'Page' });
   root.dataset.editor = 'ready';
+  // The page view, now that the editor is there (counting.js: only from
+  // the published site, and not when the browser or the person says no).
+  counter.view();
 })();

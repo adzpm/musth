@@ -22,6 +22,16 @@
 // needs a given variant names it, and the page opens with it as a browser
 // that kept it as its draft would (unchanged, nothing to undo); without
 // it the page opens as on a first visit (scheme.js FIRST_VARIANT).
+//
+// The counting service (web/counting.js, https://stats.adz.pm) is never
+// reached from a test: every request to it is held in the browser through
+// the DevTools protocol, recorded in page.stats and answered by the test
+// (page.statsAnswer: 'ok', 'fail', 'down'). On a local address any such
+// request is a problem the test fails on. `published: true` opens the page
+// at https://musth.adz.pm/ instead, the published address, with every file
+// of it answered from web/ in the same way (no request leaves the
+// machine), so the page's own check of where it is served from can be
+// tried as it ships.
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -132,7 +142,54 @@ async function keptDraft(file) {
   return `(() => { const k = 'musth.page.v2:' + location.pathname; try { if (!localStorage.getItem(k)) localStorage.setItem(k, ${JSON.stringify(draft)}); } catch {} })();`;
 }
 
-export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null, webusb = null, variant = null } = {}) {
+const PUBLISHED = 'musth.adz.pm';
+const STATS = 'stats.adz.pm';
+const b64 = (buf) => Buffer.from(buf).toString('base64');
+
+// The published site and the counting service, held in the browser: the
+// site's files answered from web/ (index.html as the image serves it, for
+// WebUSB), the service's requests recorded and answered as the test says.
+async function holdRequests(b, { published, stats, answer, problems, webusb }) {
+  const patterns = [{ urlPattern: `https://${STATS}/*` }];
+  if (published) patterns.push({ urlPattern: `https://${PUBLISHED}/*` });
+  b.on('Fetch.requestPaused', async (e) => {
+    const { requestId, request } = e;
+    const url = new URL(request.url);
+    try {
+      if (url.hostname === STATS) {
+        const cors = [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Headers', value: 'content-type, x-umami-cache' }, { name: 'Access-Control-Allow-Methods', value: 'POST' }];
+        if (request.method === 'OPTIONS') {
+          await b.send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: cors });
+          return;
+        }
+        let body = null;
+        try {
+          body = JSON.parse(request.postData ?? Buffer.concat((request.postDataEntries || []).map((x) => Buffer.from(x.bytes || '', 'base64'))).toString('utf8'));
+        } catch {
+          body = request.postData ?? null;
+        }
+        stats.push({ method: request.method, url: request.url, headers: request.headers, body, at: stats.length });
+        for (const fn of answer.waiting.splice(0)) fn();
+        if (!published) problems.push(`a request to the counting service from a local page: ${request.url}`);
+        if (answer.mode === 'down') await b.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' });
+        else if (answer.mode === 'fail') await b.send('Fetch.fulfillRequest', { requestId, responseCode: 500, responseHeaders: cors, body: b64('{}') });
+        else await b.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json' }], body: b64(JSON.stringify({ cache: `token-${stats.length}` })) });
+        return;
+      }
+      let path = decodeURIComponent(url.pathname);
+      if (path === '/') path = '/index.html';
+      const file = webusb === 'fake' && TEST_MODULES.has(path) ? join(TESTS, path.slice('/__tests__/'.length)) : normalize(join(WEB, path));
+      if (!file.startsWith(WEB + sep) && !file.startsWith(TESTS + sep)) throw new Error('not served');
+      const data = await readFile(file);
+      await b.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: TYPES[extname(file)] || (extname(file) === '.mjs' ? 'text/javascript' : 'application/octet-stream') }, { name: 'Cache-Control', value: 'no-store' }], body: b64(data) });
+    } catch {
+      await b.send('Fetch.fulfillRequest', { requestId, responseCode: 404, responseHeaders: [], body: '' }).catch(() => {});
+    }
+  });
+  await b.send('Fetch.enable', { patterns });
+}
+
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null, webusb = null, variant = null, published = false, referrer = '' } = {}) {
   const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con, api, webusb });
   let b;
   try {
@@ -165,8 +222,25 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     if (script) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
     if (before) await before({ hold, b });
     const port = srv.address().port;
-    await b.send('Page.navigate', { url: `http://127.0.0.1:${port}/index.html` });
+    const stats = [];
+    const answer = { mode: 'ok', waiting: [] };
+    await holdRequests(b, { published, stats, answer, problems, webusb });
+    await b.send('Page.navigate', { url: published ? `https://${PUBLISHED}/` : `http://127.0.0.1:${port}/index.html`, ...(referrer ? { referrer } : {}) });
     const page = makePage(b, { hold, close, port, problems, broken: brokenSet });
+    page.stats = stats;
+    // Until n requests have reached the counting service (with a guard of
+    // 10 s against a page that never sends them).
+    page.statsReach = async (n, what) => {
+      const guard = Date.now() + 10000;
+      while (stats.length < n) {
+        if (Date.now() > guard) throw new Error(`${what} did not happen within 10 s (${stats.length} requests)`);
+        await new Promise((r) => {
+          answer.waiting.push(r);
+          setTimeout(r, 250).unref();
+        });
+      }
+    };
+    Object.defineProperty(page, 'statsAnswer', { get: () => answer.mode, set: (v) => (answer.mode = v) });
     if (ready) await page.ready();
     return page;
   } catch (e) {

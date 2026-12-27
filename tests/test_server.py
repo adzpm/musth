@@ -169,6 +169,19 @@ class ServerTest(unittest.TestCase):
         r = c.getresponse()
         self.assertEqual((r.status, r.getheader("Location")), (301, "/classic/"))
 
+    def test_page_policy_keeps_connections_to_this_server(self):
+        # The local server never counts (web/counting.js sends only from the
+        # published site); its own policy keeps every connection to itself,
+        # so a copy run here cannot reach the counting service even if that
+        # check were changed.
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse()
+        r.read()
+        csp = r.getheader("Content-Security-Policy")
+        self.assertIn("connect-src 'self';", csp)
+        self.assertNotIn("stats.adz.pm", csp)
+
     def test_variants_listed(self):
         status, body = self.req("GET", "/api/variants", headers={"X-Musth-Token": "t0k"})
         self.assertEqual(status, 200)

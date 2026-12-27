@@ -232,7 +232,8 @@ to the control that stands in for it.
   cause still holds, which go when it ends. Questions that need an
   answer at once (before replacing a theme, before discarding changes) are
   still asked in the page. Help (a panel, not a menu) lists the keys, opens
-  the guide to connecting a console and, with the local server, links to
+  the guide to connecting a console, holds the switch for counting visits
+  (see Counting visits) and, with the local server, links to
   the classic page at `/classic/` (the previous layout, kept for now).
 
 **Connecting a console.** `How to connect a console…` in the Console menu
@@ -324,6 +325,14 @@ and drives it with real mouse and key events through the DevTools protocol
 temporary profile, and checks what the page shows. It waits on conditions
 on the page, never on a clock.
 
+`tests/counting.test.mjs` holds the counting: no request from a local
+address, the three ways of saying no, the list of events and the shape of
+every request, the caps, and a page that works the same with the service
+failing. The page tests hold every request to the counting service in the
+browser and answer it themselves; on a local address any such request
+fails the test, and the published address is answered from `web/` the same
+way (`tests/page-driver.mjs`, `published: true`).
+
 `tests/guide.test.mjs` holds the guide to connecting a console: what each
 step says for every transport and console state, this README against
 `web/adb-guide.js`, and the page itself in the same way as
@@ -345,6 +354,43 @@ The page remembers the theme, the screen, the overlay, the zoom, whether the
 preview plays sounds and which sections are open between reloads (browser
 storage; a theme too big for it, such as one with a long video, keeps only
 the page state and says so).
+
+### Counting visits
+
+The published site, https://musth.adz.pm/, counts its visits anonymously,
+so that it can be seen how the builder is used: how many people opened it,
+connected a console, sent a theme or exported one, and how long a visit
+lasts. It goes to the owner's own Umami server, `stats.adz.pm`, and nowhere
+else (`web/counting.js` is the only code that talks to it).
+
+- **What is sent:** a page view when the editor is ready (the address is
+  always `/`; the site the visitor came from, as its origin only, such as
+  `https://forum.example`; the browser's language and screen size), and one
+  event per action, each at most five times per page load and 25 requests
+  in all: `console-connected` (`transport`: `usb` or `server`), `theme-sent`
+  (`transport`, and `result`: `ok`, `cancelled`, `busy`, `lost` or
+  `failed`), `theme-exported`, `theme-saved`, `theme-opened`,
+  `variant-picked` (`variant`: the file, such as `2-mustard`),
+  `overview-opened`, `guide-opened` (`from`: `console-menu`, `help`,
+  `messages` or `offer`), `put-back` (`result`: `ok` or `failed`), and
+  `page-hidden` when the page is hidden or closed (`seconds` in the
+  foreground, rounded to ten).
+- **What is never sent:** anything of the theme (its name, colours, files,
+  sizes), file names, the console's name, serial or anything read from it,
+  text typed anywhere, error messages, the page's query or fragment, or the
+  full address of the page the visitor came from. No cookie, and no
+  identifier of the page's own: Umami tells visits apart on its server by a
+  hash it salts anew each month.
+- **When nothing is sent:** anywhere but https://musth.adz.pm/ (the local
+  server, a copy on another host, a file, the tests: no request is made at
+  all), when the browser asks not to be tracked (Do Not Track, Global
+  Privacy Control), when `localStorage['umami.disabled']` is set, or when
+  "Count visits anonymously" in Help is off (it sets that same key).
+- **It never gets in the way:** nothing waits for it, nothing is retried,
+  the first failure ends it for that page load, and the page works the same
+  with the server blocked or down. The content security policy allows that
+  one origin for connections and nothing else new; the local server's own
+  policy keeps connections to itself.
 
 ### Overview
 
