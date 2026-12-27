@@ -704,3 +704,8 @@ kbd.g-key {
 .guide-offer p { margin: 0; line-height: 1.4; }
 .menu-guide { color: var(--signal); }
 .help-menu .help-guide { border-top: 1px solid var(--line-soft); border-radius: 0; color: var(--signal); }
+/* The switch for the anonymous counting, in Help. */
+.help-count { border-top: 1px solid var(--line-soft); padding: 6px 8px 4px; max-width: 360px; }
+.help-count-switch { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.help-count-switch input { margin: 0; }
+.help-count-note { margin: 3px 0 0; color: var(--muted); font-size: var(--fs-s); line-height: 1.4; }

@@ -570,6 +570,8 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
   assert.equal(await p.js('document.activeElement.textContent'), 'Next');
   await p.key('Enter');
   assert.match(await picture(), /Unsaved Changes over Advanced/, 'Next moves the picture on');
+  // Next is off at the last step: the focus is on Previous, not the page.
+  assert.equal(await p.js('document.activeElement.textContent'), 'Previous');
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.textContent'), 'It still does not show up');
   await p.key('Tab');
@@ -588,6 +590,68 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
   await p.key('Escape');
   await p.soon(guideClosed, 'closed');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true);
+});
+
+test('with the focus strayed to the page, the browser\u2019s own shortcuts still go through; undo does not', T, async (t) => {
+  const p = await page(t, { console: 'usb' });
+  if (!p) return;
+  await p.click('input.name');
+  await p.key('End');
+  await p.type('z');
+  await p.key('Enter');
+  await p.waitFor('(async () => (await import("/ui.js")).state.theme.name.endsWith("z"))()', 'the name changed');
+  const name = await p.state('K.state.theme.name');
+  // Whether each key's default action was prevented, read once its
+  // handling is over.
+  await p.js(`window.__prevented = {}; addEventListener('keydown', (e) => setTimeout(() => (window.__prevented[e.key] = e.defaultPrevented)), true)`);
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+  await p.click('.pop .help-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.js('document.activeElement.blur()');
+  await p.key('f', { meta: true });
+  await p.soon('"f" in window.__prevented', 'the key handled');
+  assert.equal(await p.js('window.__prevented.f'), false, 'the first ⌘F is not swallowed');
+  assert.equal(await p.js('document.querySelector(".guide").contains(document.activeElement)'), true, 'and the focus is back in the window');
+  await p.js('document.activeElement.blur()');
+  await p.key('z', { meta: true });
+  await p.soon('"z" in window.__prevented', 'the key handled');
+  assert.equal(await p.js('window.__prevented.z'), true, '⌘Z is the editor\u2019s: held');
+  assert.equal(await p.state('K.state.theme.name'), name, 'nothing undone behind the window');
+});
+
+test('after a question the page asks over the window, the focus is back in the window', T, async (t) => {
+  const p = await page(t, { console: 'usb' });
+  if (!p) return;
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+  await p.click('.pop .help-guide');
+  await p.soon(guideOpen, 'the guide open');
+  // No click can ask a question over the window (the editor is out of
+  // reach); one comes from work that ends later, such as the kept draft
+  // offered as a file. Asked here through the page's own askDialog.
+  await p.js('(async () => { const K = await import("/ui.js"); window.__answer = K.askDialog({ title: "A question", text: "Over the window", discard: "Yes" }); })()');
+  await p.soon('Boolean(document.querySelector(".modal[role=alertdialog]"))', 'the question');
+  await p.key('Escape');
+  await p.soon('!document.querySelector(".modal")', 'the question answered');
+  assert.equal(await p.js(guideOpen), true, 'the window stays');
+  assert.equal(await p.js('document.querySelector(".guide-back").contains(document.activeElement)'), true, 'the focus is in the window, not on the page');
+  assert.equal(await p.js('document.activeElement.id'), 'guide-title');
+});
+
+test('when the console connects from the window, the focus moves to Send to console', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.waitFor(`${stepState('connect')} === "todo"`, 'not chosen yet');
+  await p.js('window.__usb.choose = "console"');
+  await p.js(`${shownBtn('connect', 'Connect…')}.focus()`);
+  await p.key('Enter');
+  await p.waitFor(`${stepState('ready')} === "done"`, 'connected');
+  await p.soon(`document.activeElement === ${sendBtn}`, 'the focus on Send to console');
 });
 
 test('no key reaches the editor behind the window, even after a click on its text or on the dimmed page; Esc always closes it', T, async (t) => {

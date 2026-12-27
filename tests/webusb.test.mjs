@@ -99,6 +99,20 @@ function gate() {
   const opened = new Promise((r) => (open = r));
   return { entered, open, pass: async () => { enter(); await opened; } };
 }
+// An install whose answer is lost, on the manual clock: the send's install
+// limit is let pass only once the console is surely unpacking (its unzip
+// waits at the "slow" gate, so the install holds the lock), never by the
+// real time a loaded machine takes. The other limits of that transport
+// never pass by themselves.
+const INSTALL_LIMIT = 4321;
+async function lostInstall(t, clock, con, name = 'lost') {
+  const op = t.send(name, await okZip(), 'p');
+  op.catch(() => {});
+  await waitFor(async () => (await con.exists('unzipping')) && clock.pending().some((x) => x.ms === INSTALL_LIMIT), 'the install unpacking while its limit runs');
+  const limit = clock.pending().find((x) => x.ms === INSTALL_LIMIT);
+  clock.advance(limit.at - clock.now);
+  return op;
+}
 const hasUnzip = spawnSync('sh', ['-c', 'command -v unzip']).status === 0;
 
 function memoryStorage() {
@@ -695,10 +709,11 @@ test('an install past its time limit keeps the pending note, as on main: the ans
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    const clock = new ManualClock();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: INSTALL_LIMIT }, clock });
     // unzip waits at its gate past the install's time limit.
     await writeFile(con.p('slow'), '');
-    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => /did not answer within/.test(e.message));
+    await assert.rejects(lostInstall(t, clock, con), (e) => /did not answer within/.test(e.message));
     assert.equal((JSON.parse(storage.getItem('musth.console.v1:CONSOLE42')) || {}).pending, 'musth-lost', 'the answer was lost, not refused');
     // The script goes on and finishes; the next status records the theme as sent from here.
     await writeFile(con.p('go'), '');
@@ -1019,10 +1034,11 @@ test('an install whose answer was lost is settled only once the console has fini
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    const clock = new ManualClock();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: INSTALL_LIMIT }, clock });
     // unzip waits at its gate past the install's time limit.
     await writeFile(con.p('slow'), '');
-    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost' && e.folder === 'musth-lost' && /did not answer the install of musth-lost/.test(e.message) && /waits until the console has finished/.test(e.message));
+    await assert.rejects(lostInstall(t, clock, con), (e) => e.code === 'lost' && e.folder === 'musth-lost' && /did not answer the install of musth-lost/.test(e.message) && /waits until the console has finished/.test(e.message));
     assert.equal(stored(storage).pending, 'musth-lost');
     assert.match(stored(storage).pendingUpload, /^musth-upload-[0-9a-f]{8}\.muxthm$/);
     const during = await t.status();
@@ -1057,9 +1073,10 @@ test('a second send while an install still runs is refused before anything is pu
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    const clock = new ManualClock();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: INSTALL_LIMIT }, clock });
     await writeFile(con.p('slow'), '');
-    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
+    await assert.rejects(lostInstall(t, clock, con), (e) => e.code === 'lost');
     const first = (await con.ls('tmp')).filter((n) => n.startsWith('musth-upload-'));
     assert.equal(first.length, 1, 'the first upload is being unpacked');
     await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'installing' && /An install is still running on the console \(for 0 s\), so nothing was sent/.test(e.message));
@@ -1091,9 +1108,10 @@ test('an install killed outright keeps the lock while its unzip still runs, then
   const con = await scratchConsole({ themes: ['Stock'] });
   try {
     const storage = memoryStorage();
-    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: 300 } });
+    const clock = new ManualClock();
+    const t = usbTransport({ usb: fakeUsb([con.fake.device]), storage, rules: RULES, timeouts: { install: INSTALL_LIMIT }, clock });
     await writeFile(con.p('slow'), '');
-    await assert.rejects(t.send('lost', await okZip(), 'p'), (e) => e.code === 'lost');
+    await assert.rejects(lostInstall(t, clock, con), (e) => e.code === 'lost');
     await waitFor(() => con.exists('unzipping'), 'unzip started');
     const holder = Number((await readlink(con.p('tmp', 'musth-install.lock'))).split(' ')[2]);
     process.kill(holder, 'SIGKILL');

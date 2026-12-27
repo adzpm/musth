@@ -1210,11 +1210,14 @@ test('the page carries a content security policy and loads nothing inline or fro
   const csp = (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/) || [])[1];
   assert.ok(csp, 'CSP meta');
   const dirs = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
-  for (const k of ['default-src', 'script-src', 'style-src', 'connect-src', 'font-src']) assert.deepEqual(dirs[k], ["'self'"], k);
+  for (const k of ['default-src', 'script-src', 'style-src', 'font-src']) assert.deepEqual(dirs[k], ["'self'"], k);
+  // The one other origin: the anonymous counting (web/counting.js), which
+  // only sends from the published site.
+  assert.deepEqual(dirs['connect-src'], ["'self'", 'https://stats.adz.pm']);
   assert.deepEqual(dirs['object-src'], ["'none'"]);
   assert.deepEqual(dirs['base-uri'], ["'none'"]);
   for (const [k, v] of Object.entries(dirs)) {
-    assert.ok(!v.some((x) => /^https?:|^\*|'unsafe-|^wss?:/.test(x)), `${k}: ${v.join(' ')}`);
+    assert.ok(!v.some((x) => (/^https?:|^\*|'unsafe-|^wss?:/.test(x) && !(k === 'connect-src' && x === 'https://stats.adz.pm'))), `${k}: ${v.join(' ')}`);
   }
   // No inline script, no inline handlers, no external origins in any page.
   const pages = ['index.html', 'classic/index.html'];

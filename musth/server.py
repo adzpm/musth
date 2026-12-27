@@ -209,6 +209,9 @@ def make_handler(token, console, state, port_holder, static=False, console_off=F
             # Always revalidate: the page is edited while the server runs.
             extra = {"Cache-Control": "no-cache"}
             if full.endswith(".html"):
+                # connect-src stays 'self': the page's own policy (index.html)
+                # also allows the counting service, which sends only from the
+                # published site; served from here, nothing may reach it.
                 extra["Content-Security-Policy"] = (
                     "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self'; "
                     "font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'"

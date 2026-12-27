@@ -24,6 +24,7 @@
 
 import * as K from './ui.js';
 import * as G from './adb-guide.js';
+import { count } from './counting.js';
 
 const { el, glyph } = K;
 
@@ -176,8 +177,13 @@ function walk() {
     pic.replaceChildren(shot(w));
     where.textContent = `On the console, step ${current + 1} of ${items.length}`;
     say.replaceChildren(...inline(w.say));
+    // A button that turns off under the focus (Next at the last step)
+    // hands the focus to the other one, so it does not fall to the page.
+    const had = document.activeElement;
     prev.disabled = current === 0;
     next.disabled = current === items.length - 1;
+    if (had === next && next.disabled) prev.focus();
+    else if (had === prev && prev.disabled) next.focus();
     if (focus) items[current].focus();
   }
   items.forEach((b, i) => {
@@ -332,8 +338,14 @@ function build() {
 // keeps its own keys. (askDialog holds its keys the same way.)
 document.addEventListener('keydown', (e) => {
   if (!guideOpen() || back.contains(e.target) || document.querySelector('.modal-back')) return;
-  e.preventDefault();
   e.stopPropagation();
+  // The browser's own shortcuts (find, reload, print, its zoom) go through;
+  // the editor's (undo, redo) do not.
+  if ((e.metaKey || e.ctrlKey) && !/^[zy]$/i.test(e.key)) {
+    panel.querySelector('#guide-title').focus();
+    return;
+  }
+  e.preventDefault();
   if (e.key === 'Escape') closeGuide();
   else if (e.key === 'Tab') (focusables()[0] || panel).focus();
   else panel.querySelector('#guide-title').focus();
@@ -405,7 +417,11 @@ function update() {
     const at = document.activeElement;
     const usable = (e) => Boolean(e && e !== panel && panel.contains(e) && e.getClientRects().length && !e.disabled);
     const resting = at === panel || (at && at.id === 'guide-title');
-    if (giveBack && usable(giveBack) && resting) {
+    if (m.connected && !parts.wasConnected && (resting || !usable(at)) && usable(act.send)) {
+      // Just connected: the next thing to do is Send.
+      act.send.focus();
+      giveBack = null;
+    } else if (giveBack && usable(giveBack) && resting) {
       giveBack.focus();
       giveBack = null;
     } else if (!at || at === document.body || !back.contains(at) || (!resting && !usable(at))) {
@@ -413,6 +429,7 @@ function update() {
       (usable(act.send) ? act.send : panel.querySelector('#guide-title')).focus();
     }
   }
+  parts.wasConnected = m.connected;
   parts.tlist.replaceChildren(...m.trouble.map((t) => {
     const li = el('li', `g-trouble-item${t.likely ? ' likely' : ''}`);
     li.dataset.trouble = t.id;
@@ -457,11 +474,13 @@ function stopPoll() {
 }
 
 // Opens the guide (or brings the focus to it when it is open already).
-export function openGuide(from = document.activeElement) {
+// source: where it was opened from, as the counting has it.
+export function openGuide(from = document.activeElement, source = '') {
   removeOffer();
   K.closePop();
   if (!panel) build();
   if (back.hidden) {
+    count('guide-opened', { from: source });
     opener = from && from !== document.body && !back.contains(from) ? from : null;
     parts.live.textContent = '';
     setInert(true);
@@ -515,7 +534,7 @@ export function offerGuide() {
   text.id = 'guide-offer-text';
   const show = button('Show the guide', 'primary', () => {
     K.setUi('guideOffer', true, { now: true });
-    openGuide(anchor);
+    openGuide(anchor, 'offer');
   });
   const no = button('No thanks', 'mini', () => dismissOffer(anchor));
   for (const b of [show, no]) b.setAttribute('aria-describedby', text.id);
@@ -569,4 +588,10 @@ if (K.transport.kind === 'usb' && K.transport.available && navigator.usb) {
   });
 }
 K.on((what) => what === 'console' && changed());
-K.setGuide({ open: openGuide, offer: offerGuide });
+K.setGuide({
+  open: openGuide,
+  offer: offerGuide,
+  // A question the page asked over the window has closed: the focus goes
+  // back into the window, not to the page.
+  refocus: () => guideOpen() && !back.contains(document.activeElement) && panel.querySelector('#guide-title').focus(),
+});
