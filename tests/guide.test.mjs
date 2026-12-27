@@ -570,6 +570,8 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
   assert.equal(await p.js('document.activeElement.textContent'), 'Next');
   await p.key('Enter');
   assert.match(await picture(), /Unsaved Changes over Advanced/, 'Next moves the picture on');
+  // Next is off at the last step: the focus is on Previous, not the page.
+  assert.equal(await p.js('document.activeElement.textContent'), 'Previous');
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.textContent'), 'It still does not show up');
   await p.key('Tab');

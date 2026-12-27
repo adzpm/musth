@@ -177,8 +177,13 @@ function walk() {
     pic.replaceChildren(shot(w));
     where.textContent = `On the console, step ${current + 1} of ${items.length}`;
     say.replaceChildren(...inline(w.say));
+    // A button that turns off under the focus (Next at the last step)
+    // hands the focus to the other one, so it does not fall to the page.
+    const had = document.activeElement;
     prev.disabled = current === 0;
     next.disabled = current === items.length - 1;
+    if (had === next && next.disabled) prev.focus();
+    else if (had === prev && prev.disabled) next.focus();
     if (focus) items[current].focus();
   }
   items.forEach((b, i) => {
