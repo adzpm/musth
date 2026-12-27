@@ -209,7 +209,7 @@ function build() {
   // The step on the console: the path at a glance, then the walk.
   const how = el('details', 'g-how');
   how.open = true;
-  how.append(el('summary', '', 'How, on the console'), walk());
+  how.append(el('summary', '', `How, on the console (${G.RELEASE})`), walk());
   rows.setting.extra.append(pathChips(), how);
   // Each step's controls; update() shows the ones that fit its state.
   const act = {

@@ -137,6 +137,7 @@ test('the README carries the path and every word of the walk from web/adb-guide.
   const readme = await readFile(join(root, 'README.md'), 'utf8');
   const start = readme.slice(readme.indexOf('\n## Start'), readme.indexOf('\n## The preview'));
   assert.ok(start.includes(`In short: ${G.pathText()}.`), `the path in Start: ${G.pathText()}`);
+  assert.ok(start.includes(G.RELEASE), 'the release the words are from');
   for (const w of walkWords()) assert.ok(start.includes(w), `"${w}" in Start`);
   for (const c of G.ADB_PATH) assert.ok(start.includes(c.word), `"${c.word}" in Start`);
   for (const v of G.USB_FUNCTION_VALUES) assert.ok(start.includes(v), `the value "${v}" in Start`);
@@ -357,7 +358,7 @@ test('by keyboard: the walk with the arrows and its pictures, Tab within the gui
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.getAttribute("aria-label")'), 'Close the guide');
   await p.key('Tab');
-  assert.equal(await p.js('document.activeElement.textContent'), 'How, on the console');
+  assert.equal(await p.js('document.activeElement.textContent'), `How, on the console (${G.RELEASE})`);
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.className'), 'g-walk-item');
   const picture = () => p.js('document.querySelector(".g-walk-pic .g-shot").getAttribute("aria-label")');

@@ -2,7 +2,7 @@
 // "connected", the console's own words for switching ADB on, and what the
 // page can tell about each step. This is the one declared place for them:
 // the guide panel (guide.js) draws from it, the README shows the same path
-// and steps, and tests/adb-guide.test.mjs holds the two together. Pure: no
+// and steps, and tests/guide.test.mjs holds the two together. Pure: no
 // DOM, no requests.
 //
 // The console's side is muOS 2606.0 "Andromeda", read from its sources at
@@ -15,10 +15,10 @@
 //
 //   Main Menu rows             muxlaunch.c 71-78, language.c 1360-1368
 //   Configuration rows         muxconfig.c 139-146, language.c 565-575
-//   X on General: Advanced     muxconfig.c 27-34 (footer 247-253)
+//   X on General: Advanced     muxconfig.c 27-34 (footer 247-253), I Understand opens it 158-178
 //   the Warning, Cancel first  dialogue.c 260-269 and 781-783, language.c 300-301, 3420;
 //                              Up moves to I Understand (muxconfig.c 56-60, dialogue.c 803-808)
-//   Advanced, its sections     muxtweakadv.c 323-333, ui_muxshare.h 619-622,
+//   Advanced, its sections     muxtweakadv.c 323-333 (footer 508-512), ui_muxshare.h 619-622,
 //                              language.c 3258-3267; the top row reads
 //                              "Storage  5 / 9", or 5 / 8 on a console without
 //                              Bluetooth (list_frame.c 225); Left or
