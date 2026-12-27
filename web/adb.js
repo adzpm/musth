@@ -110,7 +110,7 @@ export function findAdbInterface(device) {
 // holds the interface makes the claim fail: that is reported as 'busy'.
 export async function openUsb(device) {
   const found = findAdbInterface(device);
-  if (!found) throw new AdbError('no-interface', 'this USB device has no adb interface (is USB debugging / ADB on in the console’s settings?)');
+  if (!found) throw new AdbError('no-interface', 'this USB device has no adb interface (is USB Function set to Android Debug Bridge on the console?)');
   try {
     if (!device.opened) await device.open();
     if (!device.configuration || device.configuration.configurationValue !== found.conf.configurationValue) {

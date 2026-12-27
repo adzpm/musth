@@ -125,7 +125,7 @@ export const STATE_TEXT = {
   claimed: 'the desktop adb server is holding the console: run “adb kill-server”, then Check again',
   auth: 'the console asks for an adb key, which this page does not give: use python3 server.py',
   stalled: 'the console stopped answering: replug the cable, then Check again',
-  'no-interface': 'the chosen device has no adb interface: turn on ADB (USB debugging) on the console',
+  'no-interface': 'the chosen device has no adb interface: set USB Function to Android Debug Bridge on the console',
   'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
   'no-device': 'no console connected',
   several: 'more than one device connected; unplug the others',
