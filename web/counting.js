@@ -9,7 +9,8 @@
 //     (EVENTS below), never anything of the theme, a file name, a console's
 //     name or serial or anything read from it, text typed anywhere or an
 //     error message;
-//   - when the page is hidden, how long it was in the foreground, rounded.
+//   - when the page is hidden, how long it was in the foreground since the
+//     last such report, rounded to ten seconds (the rest carried on).
 //
 // It sends only from the published site (https://musth.adz.pm): a local
 // server, a copy on another host, a file or a test sends nothing and makes
@@ -49,6 +50,10 @@ export const EVENTS = {
 };
 export const PER_KIND = 5;
 export const PER_LOAD = 25;
+// The reports of time in the foreground (page-hidden) have a budget of
+// their own, apart from the actions', so neither starves the other; the
+// page's last one, as it goes, is sent whatever is left.
+export const HIDE_BUDGET = 8;
 // The key Umami's own script reads; the switch in Help sets it too.
 export const OFF_KEY = 'umami.disabled';
 
@@ -108,10 +113,16 @@ export function createCounter(win = globalThis) {
   // Events before the page view (a console that answers while the editor
   // still loads) wait for it: Umami drops a visit without one.
   const waiting = [];
+  // Time in the foreground not reported yet (each report carries only the
+  // time since the one before; what rounding leaves is carried on), and
+  // how many reports went out.
+  let unreported = 0;
+  let hides = 0;
+  let owed = false;
 
-  function post(payload) {
-    if (broken || offBecause(win) || sent >= PER_LOAD) return false;
-    sent++;
+  function post(payload, { own = false } = {}) {
+    if (broken || offBecause(win) || (!own && sent >= PER_LOAD)) return false;
+    if (!own) sent++;
     const headers = { 'Content-Type': 'application/json' };
     if (cache) headers['x-umami-cache'] = cache;
     try {
@@ -160,7 +171,7 @@ export function createCounter(win = globalThis) {
     // One event of the list, with its data; anything not on the list goes
     // nowhere.
     event(name, data) {
-      const clean = cleanData(name, data);
+      const clean = name === 'page-hidden' ? null : cleanData(name, data);
       if (!clean || offBecause(win)) return false;
       const n = counts.get(name) || 0;
       if (n >= PER_KIND) return false;
@@ -173,6 +184,24 @@ export function createCounter(win = globalThis) {
       }
       return post(payload);
     },
+    // The page was in the foreground for ms and is hidden now; leaving: it
+    // is going (pagehide). Reports the time since the last report, within
+    // the budget; the last report of a page goes out in any case.
+    hidden(ms, leaving = false) {
+      unreported += Math.max(0, ms);
+      if (!viewed || broken || offBecause(win)) return false;
+      if (!leaving && hides >= HIDE_BUDGET) {
+        owed = true;
+        return false;
+      }
+      // Already hidden, and that reported: no second, empty report.
+      if (leaving && ms <= 0 && !owed && hides > 0) return false;
+      const seconds = Math.round(unreported / 10000) * 10;
+      unreported -= seconds * 1000;
+      hides++;
+      owed = false;
+      return post({ ...base(), name: 'page-hidden', data: { seconds } }, { own: true });
+    },
   };
 }
 
@@ -182,18 +211,16 @@ export const count = (name, data) => counter.event(name, data);
 
 if (globalThis.document && globalThis.addEventListener) {
   let shownSince = document.visibilityState === 'visible' ? performance.now() : null;
-  let foreground = 0;
-  const hidden = () => {
-    if (shownSince === null) return;
-    foreground += performance.now() - shownSince;
+  const hidden = (leaving) => {
+    const ms = shownSince === null ? 0 : performance.now() - shownSince;
     shownSince = null;
-    count('page-hidden', { seconds: foreground / 1000 });
+    counter.hidden(ms, leaving);
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') hidden();
+    if (document.visibilityState === 'hidden') hidden(false);
     else if (shownSince === null) shownSince = performance.now();
   });
-  addEventListener('pagehide', hidden);
+  addEventListener('pagehide', () => hidden(true));
 }
 
 // The switch in Help: whether counting is on here, and why not.

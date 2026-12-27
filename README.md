@@ -374,13 +374,20 @@ else (`web/counting.js` is the only code that talks to it).
   `overview-opened`, `guide-opened` (`from`: `console-menu`, `help`,
   `messages` or `offer`), `put-back` (`result`: `ok` or `failed`), and
   `page-hidden` when the page is hidden or closed (`seconds` in the
-  foreground, rounded to ten).
+  foreground since the last such report, rounded to ten with the rest
+  carried on; at most eight while the page lives, apart from the actions'
+  budget, and the last one as the page goes in any case).
 - **What is never sent:** anything of the theme (its name, colours, files,
   sizes), file names, the console's name, serial or anything read from it,
   text typed anywhere, error messages, the page's query or fragment, or the
   full address of the page the visitor came from. No cookie, and no
-  identifier of the page's own: Umami tells visits apart on its server by a
-  hash it salts anew each month.
+  identifier of the page's own.
+- **What the server keeps:** Umami sees, as every server does, the
+  visitor's address and what the browser says it is. From those it derives
+  and keeps the country, region and city, and the browser, operating system
+  and device type; the address itself is not stored. It tells visits apart
+  by a hash of the address and the browser with a salt it renews each
+  month.
 - **When nothing is sent:** anywhere but https://musth.adz.pm/ (the local
   server, a copy on another host, a file, the tests: no request is made at
   all), when the browser asks not to be tracked (Do Not Track, Global

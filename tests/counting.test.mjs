@@ -31,7 +31,8 @@ const PAYLOAD = {
   referrer: (v) => v === '' || /^https?:\/\/[^/?#]+$/.test(v),
   language: (v) => typeof v === 'string' && /^[A-Za-z0-9-]{0,35}$/.test(v),
   screen: (v) => v === '' || /^\d{1,5}x\d{1,5}$/.test(v),
-  name: (v) => Object.hasOwn(C.EVENTS, v),
+  // Held to this file's own list (DATA), not the module's.
+  name: (v) => Object.hasOwn(DATA, v),
   data: (v) => v && typeof v === 'object' && !Array.isArray(v),
 };
 const DATA = {
@@ -150,7 +151,8 @@ test('only listed events and values go out, each in its shape; nothing else does
   // Accepted, extra keys dropped, seconds rounded to ten.
   c.event('theme-sent', { transport: 'usb', result: 'ok', serial: 'X1', name: 'Moss' });
   c.event('variant-picked', { variant: '3-noir' });
-  c.event('page-hidden', { seconds: 74.6 });
+  assert.equal(c.event('page-hidden', { seconds: 70 }), false, 'only the page itself reports its time');
+  c.hidden(74600);
   c.event('theme-exported', { file: 'moss.muxthm' });
   await settle();
   assert.deepEqual(sent.map((s) => checkBody(s.body)), ['view', 'theme-sent', 'variant-picked', 'page-hidden', 'theme-exported']);
@@ -175,10 +177,46 @@ test('one page load sends at most a few of each kind and a fixed number in all; 
   assert.deepEqual(sent.map((s) => s.body.payload.name || 'view'), ['view', 'console-connected', ...Array(C.PER_KIND).fill('theme-saved')]);
   for (const name of ['theme-exported', 'theme-opened', 'overview-opened']) for (let i = 0; i < 10; i++) c.event(name);
   for (let i = 0; i < 10; i++) c.event('put-back', { result: 'ok' });
-  for (let i = 0; i < 10; i++) c.event('page-hidden', { seconds: i * 10 });
   await settle();
   assert.equal(sent.length, C.PER_LOAD);
+  // The actions' cap does not take the time reports with it.
+  assert.equal(c.hidden(30000), true, 'a report still goes out with the actions spent');
   assert.ok(C.PER_LOAD <= 25, 'well under the service\u2019s burst limit per address');
+});
+
+test('time in the foreground: each report carries the time since the last, rounded with the rest carried on; a budget of its own; the last one always goes', QUICK, async () => {
+  const { win, sent } = fakeWindow();
+  const c = C.createCounter(win);
+  c.view();
+  const reported = () => sent.filter((x) => x.body.payload.name === 'page-hidden').map((x) => x.body.payload.data.seconds);
+  c.hidden(74600);
+  c.hidden(12000);
+  c.hidden(3000);
+  await settle();
+  // 74.6 s gives 70, then 4.6 + 12 = 16.6 gives 20, then -3.4 + 3 = -0.4
+  // gives 0: the sum stays within five seconds of the truth.
+  assert.deepEqual(reported(), [70, 20, 0]);
+  assert.ok(Math.abs(reported().reduce((a, b) => a + b, 0) - 89.6) <= 5);
+  // The budget: no more than HIDE_BUDGET reports while the page lives...
+  for (let i = 0; i < 20; i++) c.hidden(10000);
+  await settle();
+  assert.equal(reported().length, C.HIDE_BUDGET);
+  // ...and actions still go out beside them...
+  assert.equal(c.event('theme-saved'), true);
+  // ...and the page's last report, as it goes, carries all that is left.
+  assert.equal(c.hidden(0, true), true);
+  await settle();
+  const last = reported().at(-1);
+  assert.equal(reported().length, C.HIDE_BUDGET + 1);
+  assert.ok(last >= 130, `the time the budget held back: ${last}`);
+  // A page hidden and then closed sends no second, empty report.
+  const w2 = fakeWindow();
+  const c2 = C.createCounter(w2.win);
+  c2.view();
+  c2.hidden(40000);
+  c2.hidden(0, true);
+  await settle();
+  assert.deepEqual(w2.sent.filter((x) => x.body.payload.name === 'page-hidden').map((x) => x.body.payload.data.seconds), [40]);
 });
 
 test('the first failure ends counting for the page load: nothing is retried', QUICK, async () => {
