@@ -7,8 +7,12 @@
 //                   null (cancelled, or nothing in it), 'console' (a
 //                   console that answers), 'busy' (one the desktop adb
 //                   holds), 'auth' (one that asks for a key)
-//   __usb.unplug()  pulls the cable of the console chosen last
+//   __usb.unplug()  pulls the cable of the console chosen last (a
+//                   forgotten console is reported unplugged too, as a
+//                   browser may)
 //   __usb.requests  how many times the list was opened
+//   __usb.listed    how many times the page asked for the allowed devices
+//                   (each status check over WebUSB starts that way)
 //
 // A console that answers reports the theme `Stock` and font mode 1 to the
 // status script and refuses every other command, which the page takes as
@@ -23,6 +27,7 @@ export function make(listeners) {
   const ctl = {
     choose: null,
     requests: 0,
+    listed: 0,
     fake: null,
     unplug() {
       const f = ctl.fake;
@@ -35,6 +40,7 @@ export function make(listeners) {
   globalThis.__usb = ctl;
   return {
     async getDevices() {
+      ctl.listed++;
       return allowed.filter((d) => !d.gone);
     },
     async requestDevice() {
@@ -43,6 +49,14 @@ export function make(listeners) {
       if (!kind) throw new DOMException('No device selected.', 'NotFoundError');
       const f = new FakeAdbd({ busy: kind === 'busy', auth: kind === 'auth', shell: answers });
       ctl.fake = f;
+      // A browser may tell of a device the page forgets as of one
+      // unplugged: this one does.
+      const forget = f.device.forget.bind(f.device);
+      f.device.forget = async () => {
+        const gone = f.device.gone;
+        await forget();
+        if (!gone) for (const fn of listeners.disconnect) fn({ device: f.device });
+      };
       allowed.push(f.device);
       return f.device;
     },

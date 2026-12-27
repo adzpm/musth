@@ -38,7 +38,11 @@ let inerted = [];
 let opener = null;
 let poll = 0;
 let wasConnected = false;
+// The console went away since it was connected: unplugged (WebUSB: the
+// browser's disconnect event; the page letting go of it or forgetting it
+// is not that), or no longer seen by adb (local server).
 let lost = false;
+let unplugged = false;
 let offer = null;
 
 const context = () => ({
@@ -70,7 +74,8 @@ function button(label, cls, run) {
 // at the end: big enough to read from across a desk.
 function pathChips() {
   const p = el('p', 'g-path');
-  p.setAttribute('aria-label', `On the console: ${G.pathText()}`);
+  // Read out as one line of words; the chips are what the eye reads.
+  p.append(el('span', 'sr-only', `On the console: ${G.pathText()}`));
   G.ADB_PATH.forEach((c, i) => {
     if (i) {
       const sep = el('span', 'g-sep', '›');
@@ -259,13 +264,25 @@ function build() {
   if (rows.browser) rows.browser.acts.append(act.exportBtn);
   if (rows.adb) rows.adb.acts.append(act.checkAdb);
   rows.connect.acts.append(act.connect, act.check);
-  rows.ready.acts.append(act.send);
   const trouble = el('details', 'g-trouble');
   const tlist = el('ol', 'g-trouble-list');
   trouble.append(el('summary', '', 'It still does not show up'), tlist);
+  // Connected: the window says that one thing, and what to do next; the
+  // walk on the console steps aside (one click brings it back).
+  const done = el('div', 'g-done');
+  const doneTitle = el('h3', 'g-done-title', 'Connected');
+  const doneText = el('p', 'g-done-text');
+  const doneMore = el('p', 'g-done-more', 'Capture, put back and remove are in the Console menu.');
+  const walkBack = button('Show the steps on the console', 'mini', () => {
+    parts.walkShown = true;
+    update();
+  });
+  const doneActs = el('div', 'g-actions');
+  doneActs.append(act.send);
+  done.append(doneTitle, doneText, doneActs, doneMore, walkBack);
   main.append(live, steps);
   const aside = el('div', 'guide-side');
-  aside.append(side, trouble);
+  aside.append(done, side, trouble);
   body.append(main, aside);
   panel.append(head, path, body);
   back.append(panel);
@@ -291,7 +308,7 @@ function build() {
       e.stopPropagation();
     } else e.stopPropagation();
   });
-  parts = { via, live, rows, how, act, tlist, trouble, doneBefore: false };
+  parts = { via, live, rows, how, act, tlist, trouble, doneBefore: false, done, doneText, walkBack, walkShown: false };
   document.body.append(back);
 }
 
@@ -346,6 +363,19 @@ function update() {
     parts.how.open = !settingDone;
     parts.doneBefore = settingDone;
   }
+  // Connected: the window leads with that (the path and the drawn walk
+  // step aside until asked for).
+  if (!m.connected) parts.walkShown = false;
+  panel.classList.toggle('g-connected', m.connected && !parts.walkShown);
+  parts.done.hidden = !m.connected;
+  parts.walkBack.hidden = parts.walkShown;
+  parts.doneText.textContent = m.steps.find((x) => x.id === 'ready').text;
+  // A control that had the focus and is gone now (Connect… once connected)
+  // leaves it in the window: on Send when there is one, else the title.
+  const at = document.activeElement;
+  if ((!at || at === document.body || !back.contains(at) || !at.getClientRects().length) && !document.querySelector('.modal-back')) {
+    (shown(act.send) && !act.send.disabled ? act.send : panel.querySelector('#guide-title')).focus();
+  }
   parts.tlist.replaceChildren(...m.trouble.map((t) => {
     const li = el('li', `g-trouble-item${t.likely ? ' likely' : ''}`);
     li.dataset.trouble = t.id;
@@ -362,8 +392,8 @@ function update() {
 function changed() {
   const s = K.consoleState.status;
   const now = Boolean(K.transport.available && s.connected);
-  if (now) lost = false;
-  else if (wasConnected) lost = true;
+  if (now) lost = unplugged = false;
+  else if (wasConnected) lost = K.transport.kind === 'usb' ? unplugged : true;
   if (guideOpen()) {
     if (now && !wasConnected) parts.live.textContent = 'Connected. Send to console sends the theme to it.';
     else if (!now && wasConnected) parts.live.textContent = 'The console is no longer connected.';
@@ -373,12 +403,20 @@ function changed() {
   wasConnected = now;
 }
 
+// The guide's own check, every few seconds while it is open: only while
+// no console is connected, nothing else runs on the cable, and the tab is
+// in view.
+export const wouldCheck = () => guideOpen() && K.transport.available && !document.hidden && !K.consoleState.running && !K.consoleState.status.connected;
+export const guideChecking = () => poll !== 0;
+
 function startPoll() {
   clearInterval(poll);
-  poll = setInterval(() => {
-    if (!K.transport.available || document.hidden || K.consoleState.running || K.consoleState.status.connected) return;
-    K.checkConsole();
-  }, POLL_MS);
+  poll = setInterval(() => wouldCheck() && K.checkConsole(), POLL_MS);
+}
+
+function stopPoll() {
+  clearInterval(poll);
+  poll = 0;
 }
 
 // Opens the guide (or brings the focus to it when it is open already).
@@ -402,7 +440,7 @@ export function closeGuide() {
   if (!guideOpen()) return;
   back.hidden = true;
   setInert(false);
-  clearInterval(poll);
+  stopPoll();
   const to = shown(opener) ? opener : document.querySelector('#top .console-btn');
   opener = null;
   if (to) to.focus();
@@ -413,23 +451,37 @@ export const guideOpen = () => Boolean(back && !back.hidden);
 // ---------------------------------------------------------------- the offer
 
 // After a Connect that brought no console (the browser's list cancelled
-// or empty), the first time: a small note under the button, not a modal,
-// with the way to the guide. Dismissed (or taken), it stays away; the
-// guide is always in the Console menu and Help.
+// or empty): a small note under the button, not a modal, with the way to
+// the guide. It leaves the focus where it is (the next Enter is still the
+// person's own) and is announced through a live region that is already in
+// the page. Shown at most once per page load; it goes by itself with the
+// next click elsewhere (another Connect included), Esc, the guide opening
+// or a console connecting, and then may be offered again on a later visit.
+// Answered ("Show the guide", "No thanks", or Esc inside it), it never
+// comes back; the guide is always in the Console menu and Help.
+const OFFER_TEXT = 'No console was chosen. If yours was not in the list, the guide shows how to get it there.';
+const said = el('p', 'sr-only');
+said.setAttribute('role', 'status');
+said.setAttribute('aria-live', 'polite');
+document.body.append(said);
+let offeredNow = false;
+
 export function offerGuide() {
-  if (K.state.ui.guideOffer || guideOpen() || offer || K.consoleState.status.connected) return;
+  if (K.state.ui.guideOffer || offeredNow || guideOpen() || offer || K.consoleState.status.connected) return;
+  offeredNow = true;
   // Under Connect… (or the Console button, when the bar shows Send).
   const anchor = [...document.querySelectorAll('#top .console .primary')].find((b) => shown(b) && b.textContent === 'Connect…') || document.querySelector('#top .console-btn');
   offer = el('section', 'guide-offer');
   offer.setAttribute('role', 'region');
   offer.setAttribute('aria-label', 'Help with connecting');
-  const text = el('p', '', 'No console was chosen. If yours was not in the list, the guide shows how to get it there.');
-  text.setAttribute('role', 'status');
+  const text = el('p', '', OFFER_TEXT);
+  text.id = 'guide-offer-text';
   const show = button('Show the guide', 'primary', () => {
     K.setUi('guideOffer', true, { now: true });
     openGuide(anchor);
   });
   const no = button('No thanks', 'mini', () => dismissOffer(anchor));
+  for (const b of [show, no]) b.setAttribute('aria-describedby', text.id);
   const btns = el('div', 'g-actions');
   btns.append(show, no);
   offer.append(text, btns);
@@ -442,7 +494,7 @@ export function offerGuide() {
   });
   document.getElementById('top').after(offer);
   placeOffer(anchor);
-  show.focus();
+  said.textContent = `${OFFER_TEXT} The guide is under the Connect button, and in the Console menu.`;
 }
 
 function placeOffer(anchor) {
@@ -456,16 +508,28 @@ function placeOffer(anchor) {
 
 function dismissOffer(anchor) {
   K.setUi('guideOffer', true, { now: true });
+  const inside = offer && offer.contains(document.activeElement);
   removeOffer();
   const to = shown(anchor) ? anchor : document.querySelector('#top .console-btn');
-  if (to) to.focus();
+  if (inside && to) to.focus();
 }
 
 function removeOffer() {
   if (offer) offer.remove();
   offer = null;
+  said.textContent = '';
 }
 
+// The next click anywhere else, or Esc outside it, takes the offer away
+// unanswered.
+document.addEventListener('click', (e) => offer && !offer.contains(e.target) && removeOffer(), true);
+document.addEventListener('keydown', (e) => e.key === 'Escape' && offer && !offer.contains(e.target) && removeOffer());
+
 addEventListener('resize', () => offer && placeOffer(offer.anchor));
+if (K.transport.kind === 'usb' && K.transport.available && navigator.usb) {
+  navigator.usb.addEventListener('disconnect', (e) => {
+    if (wasConnected && !(K.transport.forgotByPage && K.transport.forgotByPage(e.device))) unplugged = true;
+  });
+}
 K.on((what) => what === 'console' && changed());
 K.setGuide({ open: openGuide, offer: offerGuide });

@@ -670,6 +670,19 @@ kbd.g-key {
 .g-shot-dialog-text { color: #c2c8cf; font-size: 0.85em; margin-bottom: 0.3em; }
 .g-shot-option { padding: 0.22em 0.6em; border-radius: 0.2em; text-align: center; }
 .g-shot-option.on { background: var(--signal); color: #fff; font-weight: 700; }
+/* Connected: the window says so and offers Send; the path, the drawn
+   walk and the causes step aside until asked for. */
+.guide.g-connected .guide-path, .guide.g-connected .g-walk-side, .guide.g-connected .g-trouble { display: none; }
+/* (The status line stays for screen readers; the card says it to the eye.) */
+.guide.g-connected .guide-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+.g-done { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 22px 24px 20px; border-radius: var(--r-panel); background: #eef7f1; border: 1px solid #cfe6d7; }
+.g-done-title { position: relative; padding-left: 40px; font-size: 24px; line-height: 30px; color: #22603a; }
+.g-done-title::before { content: ""; position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: #3d9a5b; }
+.g-done-title::after { content: ""; position: absolute; left: 8px; top: 9px; width: 12px; height: 6px; border: solid #fff; border-width: 0 0 3px 3px; transform: rotate(-45deg); }
+.g-done-text { margin: 0; font-size: var(--fs-m); line-height: 1.45; }
+.g-done .g-actions > .primary { font-size: var(--fs-m); padding: 7px 16px; }
+.g-done-more { margin: 4px 0 2px; color: var(--muted); font-size: var(--fs-s); }
+.g-done > .mini { margin-top: 4px; }
 /* "It still does not show up": the causes in the order they happen. */
 .g-trouble { border-top: 1px solid var(--line); }
 .g-trouble > summary { cursor: pointer; padding: 10px 0 6px; font-weight: 700; list-style: none; display: flex; align-items: center; gap: 6px; }

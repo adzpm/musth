@@ -114,17 +114,27 @@ export const ADB_WALK = [
 // The other values of USB Function, as the console names them.
 export const USB_FUNCTION_VALUES = ['Disabled', 'Android Debug Bridge', 'Media Transfer Protocol'];
 
-// What the console is called in the browser's USB list and to adb.
+// What the console is called in the browser's USB list, and its USB ids.
+// The product id is 0105 with ADB; but the gadget keeps the id it was made
+// with, so a console switched from Media Transfer Protocol to ADB without
+// a restart still says 0100 (usb_gadget.sh 33-40: the id is written only
+// in CREATE_GADGET_SHELL, 147-157, which runs only when there is no gadget
+// yet, 376-392; switching reuses it, 261-278; Disabled removes it).
 export const DEVICE_NAME = {
   manufacturer: 'MustardOS',
   example: 'RG35XX-H',
   vendorId: '1d6b',
   productId: '0105',
+  productIdAfterMtp: '0100',
 };
 
-// The udev rule that lets a Linux user open the console (Chrome's WebUSB
-// notes give the form; the ids are the console's, with ADB on).
-export const UDEV_RULE = `SUBSYSTEM=="usb", ATTR{idVendor}=="${DEVICE_NAME.vendorId}", ATTR{idProduct}=="${DEVICE_NAME.productId}", MODE="0664", GROUP="plugdev"`;
+// The udev rule that lets a Linux user open the console. The form is the
+// one Chrome's WebUSB notes give (MODE, GROUP plugdev); TAG+="uaccess", as
+// in the community rules Android's notes point to (android-udev-rules,
+// packaged as android-sdk-platform-tools-common), gives the logged-in user
+// access on systemd distributions, which may have no plugdev group. Both
+// product ids, separated by | (udev's alternative patterns).
+export const UDEV_RULE = `SUBSYSTEM=="usb", ATTR{idVendor}=="${DEVICE_NAME.vendorId}", ATTR{idProduct}=="${DEVICE_NAME.productId}|${DEVICE_NAME.productIdAfterMtp}", MODE="0664", GROUP="plugdev", TAG+="uaccess"`;
 
 // ---------------------------------------------------------------- what the page can tell
 
@@ -133,9 +143,17 @@ export const UDEV_RULE = `SUBSYSTEM=="usb", ATTR{idVendor}=="${DEVICE_NAME.vendo
 const USB_PROBLEM = new Set(['claimed', 'other-tab', 'auth', 'stalled', 'several', 'no-interface', 'error']);
 const SERVER_PROBLEM = new Set(['several', 'unauthorized', 'offline', 'error']);
 
+// States in which the page has seen one device with ADB on it, though it
+// could not use it: ADB is on and the cable carries data. ('several' is
+// not one of them: the page cannot tell which of the devices is the
+// console.)
+const USB_SEEN = new Set(['claimed', 'other-tab', 'auth', 'stalled']);
+const SERVER_SEEN = new Set(['unauthorized', 'offline']);
+
 // ctx: { kind: 'usb' | 'server' | 'off', available, offText, status:
 // { state, connected, active, installing }, running, linux, lost } (lost:
-// a console was connected earlier in this page and is not now).
+// the console was unplugged, or adb stopped seeing it, since it was
+// connected; not a console the page let go of or forgot).
 // Every step: { id, state, title, text } with state one of
 //   done     the page knows it is done
 //   todo     something to do (the page cannot check it, or not yet)
@@ -150,6 +168,7 @@ export function guideModel(ctx) {
   const live = Boolean(ctx.available);
   const connected = live && Boolean(s.connected);
   const checking = live && !connected && (s.state === 'checking' || s.state === 'busy' || s.state === 'slow');
+  const seen = live && !connected && (usb ? USB_SEEN : server ? SERVER_SEEN : new Set()).has(s.state);
   const steps = [];
 
   if (usb) {
@@ -175,20 +194,25 @@ export function guideModel(ctx) {
   const noInterface = live && s.state === 'no-interface';
   steps.push({
     id: 'setting',
-    state: connected ? 'done' : noInterface ? 'problem' : 'todo',
+    state: connected || seen ? 'done' : noInterface ? 'problem' : 'todo',
     title: 'Switch on ADB on the console',
     text: connected
       ? 'Done: the console answers over ADB.'
-      : noInterface
+      : seen
+        ? 'Done: the console offers ADB.'
+        : noInterface
         ? 'The device you chose does not offer ADB. Set USB Function to Android Debug Bridge on the console.'
         : 'Set USB Function to Android Debug Bridge. It is off when muOS is new.',
   });
 
+  // A device without ADB that the browser lists has a cable that carries
+  // data too.
+  const cableSeen = seen || noInterface;
   steps.push({
     id: 'cable',
-    state: connected ? 'done' : 'todo',
+    state: connected || cableSeen ? 'done' : 'todo',
     title: 'Plug it into this computer',
-    text: connected ? 'Done.' : 'Use a USB cable that carries data. A cable that only charges is the usual reason a console does not show up.',
+    text: connected ? 'Done.' : cableSeen ? `Done: ${usb ? 'the browser' : 'adb'} sees the console.` : 'Use a USB cable that carries data. A cable that only charges is the usual reason a console does not show up.',
   });
 
   let connect;
@@ -200,7 +224,7 @@ export function guideModel(ctx) {
     connect = { state: 'wait', text: 'Checking…' };
   } else if (usb) {
     connect = USB_PROBLEM.has(s.state)
-      ? { state: 'problem', text: USB_TEXT[s.state] || s.message || 'The console could not be opened.' }
+      ? { state: 'problem', text: (s.state === 'claimed' && ctx.linux ? USB_TEXT.claimedLinux : USB_TEXT[s.state]) || s.message || 'The console could not be opened.' }
       : { state: 'todo', text: `${ctx.lost ? 'The console is no longer connected. Plug it in again, then press Connect…' : 'Press Connect…'} and choose the console in the browser’s list. It is listed by its board name in capitals, such as ${DEVICE_NAME.example}.` };
   } else if (server && (s.state === 'no-adb' || s.state === 'server')) {
     connect = { state: 'off', text: 'Waiting for the local server and adb.' };
@@ -215,13 +239,16 @@ export function guideModel(ctx) {
   const installing = s.installing !== null && s.installing !== undefined;
   steps.push(connected
     ? { id: 'ready', state: 'done', title: 'Connected', text: `${s.active ? `The console shows ${s.active}.` : 'The console is connected.'} ${installing ? 'An install is still running on it; Send comes back when it has finished.' : busy ? 'Busy with the last action.' : 'Send to console sends the theme to it now.'}` }
-    : { id: 'ready', state: live ? 'todo' : 'off', title: 'Connected', text: 'The page says so here, and Send to console sends the theme.' });
+    : { id: 'ready', state: live ? 'todo' : 'off', title: 'Not connected yet', text: 'The page says so here, and Send to console sends the theme.' });
 
   return { kind, connected, steps, trouble: troubleList(ctx, s) };
 }
 
 const USB_TEXT = {
   claimed: 'Another program holds the console, most likely the desktop adb server. Run adb kill-server, then press Check again.',
+  // On Linux the browser gives the same refusal when the user may not open
+  // the device at all.
+  claimedLinux: 'The console could not be opened. On Linux this is most often a missing udev rule (see It still does not show up, below). Otherwise another program holds it, most likely the desktop adb server: run adb kill-server. Then press Check again.',
   'other-tab': 'Another tab of this page has the console. Use that tab or close it, then press Check again.',
   auth: 'The console asks for an adb key, which this page does not give. Use python3 server.py instead.',
   stalled: 'The console stopped answering. Unplug the cable, plug it in again, then press Check again.',
@@ -239,7 +266,10 @@ const SERVER_TEXT = {
 function troubleList(ctx, s) {
   const usb = ctx.kind === 'usb';
   const st = ctx.available ? s.state : 'no-webusb';
-  const list = [
+  // Once a device with ADB has been seen, the cable and the setting are not
+  // what is wrong.
+  const seen = ctx.available && !s.connected && (usb ? USB_SEEN : SERVER_SEEN).has(st);
+  const list = seen ? [] : [
     {
       id: 'cable',
       title: 'The cable only charges',
@@ -248,7 +278,7 @@ function troubleList(ctx, s) {
     {
       id: 'setting',
       title: 'ADB is not switched on',
-      text: 'Check that USB Function says Android Debug Bridge. It takes effect when you leave Advanced and save; no restart is needed. While Configuration › Connectivity › Direct Link › USB Cable is on, USB Function is paused: set it to Disabled.',
+      text: 'Check that USB Function says Android Debug Bridge. It takes effect when you leave Advanced and save; no restart is needed. While Configuration › Connectivity › Direct Link › USB Cable is on, USB Function is paused: set USB Cable to Disabled.',
       likely: st === 'no-interface',
     },
   ];
@@ -256,7 +286,7 @@ function troubleList(ctx, s) {
     list.push({
       id: 'linux',
       title: 'Linux does not let you open it',
-      text: 'On most Linux systems USB devices are read-only for users. Add a udev rule for the console, make sure your user is in the plugdev group, then plug it in again:',
+      text: 'On most Linux systems USB devices are read-only for users. Add this udev rule for the console (in /etc/udev/rules.d/), then plug it in again. On a system without systemd, also add your user to the plugdev group.',
       code: UDEV_RULE,
       likely: usb && st === 'claimed',
     });

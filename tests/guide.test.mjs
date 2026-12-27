@@ -65,7 +65,23 @@ test('WebUSB: every console state gives each step its state and words', QUICK, (
   assert.deepEqual(likely(usb('claimed', { ctx: { linux: true } })), ['linux', 'holder'], 'on Linux a refused open may be the permission');
   assert.deepEqual(likely(usb('other-tab')), ['holder']);
   assert.match(text(usb('auth'), 'connect'), /python3 server\.py/);
-  // A device without ADB: the setting is what is wrong.
+  // A device with ADB seen but not usable: ADB is on and the cable carries
+  // data, so both tick, and the trouble list leaves those two causes out.
+  for (const st of ['claimed', 'other-tab', 'auth', 'stalled']) {
+    assert.equal(states(usb(st)).setting, 'done', st);
+    assert.equal(states(usb(st)).cable, 'done', st);
+    assert.ok(!usb(st).trouble.some((x) => x.id === 'cable' || x.id === 'setting'), st);
+  }
+  // Several devices: which one is the console cannot be told.
+  assert.equal(states(usb('several')).setting, 'todo');
+  // On Linux a refused open may be the permission: the step says so.
+  assert.match(text(usb('claimed', { ctx: { linux: true } }), 'connect'), /On Linux this is most often a missing udev rule.*adb kill-server/);
+  assert.doesNotMatch(text(usb('claimed'), 'connect'), /udev/);
+  // The last step names itself until it is true.
+  assert.equal(usb('no-device-chosen').steps.find((x) => x.id === 'ready').title, 'Not connected yet');
+  assert.equal(usb('ok').steps.find((x) => x.id === 'ready').title, 'Connected');
+  // A device without ADB: the setting is what is wrong, the cable is fine.
+  assert.equal(states(usb('no-interface')).cable, 'done');
   assert.equal(states(usb('no-interface')).setting, 'problem');
   assert.deepEqual(likely(usb('no-interface')), ['setting']);
   assert.equal(states(usb('error', { message: 'something odd' })).connect, 'problem');
@@ -95,16 +111,55 @@ test('local server: adb found or not, waiting for the console, its problems, con
   assert.deepEqual(states(server('no-device')), { adb: 'done', setting: 'todo', cable: 'todo', connect: 'wait', ready: 'todo' });
   assert.match(text(server('no-device'), 'connect'), /Waiting for adb to see the console/);
   for (const st of ['several', 'unauthorized', 'offline', 'error']) assert.equal(states(server(st)).connect, 'problem', st);
+  for (const st of ['unauthorized', 'offline']) assert.deepEqual([states(server(st)).setting, states(server(st)).cable], ['done', 'done'], st);
+  assert.match(text(server('offline'), 'cable'), /adb sees the console/);
   assert.deepEqual(states(server('ok')), { adb: 'done', setting: 'done', cable: 'done', connect: 'done', ready: 'done' });
   assert.match(text(server('no-device', { ctx: { lost: true } }), 'connect'), /no longer sees the console/);
   // The local server has no WebUSB to lack and no other program to blame.
-  assert.deepEqual(server('claimed').trouble.map((t) => t.id), ['cable', 'setting']);
+  assert.deepEqual(server('no-device').trouble.map((t) => t.id), ['cable', 'setting']);
 });
 
 test('console actions off: the steps on the console stay, the rest cannot happen here', QUICK, () => {
   const m = G.guideModel({ kind: 'off', available: false, offText: 'Console actions are switched off on this preview server.', status: { state: 'none', connected: false } });
   assert.deepEqual(states(m), { setting: 'todo', cable: 'todo', connect: 'off', ready: 'off' });
   assert.equal(text(m, 'connect'), 'Console actions are switched off on this preview server.');
+});
+
+test('the trouble list says which setting Direct Link wants changed, and the udev rule covers both ids and both ways of giving access', QUICK, () => {
+  const setting = usb('no-device-chosen').trouble.find((x) => x.id === 'setting').text;
+  assert.match(setting, /USB Function is paused: set USB Cable to Disabled\./);
+  assert.doesNotMatch(setting, /set it to Disabled/);
+  assert.match(G.UDEV_RULE, /ATTR\{idProduct\}=="0105\|0100"/);
+  assert.match(G.UDEV_RULE, /TAG\+="uaccess"/);
+  assert.match(G.UDEV_RULE, /GROUP="plugdev"/);
+});
+
+test('the local server’s check: one at a time, a second one shares the first one’s answer', QUICK, async () => {
+  const { serverTransport } = await import('../web/console.js');
+  const doc = { querySelector: () => ({ content: 'test-token' }) };
+  const was = globalThis.fetch;
+  let calls = 0;
+  let answer;
+  globalThis.fetch = () => {
+    calls++;
+    return new Promise((r) => (answer = r));
+  };
+  try {
+    const tr = serverTransport(doc);
+    const a = tr.status();
+    const b = tr.status();
+    assert.equal(calls, 1, 'one request while the first waits');
+    answer(new Response(JSON.stringify({ state: 'no-device', connected: false }), { headers: { 'Content-Type': 'application/json' } }));
+    assert.deepEqual(await a, await b);
+    assert.equal((await a).state, 'no-device');
+    // Once answered, the next check asks again.
+    const c = tr.status();
+    assert.equal(calls, 2);
+    answer(new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } }));
+    assert.equal((await c).state, 'server');
+  } finally {
+    globalThis.fetch = was;
+  }
 });
 
 test('every state a transport reports has words in every step, and the causes keep their order', QUICK, () => {
@@ -143,6 +198,12 @@ test('the README carries the path and every word of the walk from web/adb-guide.
   for (const v of G.USB_FUNCTION_VALUES) assert.ok(start.includes(v), `the value "${v}" in Start`);
   assert.ok(start.includes(G.UDEV_RULE), 'the udev rule');
   assert.ok(start.includes(`${G.DEVICE_NAME.vendorId}:${G.DEVICE_NAME.productId}`) && start.includes(G.DEVICE_NAME.example) && start.includes(G.DEVICE_NAME.manufacturer), 'the console as the browser lists it');
+  // The presses too: every button the walk names, in order, is the one the
+  // README's numbered steps name ("press X", "then A", "or Left").
+  const steps = start.slice(start.indexOf('\n1. '), start.indexOf('\nIn short:'));
+  const readmePresses = [...steps.matchAll(/(?:[Pp]ress|then|or) (A|B|X|Y|Up|Down|Left|Right|L1|R1|L2|R2)\b/g)].map((m) => m[1]);
+  const walkPresses = G.ADB_WALK.flatMap((w) => w.say.filter((x) => x.button).map((x) => x.button));
+  assert.deepEqual(readmePresses, walkPresses);
   // The walk in the README is numbered in the order of the guide's walk.
   const at = (w) => start.indexOf(`**${w}**`);
   const firsts = ['Configuration', 'General', 'Warning', 'Storage', 'Unsaved Changes'].map(at);
@@ -162,6 +223,7 @@ const guideOpen = 'Boolean(document.querySelector(".guide-back")) && !document.q
 const guideClosed = 'document.querySelector(".guide-back").hidden';
 const stepState = (id) => `document.querySelector('.g-step[data-step="${id}"]').dataset.state`;
 const stepText = (id) => `document.querySelector('.g-step[data-step="${id}"] .g-step-text').textContent`;
+const sendBtn = '[...document.querySelectorAll(".g-done button")].find((b) => b.textContent === "Send to console" && b.offsetParent)';
 const shownBtn = (step, label) => `[...document.querySelectorAll('.g-step[data-step="${step}"] .g-actions button')].find((b) => b.textContent === ${JSON.stringify(label)} && b.offsetParent)`;
 
 test('opened from the Console menu (its first item without a console) and from Help; Esc gives the focus back', T, async (t) => {
@@ -235,13 +297,18 @@ test('WebUSB: the steps follow the console, held by adb, connected (Send is offe
   // The path on the console: one chip per screen, the option and its value.
   assert.deepEqual(await p.js('[...document.querySelectorAll(".g-path .g-chip")].map((c) => [...c.children].map((e) => e.textContent).join("|"))'),
     G.ADB_PATH.map((c) => [c.word, c.button, c.value].filter(Boolean).join('|')));
-  assert.equal(await p.js('document.querySelector(".g-path").getAttribute("aria-label")'), `On the console: ${G.pathText()}`);
+  // Read out as one line (the chips themselves are hidden from screen readers).
+  assert.equal(await p.js('document.querySelector(".g-path > .sr-only").textContent'), `On the console: ${G.pathText()}`);
+  assert.equal(await p.js('[...document.querySelectorAll(".g-path .g-chip")].every((c) => c.getAttribute("aria-hidden") === "true")'), true);
   // Held by the desktop adb: what to do, and the cause marked.
   await p.js('window.__usb.choose = "busy"');
   await p.click(shownBtn('connect', 'Connect…'));
   await p.waitFor(`${stepState('connect')} === "problem"`, 'held by adb');
   assert.match(await p.js(stepText('connect')), /adb kill-server/);
   assert.equal(await p.js(`Boolean(${shownBtn('connect', 'Check again')})`), true);
+  // A device with ADB was seen: ADB is on and the cable carries data.
+  assert.equal(await p.js(stepState('setting')), 'done');
+  assert.equal(await p.js(stepState('cable')), 'done');
   // (On Linux a refused open may also be the permission, marked too.)
   assert.ok((await p.js('[...document.querySelectorAll(".g-trouble-item.likely")].map((e) => e.dataset.trouble)')).includes('holder'));
   // A console that answers: every step ticks, the guide says so, Send.
@@ -251,8 +318,18 @@ test('WebUSB: the steps follow the console, held by adb, connected (Send is offe
   assert.deepEqual(await p.js('[...document.querySelectorAll(".g-step")].map((s) => s.dataset.state)'), ['done', 'done', 'done', 'done', 'done']);
   assert.match(await p.js('document.querySelector(".guide-live").textContent'), /^Connected\./);
   assert.match(await p.js(stepText('ready')), /shows Stock/);
-  await p.soon(`Boolean(${shownBtn('ready', 'Send to console')}) && !${shownBtn('ready', 'Send to console')}.disabled`, 'Send offered');
+  await p.soon(`Boolean(${sendBtn}) && !${sendBtn}.disabled`, 'Send offered');
   assert.equal(await p.js('document.querySelector(".g-how").open'), false, 'the walk folded away');
+  // Connected, the window says that one thing: the path, the drawn walk
+  // and the causes step aside, until asked for.
+  assert.equal(await p.js('document.querySelector(".guide").classList.contains("g-connected")'), true);
+  assert.deepEqual(await p.js('[".guide-path", ".g-walk-side", ".g-trouble"].map((q) => document.querySelector(q).getClientRects().length)'), [0, 0, 0]);
+  assert.equal(await p.js('document.querySelector(".g-done-title").textContent'), 'Connected');
+  assert.match(await p.js('document.querySelector(".g-done-text").textContent'), /shows Stock/);
+  await p.click('[...document.querySelectorAll(".g-done button")].find((b) => b.textContent === "Show the steps on the console")');
+  await p.soon('document.querySelector(".g-walk-side").getClientRects().length > 0', 'the walk back on asking');
+  assert.equal(await p.js('Boolean(document.querySelector(".guide-path").getClientRects().length)'), true);
+  assert.equal(await p.js(`Boolean(${sendBtn})`), true, 'Send stays');
   assert.equal(await p.js('document.querySelector(".g-step[data-step=ready] .g-step-state").textContent'), ': done');
   // The cable pulled: the guide says so and asks for Connect again.
   await p.js('window.__usb.unplug()');
@@ -260,6 +337,8 @@ test('WebUSB: the steps follow the console, held by adb, connected (Send is offe
   assert.equal(await p.js('document.querySelector(".guide-live").textContent'), 'The console is no longer connected.');
   assert.match(await p.js(stepText('connect')), /no longer connected\. Plug it in again/);
   assert.equal(await p.js('document.querySelector(".g-how").open'), true, 'the walk back');
+  assert.equal(await p.js('document.querySelector(".guide").classList.contains("g-connected")'), false);
+  assert.equal(await p.js('document.querySelector(".g-done").hidden'), true);
 });
 
 test('without WebUSB: the guide says sending is not possible here and offers Export', T, async (t) => {
@@ -300,55 +379,141 @@ test('local server: adb missing, then found and waiting, a problem, and a consol
   status = { state: 'ok', connected: true, adb: true, serial: 'X1', link: 1, active: 'Stock', font: '1', glyphOverrides: {}, settings: {}, installing: null, lastInstall: null };
   await p.waitFor(`${stepState('ready')} === "done"`, 'connected without a click');
   assert.match(await p.js('document.querySelector(".guide-live").textContent'), /^Connected\./);
-  assert.equal(await p.js(`Boolean(${shownBtn('ready', 'Send to console')})`), true);
+  assert.equal(await p.js(`Boolean(${sendBtn})`), true);
 });
 
-test('after a Connect that brought no console the guide is offered once; dismissed, it does not come back', T, async (t) => {
-  const p = await page(t, { console: 'usb', webusb: 'fake' });
-  if (!p) return;
-  const connect = '[...document.querySelectorAll("#top .console .primary")].find((b) => b.textContent === "Connect…" && b.offsetParent)';
-  await p.soon(`Boolean(${connect})`, 'Connect in the bar');
-  await p.click(connect);
-  await p.soon('Boolean(document.querySelector(".guide-offer"))', 'the offer');
-  assert.equal(await p.js('window.__usb.requests'), 1);
-  assert.equal(await p.js('document.activeElement.textContent'), 'Show the guide', 'the focus on the offer');
-  assert.equal(await p.js(guideOpen), false, 'the guide itself is not forced open');
-  // In place: under the Connect button, inside the window, not a modal.
-  const [o, c] = [await p.box('.guide-offer'), await p.box(connect)];
-  assert.ok(o.y >= c.y + c.h && o.x >= 0 && o.x + o.w <= 1500, JSON.stringify({ o, c }));
-  assert.equal(await p.js('document.querySelector(".guide-offer").closest("[aria-modal=true]")'), null);
-  await p.key('Escape');
-  await p.soon('!document.querySelector(".guide-offer")', 'dismissed');
-  assert.equal(await p.js(`document.activeElement === ${connect}`), true, 'the focus back on Connect');
-  assert.equal(await p.state('K.state.ui.guideOffer'), true);
-  // Again: no offer.
-  await p.click(connect);
-  await p.waitFor('window.__usb.requests === 2', 'the list opened again');
-  await p.waitFor('(async () => { const K = await import("/ui.js"); return !K.consoleState.running; })()', 'the Connect done');
-  assert.equal(await p.js('Boolean(document.querySelector(".guide-offer"))'), false);
-  // And not after a reload either.
+const CONNECT_BTN = '[...document.querySelectorAll("#top .console .primary")].find((b) => b.textContent === "Connect…" && b.offsetParent)';
+const connectDone = '(async () => !(await import("/ui.js")).consoleState.running)()';
+const offerShown = 'Boolean(document.querySelector(".guide-offer"))';
+const reload = async (p) => {
   await p.js('window.__before = true');
   await p.b.send('Page.reload');
   await p.waitFor('!window.__before && document.documentElement.dataset.editor === "ready"', 'the page reloaded');
-  await p.soon(`Boolean(${connect})`, 'Connect in the bar');
-  await p.click(connect);
+  await p.soon(`Boolean(${CONNECT_BTN})`, 'Connect in the bar');
+};
+
+test('after a Connect that brought no console: the offer leaves the focus alone, is read out, goes with the next click, comes back on a later visit until answered', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  // The live region is in the page before the offer, empty.
+  assert.equal(await p.js('[...document.querySelectorAll("body > .sr-only[role=status]")].length'), 1);
+  assert.equal(await p.js('document.querySelector("body > .sr-only[role=status]").textContent'), '');
+  await p.soon(`Boolean(${CONNECT_BTN})`, 'Connect in the bar');
+  await p.js(`${CONNECT_BTN}.focus()`);
+  await p.key('Enter');
+  await p.soon(offerShown, 'the offer');
+  await p.waitFor(connectDone, 'the Connect done');
+  assert.equal(await p.js('window.__usb.requests'), 1);
+  assert.equal(await p.js('document.querySelector(".guide-offer").contains(document.activeElement)'), false, 'the focus did not move into the offer');
+  assert.match(await p.js('document.querySelector("body > .sr-only[role=status]").textContent'), /^No console was chosen\. If yours was not in the list, the guide shows how to get it there\./);
+  assert.equal(await p.js('[...document.querySelectorAll(".guide-offer button")].every((b) => document.getElementById(b.getAttribute("aria-describedby")).textContent.startsWith("No console was chosen"))'), true);
+  assert.equal(await p.js(guideOpen), false, 'the guide itself is not forced open');
+  // In place: under the Connect button, inside the window, not a modal.
+  const [o, c] = [await p.box('.guide-offer'), await p.box(CONNECT_BTN)];
+  assert.ok(o.y >= c.y + c.h && o.x >= 0 && o.x + o.w <= 1500, JSON.stringify({ o, c }));
+  assert.equal(await p.js('document.querySelector(".guide-offer").closest("[aria-modal=true]")'), null);
+  // Enter again is Connect's: the list opens again, the guide does not,
+  // and the unanswered offer goes.
+  await p.js(`${CONNECT_BTN}.focus()`);
+  await p.key('Enter');
+  await p.waitFor('window.__usb.requests === 2', 'the list opened again');
+  await p.waitFor(connectDone, 'the Connect done');
+  assert.equal(await p.js(guideOpen), false);
+  assert.equal(await p.js(offerShown), false, 'gone with the next click, and not offered twice in one visit');
+  assert.equal(await p.js('document.querySelector("body > .sr-only[role=status]").textContent'), '');
+  assert.equal(await p.state('K.state.ui.guideOffer'), false, 'unanswered: not counted as dismissed');
+  // A later visit offers it again; a click elsewhere takes it away.
+  await reload(p);
+  await p.click(CONNECT_BTN);
+  await p.soon(offerShown, 'offered on the next visit');
+  await p.clickEmpty();
+  await p.soon(`!${offerShown}`, 'gone with a click elsewhere');
+  assert.equal(await p.state('K.state.ui.guideOffer'), false);
+  // Answered with No thanks: never again, after a reload either.
+  await reload(p);
+  await p.click(CONNECT_BTN);
+  await p.soon(offerShown, 'offered again');
+  await p.click('[...document.querySelectorAll(".guide-offer button")].find((b) => b.textContent === "No thanks")');
+  await p.soon(`!${offerShown}`, 'dismissed');
+  assert.equal(await p.state('K.state.ui.guideOffer'), true);
+  await reload(p);
+  await p.click(CONNECT_BTN);
   await p.waitFor('window.__usb && window.__usb.requests === 1', 'the list opened after the reload');
-  await p.waitFor('(async () => { const K = await import("/ui.js"); return !K.consoleState.running; })()', 'the Connect done');
-  assert.equal(await p.js('Boolean(document.querySelector(".guide-offer"))'), false);
+  await p.waitFor(connectDone, 'the Connect done');
+  assert.equal(await p.js(offerShown), false);
 });
 
 test('taking the offer opens the guide in place of it', T, async (t) => {
   const p = await page(t, { console: 'usb', webusb: 'fake' });
   if (!p) return;
-  const connect = '[...document.querySelectorAll("#top .console .primary")].find((b) => b.textContent === "Connect…" && b.offsetParent)';
-  await p.soon(`Boolean(${connect})`, 'Connect in the bar');
-  await p.click(connect);
-  await p.soon('Boolean(document.querySelector(".guide-offer"))', 'the offer');
-  await p.key('Enter');
+  await p.soon(`Boolean(${CONNECT_BTN})`, 'Connect in the bar');
+  await p.click(CONNECT_BTN);
+  await p.soon(offerShown, 'the offer');
+  await p.click('.guide-offer .primary');
   await p.soon(guideOpen, 'the guide open');
-  assert.equal(await p.js('Boolean(document.querySelector(".guide-offer"))'), false);
+  assert.equal(await p.js(offerShown), false);
   assert.equal(await p.js('document.activeElement.id'), 'guide-title');
   assert.equal(await p.state('K.state.ui.guideOffer'), true, 'taken: not offered again');
+});
+
+test('the guide\u2019s own check: every few seconds while it is open and nothing is connected; never once closed, while connected or during an action', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  const G2 = '(await import("/guide.js"))';
+  const calls = () => p.js('window.__usb ? window.__usb.listed : 0');
+  await p.soon('Boolean(window.__usb)', 'the stand-in loaded');
+  assert.equal(await p.js(`(async () => ${G2}.guideChecking())()`), false, 'no check before the guide opens');
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.waitFor(connectDone, 'the first check done');
+  assert.equal(await p.js(`(async () => ${G2}.guideChecking() && ${G2}.wouldCheck())()`), true);
+  // Two more looks at the USB devices within 10 s: the page's own check
+  // (every 15 s) cannot make them; the guide's (every 3 s) does.
+  const before = await calls();
+  await p.waitFor(`window.__usb.listed >= ${before + 2}`, 'two checks of the guide', 10000);
+  // Closed: no check scheduled.
+  await p.key('Escape');
+  await p.soon(guideClosed, 'closed');
+  assert.equal(await p.js(`(async () => ${G2}.guideChecking() || ${G2}.wouldCheck())()`), false);
+  // Connected: the check stands down.
+  await p.click('#top .console-btn');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'open again');
+  await p.js('window.__usb.choose = "console"');
+  await p.click(shownBtn('connect', 'Connect…'));
+  await p.waitFor(`${stepState('ready')} === "done"`, 'connected');
+  assert.equal(await p.js(`(async () => ${G2}.wouldCheck())()`), false, 'not while connected');
+  // During an action on the cable (a send, a capture): read here by
+  // marking the page busy, the state such an action sets.
+  await p.js('window.__usb.unplug()');
+  await p.waitFor(`${stepState('ready')} === "todo"`, 'lost');
+  assert.equal(await p.js(`(async () => ${G2}.wouldCheck())()`), true);
+  assert.equal(await p.js('(async () => { const K = await import("/ui.js"); K.consoleState.running = true; const r = (await import("/guide.js")).wouldCheck(); K.consoleState.running = false; return r; })()'), false, 'not during an action');
+});
+
+test('after Forget this console now, the guide does not ask to plug it in again', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.js('window.__usb.choose = "console"');
+  await p.click(shownBtn('connect', 'Connect…'));
+  await p.waitFor(`${stepState('ready')} === "done"`, 'connected');
+  await p.key('Escape');
+  await p.soon(guideClosed, 'closed');
+  await p.click('#top .console-btn');
+  await p.click('[...document.querySelectorAll(".pop [role=menuitem]")].find((b) => b.textContent === "Forget this console now")');
+  await p.waitFor('document.querySelector("#top .console-text").textContent === "not chosen"', 'forgotten');
+  await p.click('#top .console-btn');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'open again');
+  assert.equal(await p.js(stepState('connect')), 'todo');
+  assert.match(await p.js(stepText('connect')), /^Press Connect…/);
+  assert.doesNotMatch(await p.js(stepText('connect')), /no longer connected|Plug it in again/);
 });
 
 test('by keyboard: the walk with the arrows and its large picture, the focus kept inside, the page behind out of reach', T, async (t) => {
@@ -486,8 +651,8 @@ test('Send to console in the guide sends and closes it; the send reports in the 
   await p.js('window.__usb.choose = "console"');
   await p.click(shownBtn('connect', 'Connect…'));
   await p.waitFor(`${stepState('ready')} === "done"`, 'connected');
-  await p.soon(`Boolean(${shownBtn('ready', 'Send to console')}) && !${shownBtn('ready', 'Send to console')}.disabled`, 'Send offered');
-  await p.click(shownBtn('ready', 'Send to console'));
+  await p.soon(`Boolean(${sendBtn}) && !${sendBtn}.disabled`, 'Send offered');
+  await p.click(sendBtn);
   await p.soon(guideClosed, 'the guide closed');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true, 'the focus back where it came from');
   assert.equal(await p.js('document.getElementById("stage").inert'), false, 'the editor in reach again');

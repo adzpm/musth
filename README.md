@@ -45,12 +45,15 @@ In short: Configuration › General, press X › Advanced › Storage › USB Fu
 The other values are Disabled (the default) and Media Transfer Protocol. The
 change applies when you leave Advanced and save, with no restart: muOS then
 starts its USB gadget with adbd. While Configuration › Connectivity › Direct
-Link › USB Cable is on, USB Function is paused. The console then shows up in
-the browser's USB list, and to adb, under its board name in capitals (such
-as RG35XX-H), made by MustardOS; its USB ids are 1d6b:0105. On Linux the
-browser and adb need a udev rule to open it, and your user in the plugdev
-group:
-`SUBSYSTEM=="usb", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0105", MODE="0664", GROUP="plugdev"`.
+Link › USB Cable is on, USB Function is paused; set USB Cable to Disabled.
+The console then shows up in the browser's USB list under its board name in
+capitals (such as RG35XX-H), made by MustardOS. Its USB ids are 1d6b:0105;
+a console switched to ADB from Media Transfer Protocol keeps 1d6b:0100 until
+it restarts, since muOS keeps the USB gadget it made for MTP. On Linux the
+browser and adb need a udev rule to open it (in `/etc/udev/rules.d/`);
+`TAG+="uaccess"` gives the logged-in user access on systemd distributions,
+and elsewhere your user must be in the plugdev group:
+`SUBSYSTEM=="usb", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0105|0100", MODE="0664", GROUP="plugdev", TAG+="uaccess"`.
 All of this is read from the muOS 2606.0 sources (MustardOS/frontend and
 MustardOS/internal at the tag 2606.0_Andromeda); `web/adb-guide.js` names
 the files and lines, and the page's guide (see The page) shows the same
@@ -256,23 +259,35 @@ window it scrolls inside itself, never the page. The steps:
   finds the console** (local server), with what to do when it is held by
   the desktop adb, asks for a key, stops answering, is one of several or
   is lost.
-- **Connected**: the step ticks, the guide says so, and `Send to console`
-  is right there. A send started there closes the guide: the send then
-  reports in the editor as every send does (its toasts, the console's
-  screen captured after it, the messages), which the window would cover.
+- **Connected**: the step ticks, the guide says so, and the window then
+  says that one thing: connected, what the console shows, and `Send to
+  console`. The path and the drawn walk step aside (`Show the steps on the
+  console` brings them back). A send started there closes the guide: the
+  send then reports in the editor as every send does (its toasts, the
+  console's screen captured after it, the messages), which the window would
+  cover.
 
 The page cannot see the console's setting or the cable, so those are
-things to do until the console answers. While the guide is open and no
-console is connected, the page checks every few seconds (and at once when
-a console the browser already allows is plugged in or out). `It still does
+things to do until the console answers, or until it has seen a device with
+ADB that it could not use (held by the desktop adb, asking for a key, not
+answering, not authorised): then ADB is on and the cable carries data, and
+both steps tick. While the guide is open and no console is connected, the
+page checks every few seconds; one check runs at a time, on either
+transport. Apart from the guide, the page also checks at once when a
+console the browser already allows is plugged in or out (WebUSB's connect
+and disconnect events), instead of at its next check. `It still does
 not show up` lists the causes in the order they happen: a cable that only
 charges, ADB not switched on, on Linux a missing udev rule, another program
 holding the console, a browser without WebUSB; the one the page's state
-points to is marked. The first time `Connect…` comes back without a console
-(the list cancelled or empty), a small note under the button offers the
-guide; `Show the guide` opens the window, and once dismissed, or taken,
-the note does not come back. Esc or × closes the window and gives the focus
-back to what opened it. Nothing in it calls anywhere. The steps and the console's words live in one place,
+points to is marked. When `Connect…` comes back without a console (the
+list cancelled or empty), a small note under the button offers the guide.
+It leaves the focus where it was, so the next key is still the person's,
+and a live region already in the page reads it out. `Show the guide` opens
+the window. Answered (`Show the guide`, `No thanks`, or Esc in it), it
+never comes back. Unanswered, it goes with the next click elsewhere (another
+`Connect…` included) or Esc, and is offered at most once per page load.
+Esc or × closes the window and gives the focus back to what opened it.
+Nothing in it calls anywhere. The steps and the console's words live in one place,
 `web/adb-guide.js`; `tests/guide.test.mjs` holds this README to it.
 
 Until the editor is usable (its code, the variants and the fonts loaded and
