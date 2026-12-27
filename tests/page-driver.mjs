@@ -11,6 +11,11 @@
 // `hold(pattern)` keeps the responses for paths that match it until the
 // test lets them go (a slow load without timing anything); `broken`
 // answers 404 for a path (a module that fails to load).
+//
+// `variant` (a file in web/variants/, such as '1-paper.json'): a test that
+// needs a given variant names it, and the page opens with it as a browser
+// that kept it as its draft would (unchanged, nothing to undo); without
+// it the page opens as on a first visit (scheme.js FIRST_VARIANT).
 
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -88,7 +93,16 @@ function keyInfo(key) {
 }
 
 // Opens the page. `ready` (default) waits until the editor is usable.
-export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null } = {}) {
+// The draft a browser keeps (ui.js save), for one variant unchanged; put
+// in place only where there is none yet, so a reload keeps what the page
+// kept since.
+async function keptDraft(file) {
+  const theme = JSON.parse(await readFile(join(WEB, 'variants', file), 'utf8'));
+  const draft = JSON.stringify({ theme, base: theme, baseName: theme.name, dirty: false });
+  return `(() => { const k = 'musth.page.v2:' + location.pathname; try { if (!localStorage.getItem(k)) localStorage.setItem(k, ${JSON.stringify(draft)}); } catch {} })();`;
+}
+
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null, variant = null } = {}) {
   const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con, api });
   let b;
   try {
@@ -116,6 +130,7 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI));` });
     await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
+    if (variant) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: await keptDraft(variant) });
     if (script) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
     if (before) await before({ hold, b });
     const port = srv.address().port;

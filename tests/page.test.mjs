@@ -83,7 +83,8 @@ test('the editor icons are what the pinned Bootstrap Icons release generates, an
 });
 
 test('every settings row in the theme groups and the part inspector shows its icon, hidden from assistive tools', T, async (t) => {
-  const p = await page(t);
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { variant: '1-paper.json' });
   if (!p) return;
   // Open every group of the theme settings by clicking its title.
   const titles = await p.js('[...document.querySelectorAll("#inspector .insp-sec > summary")].map((s) => s.textContent)');
@@ -269,7 +270,8 @@ test('Over the screen is a list; windows the console never shows over the screen
 });
 
 test('Start from is a drop-down list box: pictures of the variants, keys and clicks, and the question before discarding changes', T, async (t) => {
-  const p = await page(t);
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { variant: '1-paper.json' });
   if (!p) return;
   const combo = '#left .combo';
   const activeName = () => p.js(`document.getElementById(document.querySelector('${combo}').getAttribute('aria-activedescendant'))?.textContent ?? null`);
@@ -421,17 +423,22 @@ test('Start from: a press outside that no click follows holds nothing back (a ri
 });
 
 test('the editor is marked usable only once its first frame is drawn: not while the font that frame needs is held', T, async (t) => {
-  // Paper's font (Crimson) is needed for the first frame after the variants
-  // come in; the frame drawn before them used the default font.
+  // The first-visit variant's font is needed for the first frame after the
+  // variants come in; the frame drawn before them used the default font,
+  // which must be another for this to mean anything.
+  const { FIRST_VARIANT, DEFAULT_THEME } = await import('../web/scheme.js');
+  const font = JSON.parse(await readFile(join(root, 'web', 'variants', FIRST_VARIANT), 'utf8')).font.id;
+  assert.notEqual(font, DEFAULT_THEME.font.id);
   let release;
-  const p = await page(t, { ready: false, before: ({ hold }) => (release = hold(/^\/fonts\/crimson\//)) });
+  const p = await page(t, { ready: false, before: ({ hold }) => (release = hold(new RegExp(`^/fonts/${font}/`))) });
   if (!p) return;
   await p.waitFor('document.getElementById("boot-step").textContent === "Drawing the first frame…"', 'the variants in, the first frame asked for');
   assert.notEqual(await p.js('document.documentElement.dataset.editor'), 'ready', 'not ready while the frame cannot be drawn');
   assert.equal(await p.js('getComputedStyle(document.getElementById("top")).visibility'), 'hidden');
   release();
   await p.ready();
-  // The frame on the preview is Paper's, as the engine draws it now.
+  // The frame on the preview is the first-visit variant's, as the engine
+  // draws it now.
   const same = await p.js(`(async () => { const K = await import('/ui.js'); const c = document.createElement('canvas'); await K.draw(c, { live: true }); const a = c.getContext('2d').getImageData(0, 0, 640, 480).data; const b = document.getElementById('view').getContext('2d').getImageData(0, 0, 640, 480).data; let d = 0; for (let i = 0; i < a.length; i++) d += a[i] !== b[i]; return d; })()`);
   assert.equal(same, 0, 'the preview holds the first frame of the theme');
 });
@@ -456,10 +463,73 @@ test('the editor is marked usable only with a frame drawn, and also when a libra
   assert.deepEqual(q.problems(), []);
 });
 
+// ---------------------------------------------------------------- the first visit
+
+test('the first-visit variant is declared once, in scheme.js, and is Mustard, listed where it was', async () => {
+  const { FIRST_VARIANT } = await import('../web/scheme.js');
+  assert.equal(FIRST_VARIANT, '2-mustard.json');
+  const listed = JSON.parse(await readFile(join(root, 'web', 'variants', 'index.json'), 'utf8'));
+  assert.equal(listed.indexOf(FIRST_VARIANT), 1, 'Start from keeps its order: Mustard second');
+  assert.equal(JSON.parse(await readFile(join(root, 'web', 'variants', FIRST_VARIANT), 'utf8')).name, 'Mustard');
+});
+
+test('a first visit opens with Mustard: the theme, its name in the bar, Start from, the screen pictures, and nothing to undo or to ask about', T, async (t) => {
+  const p = await page(t);
+  if (!p) return;
+  const { FIRST_VARIANT } = await import('../web/scheme.js');
+  // The theme is the variant as it is, not a change.
+  assert.equal(await p.js(`(async () => { const K = await import('/ui.js'); const S = await import('/scheme.js'); const v = S.normalize(await (await fetch('variants/${FIRST_VARIANT}')).json()); return JSON.stringify(K.state.theme) === JSON.stringify(v) && JSON.stringify(K.state.base) === JSON.stringify(v); })()`), true);
+  assert.equal(await p.state('K.state.baseName'), 'Mustard');
+  assert.equal(await p.state('K.isDirty()'), false);
+  assert.equal(await p.js('document.querySelector("input.name").value'), 'Mustard');
+  assert.equal(await p.js('document.querySelector("#left .combo .combo-name").textContent'), 'Mustard');
+  assert.equal(await p.js('[...document.querySelectorAll("#top .history-btn")].find((b) => b.textContent === "Undo").disabled'), true, 'nothing to undo');
+  // The screen list's pictures are Mustard's.
+  await p.waitFor(`(async () => {
+    const K = await import('/ui.js');
+    const row = document.querySelector('#left .screens .side-row canvas');
+    if (!row.width) return false;
+    const c = document.createElement('canvas');
+    await K.draw(c, { screen: 'main', overlay: 'none', scale: 0.2 });
+    if (c.width !== row.width || c.height !== row.height) return false;
+    const a = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    const b = row.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    return a.every((x, i) => x === b[i]);
+  })()`, 'the main menu picture drawn from Mustard');
+  // Start from: the same nine in the same order, Mustard chosen.
+  await p.click('#left .combo');
+  await p.soon('document.querySelectorAll("[role=listbox] [role=option]").length === 9', 'the list open');
+  const names = await Promise.all(JSON.parse(await readFile(join(root, 'web', 'variants', 'index.json'), 'utf8')).map(async (f) => JSON.parse(await readFile(join(root, 'web', 'variants', f), 'utf8')).name));
+  assert.deepEqual(await p.js('[...document.querySelectorAll("[role=option]")].map((o) => o.textContent)'), names);
+  assert.deepEqual(await p.js('[...document.querySelectorAll("[role=option][aria-selected=true]")].map((o) => o.textContent)'), ['Mustard']);
+  // Picking another asks nothing: Mustard was not a change.
+  await p.click('[...document.querySelectorAll("[role=option]")].find((o) => o.textContent === "Paper")');
+  await p.soon('document.querySelector("#left .combo .combo-name").textContent === "Paper"', 'Paper picked');
+  assert.equal(await p.js('Boolean(document.querySelector(".modal"))'), false, 'no question');
+  assert.equal(await p.state('K.state.baseName'), 'Paper');
+});
+
+test('a browser that kept a draft opens with it, unchanged or changed, not with the first-visit variant', T, async (t) => {
+  const p = await page(t, { variant: '1-paper.json' });
+  if (!p) return;
+  assert.equal(await p.state('K.state.baseName'), 'Paper');
+  assert.equal(await p.state('K.state.theme.name'), 'Paper');
+  assert.equal(await p.state('K.isDirty()'), false);
+  const paper = JSON.parse(await readFile(join(root, 'web', 'variants', '1-paper.json'), 'utf8'));
+  const draft = JSON.stringify({ theme: { ...paper, name: 'Mine' }, base: paper, baseName: 'Paper', dirty: true });
+  const q = await page(t, { script: `localStorage.getItem('musth.page.v2:' + location.pathname) || localStorage.setItem('musth.page.v2:' + location.pathname, ${JSON.stringify(draft)});` });
+  if (!q) return;
+  assert.equal(await q.state('K.state.theme.name'), 'Mine');
+  assert.equal(await q.state('K.state.baseName'), 'Paper');
+  assert.equal(await q.state('K.isDirty()'), true);
+  assert.equal(await q.js('document.querySelector("#left .combo .combo-name").textContent'), 'Paper');
+});
+
 // ---------------------------------------------------------------- top bar
 
 test('the top bar: every control names what it does, in groups; the Console and Help menus open, move by keys and close', T, async (t) => {
-  const p = await page(t, { console: 'usb' });
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { console: 'usb', variant: '1-paper.json' });
   if (!p) return;
   // No button in the bar is only an icon: each has visible words.
   const bare = await p.js(`[...document.querySelectorAll('#top button')].filter((b) => b.offsetParent && !b.textContent.trim()).map((b) => b.outerHTML.slice(0, 80))`);
@@ -1091,7 +1161,8 @@ test('loading: with JavaScript off the loading screen says the editor needs it',
 });
 
 test('preview notes: a mark on the bar while the screen shown has notes, opening the messages; back on that screen, its note comes back to the top', T, async (t) => {
-  const p = await page(t);
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { variant: '1-paper.json' });
   if (!p) return;
   const row = (name) => `[...document.querySelectorAll("#left .overlays .side-row")].find((b) => b.querySelector(".side-name").textContent === ${JSON.stringify(name)})`;
   assert.equal(await p.js('document.querySelector(".preview-notes").hidden'), true);
@@ -1178,7 +1249,8 @@ test('overview: hover lifts a tile to 640×480 above the others without moving t
 });
 
 test('overview: the console\u2019s buttons move within the focused tile and across tiles, as the console would', T, async (t) => {
-  const p = await page(t);
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { variant: '1-paper.json' });
   if (!p) return;
   await toOverview(p);
   const focusedKey = () => p.js('document.activeElement.dataset?.key || document.activeElement.tagName');
@@ -1262,7 +1334,8 @@ test('overview: the tile under the pointer is the one that grows and the one a c
 });
 
 test('overview: one Tab stop; Page Down and Page Up move between tiles without touching the editor; the hint is said once', T, async (t) => {
-  const p = await page(t);
+  // The variant this test walks through, chosen here (a first visit opens with another).
+  const p = await page(t, { variant: '1-paper.json' });
   if (!p) return;
   // A part selected in the editor stays selected while the focus moves.
   await p.click('[...document.querySelectorAll("#left .parts button")].find((b) => b.textContent === "List items")');

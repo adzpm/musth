@@ -237,6 +237,11 @@ function cleanGridValue(key, v, def) {
   return Math.min(hi, Math.max(lo, Math.round(n)));
 }
 
+// The variant a first visit starts from (a browser with no kept draft),
+// by its file in web/variants/. The order of Start from is index.json's
+// and does not depend on it.
+export const FIRST_VARIANT = '2-mustard.json';
+
 export const DEFAULT_THEME = {
   format: 'musth',
   version: 1,

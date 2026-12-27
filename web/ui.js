@@ -4,7 +4,7 @@
 // console actions, the icon library and the media helpers. app.js places
 // these on the page.
 
-import { DEFAULT_THEME, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
+import { DEFAULT_THEME, FIRST_VARIANT, copy, mediaOf, normalize, schemeFiles, slug, SCREEN, iconKind, MAX_ICON_BYTES, motionOn, MOTION_FPS, MAX_VIDEO_BYTES, SLOTS, col, slotState, slotsUsing, addColor, renameColor, setColor, removeColor, linkSlot, ownSlot, MAX_COLORS, layout, themeGlyphSizes, isScreenPng, WALL_SLOTS, slotOfScreen, effectiveWall, wallWarnings, ownFontInfo, themeFont, keepChecked, iconRefusals } from './scheme.js';
 import { drawScreen, drawIcon, fontMetrics, itemCount, OVERLAYS, SPLASH_OVERLAYS, Painter, applyConsole, previewGrid } from './render.js';
 import { gridMove, gridCells, pictureFor, PREVIEW_FOLDERS, tileNameProblem, ownTileClash, ownTileFor, ownPictureKind, MAX_OWN_TILES, OWN_TILE_SIDE, isOwnTilePng, SYSTEMS, DEFAULT_TILE } from './tiles.js';
 // musth's own pictures are composed as they always were (compose.js); the
@@ -146,10 +146,15 @@ export async function loadVariants() {
   };
   const files = await get('variants/index.json');
   state.variants = await Promise.all(files.map(async (file) => ({ file, theme: normalize(await get(`variants/${file}`)) })));
-  if (!restored && state.variants.length) {
-    hist.reset(entry(state.variants[0].theme));
-  }
+  if (!restored && state.variants.length) hist.reset(entry(firstVariant()));
   emit('theme');
+}
+
+// What a page with no kept draft starts from (scheme.js FIRST_VARIANT; the
+// first in the list if that file is not there). Starting from it is not a
+// change: the history starts clean.
+export function firstVariant() {
+  return (state.variants.find((v) => v.file === FIRST_VARIANT) || state.variants[0]).theme;
 }
 
 export function select(part) {
@@ -310,7 +315,7 @@ export function firstDraw(ok, ms) {
   if (ok && ms < DRAFT_SLOW_MS) return;
   pendingDraft = { theme: state.theme, why: ok ? `It took ${Math.round(ms / 1000)} s to draw` : 'It could not be drawn' };
   restored = false;
-  hist.reset(entry(state.variants.length ? state.variants[0].theme : normalize(DEFAULT_THEME)));
+  hist.reset(entry(state.variants.length ? firstVariant() : normalize(DEFAULT_THEME)));
   emit('theme');
   offerDraft();
 }
