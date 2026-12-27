@@ -332,8 +332,14 @@ function build() {
 // keeps its own keys. (askDialog holds its keys the same way.)
 document.addEventListener('keydown', (e) => {
   if (!guideOpen() || back.contains(e.target) || document.querySelector('.modal-back')) return;
-  e.preventDefault();
   e.stopPropagation();
+  // The browser's own shortcuts (find, reload, print, its zoom) go through;
+  // the editor's (undo, redo) do not.
+  if ((e.metaKey || e.ctrlKey) && !/^[zy]$/i.test(e.key)) {
+    panel.querySelector('#guide-title').focus();
+    return;
+  }
+  e.preventDefault();
   if (e.key === 'Escape') closeGuide();
   else if (e.key === 'Tab') (focusables()[0] || panel).focus();
   else panel.querySelector('#guide-title').focus();
@@ -405,7 +411,11 @@ function update() {
     const at = document.activeElement;
     const usable = (e) => Boolean(e && e !== panel && panel.contains(e) && e.getClientRects().length && !e.disabled);
     const resting = at === panel || (at && at.id === 'guide-title');
-    if (giveBack && usable(giveBack) && resting) {
+    if (m.connected && !parts.wasConnected && (resting || !usable(at)) && usable(act.send)) {
+      // Just connected: the next thing to do is Send.
+      act.send.focus();
+      giveBack = null;
+    } else if (giveBack && usable(giveBack) && resting) {
       giveBack.focus();
       giveBack = null;
     } else if (!at || at === document.body || !back.contains(at) || (!resting && !usable(at))) {
@@ -413,6 +423,7 @@ function update() {
       (usable(act.send) ? act.send : panel.querySelector('#guide-title')).focus();
     }
   }
+  parts.wasConnected = m.connected;
   parts.tlist.replaceChildren(...m.trouble.map((t) => {
     const li = el('li', `g-trouble-item${t.likely ? ' likely' : ''}`);
     li.dataset.trouble = t.id;
@@ -569,4 +580,10 @@ if (K.transport.kind === 'usb' && K.transport.available && navigator.usb) {
   });
 }
 K.on((what) => what === 'console' && changed());
-K.setGuide({ open: openGuide, offer: offerGuide });
+K.setGuide({
+  open: openGuide,
+  offer: offerGuide,
+  // A question the page asked over the window has closed: the focus goes
+  // back into the window, not to the page.
+  refocus: () => guideOpen() && !back.contains(document.activeElement) && panel.querySelector('#guide-title').focus(),
+});

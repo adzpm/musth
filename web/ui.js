@@ -2217,6 +2217,7 @@ let dialogOpen = false;
 export const isDialogOpen = () => dialogOpen;
 export function askDialog({ title, text, discard, cancel: cancelText = 'Cancel' }) {
   return new Promise((resolve) => {
+    const before = document.activeElement;
     closePop();
     dialogOpen = true;
     const back = el('div', 'modal-back');
@@ -2239,6 +2240,10 @@ export function askDialog({ title, text, discard, cancel: cancelText = 'Cancel' 
       dialogOpen = false;
       document.removeEventListener('keydown', key, true);
       back.remove();
+      // The focus goes back where it was before the question, when that is
+      // still there to take it; over the guide's window, into the window.
+      if (before && before !== document.body && before.isConnected && before.getClientRects().length && !before.closest('[inert]')) before.focus();
+      guide.refocus();
       resolve(v);
     };
     const key = (e) => {
@@ -2415,7 +2420,7 @@ export const consoleState = { status: { connected: false, state: transport.avail
 // The guide for getting a console connected (guide.js sets these): opened
 // from the Console menu, Help and a console problem in the messages, and
 // offered once after a Connect that brought no console.
-const guide = { open: () => {}, offer: () => {} };
+const guide = { open: () => {}, offer: () => {}, refocus: () => {} };
 export function setGuide(fns) {
   Object.assign(guide, fns);
 }
