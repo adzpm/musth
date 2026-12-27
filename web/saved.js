@@ -52,5 +52,6 @@ export function readSaved(raw, { overlays = [] } = {}) {
     for (const [k, v] of Object.entries(ui.open).slice(0, 200)) if (typeof v === 'boolean' && k.length <= 80) out.ui.open[k] = v;
   }
   if (typeof ui.group === 'string' && ui.group.length <= 40) out.ui.group = ui.group;
+  if (ui.guideOffer === true) out.ui.guideOffer = true;
   return out;
 }

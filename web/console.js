@@ -33,6 +33,7 @@ export function serverTransport(doc = document) {
   const meta = doc.querySelector('meta[name="musth-token"]');
   const token = meta ? meta.content : '';
   const available = Boolean(token) && token !== TOKEN_PLACEHOLDER;
+  let statusRun = null;
   const call = async (path, opts = {}) => {
     const res = await fetch(path, { ...opts, headers: { 'X-Musth-Token': token, ...(opts.headers || {}) } });
     const type = res.headers.get('Content-Type') || '';
@@ -50,12 +51,16 @@ export function serverTransport(doc = document) {
     kind: 'server',
     available,
     unavailableText: 'Sending to a console needs the local server: run python3 server.py and open the page it serves.',
-    async status() {
-      try {
-        return await call('api/console');
-      } catch {
-        return { state: 'server', connected: false };
+    // One check at a time: a second one while the first is still waiting
+    // (adb slow on a device that does not answer) shares its answer, so
+    // answers never come back out of order.
+    status() {
+      if (!statusRun) {
+        statusRun = call('api/console')
+          .catch(() => ({ state: 'server', connected: false }))
+          .finally(() => (statusRun = null));
       }
+      return statusRun;
     },
     send: (name, zip, session, { replace = false } = {}) => call(`api/console/send?name=${encodeURIComponent(name)}&session=${encodeURIComponent(session)}${replace ? '&replace=1' : ''}`, {
       method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: zip,
@@ -125,7 +130,7 @@ export const STATE_TEXT = {
   claimed: 'the desktop adb server is holding the console: run “adb kill-server”, then Check again',
   auth: 'the console asks for an adb key, which this page does not give: use python3 server.py',
   stalled: 'the console stopped answering: replug the cable, then Check again',
-  'no-interface': 'the chosen device has no adb interface: turn on ADB (USB debugging) on the console',
+  'no-interface': 'the chosen device has no adb interface: set USB Function to Android Debug Bridge on the console',
   'no-adb': 'adb not found: install Android platform-tools or set MUSTH_ADB',
   'no-device': 'no console connected',
   several: 'more than one device connected; unplug the others',

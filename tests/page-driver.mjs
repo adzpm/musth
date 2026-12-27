@@ -12,6 +12,12 @@
 // test lets them go (a slow load without timing anything); `broken`
 // answers 404 for a path (a module that fails to load).
 //
+// `webusb`: 'none' takes WebUSB away (a browser without it); 'fake' puts
+// a stand-in for navigator.usb in the page before its modules run, with
+// consoles that play adbd's side (tests/page-usb.mjs over
+// tests/fake-adbd.mjs, the WebUSB tests' fake), driven from the test
+// through window.__usb.
+//
 // `variant` (a file in web/variants/, such as '1-paper.json'): a test that
 // needs a given variant names it, and the page opens with it as a browser
 // that kept it as its draft would (unchanged, nothing to undo); without
@@ -25,9 +31,12 @@ import { launch, waitFor as polishWait, evaluate } from '../tools/polish.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = join(root, 'web');
+const TESTS = join(root, 'tests');
+// The only test files the page may load, and only with webusb: 'fake'.
+const TEST_MODULES = new Set(['/__tests__/fake-adbd.mjs', '/__tests__/page-usb.mjs']);
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
 
-function serve({ broken = [], console: con = 'off', api = {} } = {}) {
+function serve({ broken = [], console: con = 'off', api = {}, webusb = null } = {}) {
   const holds = [];
   const srv = createServer(async (req, res) => {
     try {
@@ -39,6 +48,11 @@ function serve({ broken = [], console: con = 'off', api = {} } = {}) {
         if (!(path in api)) throw new Error('no such answer');
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(JSON.stringify(typeof api[path] === 'function' ? api[path]() : api[path]));
+        return;
+      }
+      if (webusb === 'fake' && TEST_MODULES.has(path)) {
+        res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
+        res.end(await readFile(join(TESTS, path.slice('/__tests__/'.length))));
         return;
       }
       const file = normalize(join(WEB, path));
@@ -93,6 +107,22 @@ function keyInfo(key) {
 }
 
 // Opens the page. `ready` (default) waits until the editor is usable.
+// The stand-in for navigator.usb (webusb: 'fake'), in place before the
+// page's modules run: it keeps the page's listeners and hands every call
+// to tests/page-usb.mjs once that has loaded.
+const FAKE_USB = `(() => {
+  const listeners = { connect: [], disconnect: [] };
+  const ready = import('/__tests__/page-usb.mjs').then((m) => m.make(listeners));
+  const usb = {
+    addEventListener: (type, fn) => listeners[type] && listeners[type].push(fn),
+    removeEventListener: (type, fn) => listeners[type] && (listeners[type] = listeners[type].filter((f) => f !== fn)),
+    getDevices: async () => (await ready).getDevices(),
+    requestDevice: async (opts) => (await ready).requestDevice(opts),
+  };
+  Object.defineProperty(Navigator.prototype, 'usb', { configurable: true, get: () => usb });
+})();`;
+const NO_USB = 'delete Navigator.prototype.usb;';
+
 // The draft a browser keeps (ui.js save), for one variant unchanged; put
 // in place only where there is none yet, so a reload keeps what the page
 // kept since.
@@ -102,8 +132,8 @@ async function keptDraft(file) {
   return `(() => { const k = 'musth.page.v2:' + location.pathname; try { if (!localStorage.getItem(k)) localStorage.setItem(k, ${JSON.stringify(draft)}); } catch {} })();`;
 }
 
-export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null, variant = null } = {}) {
-  const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con, api });
+export async function openPage({ width = 1500, height = 800, reducedMotion = false, broken = [], console: con = 'off', api = {}, before = null, ready = true, script = null, webusb = null, variant = null } = {}) {
+  const { srv, hold, broken: brokenSet } = await serve({ broken: new Set(broken), console: con, api, webusb });
   let b;
   try {
     b = await launch();
@@ -130,6 +160,7 @@ export async function openPage({ width = 1500, height = 800, reducedMotion = fal
     await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', (e) => console.error('CSP violation: ' + e.violatedDirective + ' ' + e.blockedURI));` });
     await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await b.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reducedMotion ? 'reduce' : 'no-preference' }] });
+    if (webusb) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: webusb === 'fake' ? FAKE_USB : NO_USB });
     if (variant) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: await keptDraft(variant) });
     if (script) await b.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
     if (before) await before({ hold, b });

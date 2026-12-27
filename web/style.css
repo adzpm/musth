@@ -552,3 +552,155 @@ html[data-editor="failed"] .boot-card { display: none; }
 .stage-bar > .spacer { flex: 1 1 0; }
 .stage-bar { height: 42px; min-height: 42px; }
 .preview-notes.in-overview { display: none; }
+/* ---------------------------------------------------------- the guide
+   Getting a console connected (guide.js): a window of its own in the
+   middle of the page, the editor dimmed and inert behind it. The path on
+   the console in chips across the top; the live checklist on the left; on
+   the right the console's screen drawn in markup, large enough to read
+   from across a desk (its type follows its width), the row to pick
+   highlighted, with the step in large words under it. In a short window
+   the window scrolls inside itself; the page behind never does. */
+.guide-back {
+  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px;
+  background: rgba(20, 24, 32, 0.46);
+}
+.guide {
+  width: min(1120px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border-radius: var(--r-panel); box-shadow: 0 24px 64px rgba(20, 24, 32, 0.32);
+}
+.guide:focus { outline: none; }
+.guide-head { display: flex; align-items: flex-start; gap: var(--s2); padding: 12px 14px 8px 24px; }
+.guide-titles { flex: 1; min-width: 0; }
+.guide-head h2 { font-size: 19px; outline: none; }
+.guide-via { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-s); }
+.guide-head .icon-btn .bi { width: 12px; height: 12px; }
+.guide-path { padding: 2px 24px 14px; border-bottom: 1px solid var(--line-soft); }
+.guide-body {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 28px; padding: 6px 24px 20px;
+}
+.guide-side { position: sticky; top: 0; align-self: start; padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 820px) {
+  .guide-body { grid-template-columns: minmax(0, 1fr); }
+  .guide-side { position: static; }
+}
+.guide-live { margin: 10px 0 0; padding: 7px 10px; border-radius: var(--r-control); background: #e4f3e8; color: #22603a; font-weight: 700; }
+.guide-live:empty { margin: 0; padding: 0; }
+.g-steps { list-style: none; margin: 0; padding: 0; counter-reset: g-step; }
+.g-step { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 0 9px; counter-increment: g-step; }
+.g-step + .g-step { border-top: 1px solid var(--line-soft); }
+.g-mark {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid #aab0b9; background: var(--raised);
+  display: grid; place-items: center; font-size: var(--fs-s); font-weight: 700; color: var(--muted);
+}
+.g-mark::before { content: counter(g-step); }
+.g-step[data-state="done"] .g-mark { background: #3d9a5b; border-color: #3d9a5b; }
+.g-step[data-state="done"] .g-mark::before { content: ""; width: 9px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
+.g-step[data-state="problem"] .g-mark { background: var(--warn); border-color: var(--warn); color: #fff; }
+.g-step[data-state="problem"] .g-mark::before { content: "!"; }
+.g-step[data-state="wait"] .g-mark { border-style: dashed; border-color: var(--signal); color: var(--signal); animation: g-turn 2.4s linear infinite; }
+.g-step[data-state="wait"] .g-mark::before { content: ""; }
+.g-step[data-state="off"] .g-mark { border-color: var(--line); color: #b9bec7; }
+.g-step[data-state="off"] .g-mark::before { content: "–"; }
+.g-step[data-state="off"] .g-step-title { color: var(--muted); }
+@keyframes g-turn { to { transform: rotate(360deg); } }
+.g-step-title { font-size: var(--fs-m); line-height: 1.3; padding-top: 1px; }
+.g-step-text { margin: 2px 0 0; color: var(--muted); line-height: 1.4; }
+.g-step[data-state="problem"] .g-step-text { color: var(--warn); }
+.g-step[data-step="ready"][data-state="done"] .g-step-title { color: #22603a; }
+.g-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.g-actions > button { margin-top: 8px; }
+.g-word { font-weight: 700; color: var(--ink); }
+kbd.g-key.g-key-wide { border-radius: 4px; padding: 0 0.45em; }
+kbd.g-key {
+  display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 0.4em; border-radius: 999px;
+  background: var(--ink); color: #fff; font: 700 0.78em/1 "UI", system-ui, sans-serif; vertical-align: 0.08em;
+}
+/* The path: one chip per screen, the option and its value at the end. */
+.g-path { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 6px; margin: 0; font-size: clamp(15px, 1.55vw, 19px); font-weight: 700; line-height: 1.15; }
+.g-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 2px solid var(--ink); border-radius: 7px; background: var(--raised); white-space: nowrap; }
+.g-chip-option { border-color: var(--signal); padding-right: 0; overflow: hidden; }
+.g-chip-value { align-self: stretch; display: inline-flex; align-items: center; margin: -5px 0 -5px 3px; padding: 5px 10px; background: var(--signal); color: #fff; }
+.g-sep { color: var(--muted); font-weight: 400; }
+.g-how { margin-top: 6px; }
+.g-how > summary { cursor: pointer; padding: 2px 0 4px; font-weight: 700; list-style: none; display: flex; align-items: center; gap: 6px; }
+.g-how > summary::-webkit-details-marker { display: none; }
+.g-how > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-weight: 400; }
+.g-how[open] > summary::after { content: "–"; }
+.g-walk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.g-walk-item {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; width: 100%; text-align: left; line-height: 1.4;
+  border: 1px solid transparent; background: none; padding: 4px 7px; border-radius: var(--r-control);
+}
+.g-walk-item:hover { background: var(--line-soft); }
+.g-walk-item[aria-current="true"] { background: var(--signal-soft); border-color: #c9d5f5; }
+.g-walk-n { width: 20px; height: 20px; border-radius: 50%; background: var(--line-soft); display: grid; place-items: center; font-size: var(--fs-s); font-weight: 700; }
+.g-walk-item[aria-current="true"] .g-walk-n { background: var(--signal); color: #fff; }
+.g-walk-side { display: flex; flex-direction: column; gap: 8px; }
+.g-walk-nav { display: flex; align-items: center; gap: 6px; }
+.g-walk-where { flex: 1; margin: 0; color: var(--muted); font-size: var(--fs-s); }
+.g-walk-big { margin: 0; font-size: clamp(14px, 1.35vw, 17px); line-height: 1.4; min-height: 2.8em; }
+/* A console screen, drawn: its title, rows, button hints, and a window
+   over it; the row or option to pick in the signal colour. Its type is a
+   share of its width (a container query), so it grows with the window. */
+.g-walk-pic { container-type: inline-size; }
+.g-shot {
+  position: relative; aspect-ratio: 4 / 3; display: flex; flex-direction: column; overflow: hidden;
+  background: #16191d; color: #dfe3e8; border: 0.45em solid var(--bezel); border-radius: 0.6em;
+  font-size: clamp(11px, 3.5cqw, 24px); line-height: 1.2;
+}
+.g-shot-head { padding: 0.45em 0.8em 0.4em; font-size: 0.8em; color: #9aa1ab; border-bottom: 1px solid #2a2f36; }
+.g-shot-body { flex: 1; min-height: 0; padding: 0.3em 0.45em; display: flex; flex-direction: column; gap: 0.08em; }
+.g-shot-row { display: flex; justify-content: space-between; gap: 0.6em; padding: 0.22em 0.6em; border-radius: 0.2em; white-space: nowrap; }
+.g-shot-row.on { background: var(--signal); color: #fff; font-weight: 700; }
+.g-shot-value { overflow: hidden; text-overflow: ellipsis; }
+.g-shot-section { display: flex; align-items: center; justify-content: space-between; padding: 0.22em 0.6em 0.35em; margin-bottom: 0.15em; color: #fff; font-weight: 700; border-bottom: 1px solid #2a2f36; }
+.g-shot-arrow { color: #9aa1ab; font-size: 0.7em; }
+.g-shot-foot { display: flex; gap: 0.9em; padding: 0.4em 0.6em; font-size: 0.8em; color: #9aa1ab; border-top: 1px solid #2a2f36; }
+.g-shot-foot:empty { display: none; }
+.g-shot-hint { display: inline-flex; align-items: center; gap: 0.3em; }
+.g-shot-btn { display: inline-grid; place-items: center; min-width: 1.4em; height: 1.4em; padding: 0 0.25em; border-radius: 999px; background: #3a4049; color: #fff; font-weight: 700; font-size: 0.9em; }
+.g-shot-hint.on { color: #fff; font-weight: 700; }
+.g-shot-hint.on .g-shot-btn { background: var(--signal); box-shadow: 0 0 0 0.15em #16191d, 0 0 0 0.28em var(--signal); }
+.g-shot-dim > .g-shot-head, .g-shot-dim > .g-shot-body, .g-shot-dim > .g-shot-foot { opacity: 0.3; }
+.g-shot-dialog {
+  position: absolute; left: 13%; right: 13%; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 0.3em;
+  padding: 0.75em; background: #242930; border: 1px solid #3a4049; border-radius: 0.45em; box-shadow: 0 0.6em 1.8em rgba(0, 0, 0, 0.4);
+}
+.g-shot-dialog-title { color: #fff; font-weight: 700; margin-bottom: 0.1em; }
+.g-shot-dialog-text { color: #c2c8cf; font-size: 0.85em; margin-bottom: 0.3em; }
+.g-shot-option { padding: 0.22em 0.6em; border-radius: 0.2em; text-align: center; }
+.g-shot-option.on { background: var(--signal); color: #fff; font-weight: 700; }
+/* Connected: the window says so and offers Send; the path, the drawn
+   walk and the causes step aside until asked for. */
+.guide.g-connected .guide-path, .guide.g-connected .g-walk-side, .guide.g-connected .g-trouble { display: none; }
+/* (The status line stays for screen readers; the card says it to the eye.) */
+.guide.g-connected .guide-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+.g-done { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 22px 24px 20px; border-radius: var(--r-panel); background: #eef7f1; border: 1px solid #cfe6d7; }
+.g-done-title { position: relative; padding-left: 40px; font-size: 24px; line-height: 30px; color: #22603a; }
+.g-done-title::before { content: ""; position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%; background: #3d9a5b; }
+.g-done-title::after { content: ""; position: absolute; left: 8px; top: 9px; width: 12px; height: 6px; border: solid #fff; border-width: 0 0 3px 3px; transform: rotate(-45deg); }
+.g-done-text { margin: 0; font-size: var(--fs-m); line-height: 1.45; }
+.g-done .g-actions > .primary { font-size: var(--fs-m); padding: 7px 16px; }
+.g-done-more { margin: 4px 0 2px; color: var(--muted); font-size: var(--fs-s); }
+.g-done > .mini { margin-top: 4px; }
+/* "It still does not show up": the causes in the order they happen. */
+.g-trouble { border-top: 1px solid var(--line); }
+.g-trouble > summary { cursor: pointer; padding: 10px 0 6px; font-weight: 700; list-style: none; display: flex; align-items: center; gap: 6px; }
+.g-trouble > summary::-webkit-details-marker { display: none; }
+.g-trouble > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-weight: 400; }
+.g-trouble[open] > summary::after { content: "–"; }
+.g-trouble-list { margin: 0; padding: 0 0 0 20px; }
+.g-trouble-item { padding: 2px 0 6px; }
+.g-trouble-item h4 { font-size: var(--fs); color: var(--ink); font-weight: 700; }
+.g-trouble-item p { margin: 2px 0 4px; color: var(--muted); line-height: 1.45; }
+.g-likely { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #fbefe9; color: var(--warn); font-size: var(--fs-s); font-weight: 400; }
+.g-code { display: block; margin: 2px 0 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
+/* The offer after a Connect that brought no console. */
+.guide-offer {
+  position: fixed; z-index: 55; width: min(310px, calc(100vw - 16px)); padding: 10px 12px; background: var(--raised);
+  border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: 0 10px 28px rgba(20, 28, 40, 0.16);
+}
+.guide-offer p { margin: 0; line-height: 1.4; }
+.menu-guide { color: var(--signal); }
+.help-menu .help-guide { border-top: 1px solid var(--line-soft); border-radius: 0; color: var(--signal); }
