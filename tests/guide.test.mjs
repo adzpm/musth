@@ -158,7 +158,8 @@ test('the README carries the path and every word of the walk from web/adb-guide.
 
 // ---------------------------------------------------------------- the page
 
-const guideOpen = 'Boolean(document.querySelector(".guide")) && !document.querySelector(".guide").hidden';
+const guideOpen = 'Boolean(document.querySelector(".guide-back")) && !document.querySelector(".guide-back").hidden';
+const guideClosed = 'document.querySelector(".guide-back").hidden';
 const stepState = (id) => `document.querySelector('.g-step[data-step="${id}"]').dataset.state`;
 const stepText = (id) => `document.querySelector('.g-step[data-step="${id}"] .g-step-text').textContent`;
 const shownBtn = (step, label) => `[...document.querySelectorAll('.g-step[data-step="${step}"] .g-actions button')].find((b) => b.textContent === ${JSON.stringify(label)} && b.offsetParent)`;
@@ -175,11 +176,15 @@ test('opened from the Console menu (its first item without a console) and from H
   assert.equal(await p.js('Boolean(document.querySelector(".pop"))'), false, 'the menu closed');
   assert.equal(await p.js('document.activeElement.id'), 'guide-title', 'the focus on the guide\u2019s title');
   assert.equal(await p.js('document.querySelector(".guide").getAttribute("role")'), 'dialog');
+  assert.equal(await p.js('document.querySelector(".guide").getAttribute("aria-modal")'), 'true');
+  // The editor behind is out of reach while it is open, and back after.
+  assert.deepEqual(await p.js('["top", "left", "stage", "inspector"].map((id) => document.getElementById(id).inert)'), [true, true, true, true]);
   assert.equal(await p.js('document.getElementById(document.querySelector(".guide").getAttribute("aria-labelledby")).textContent'), 'Connect a console');
   assert.match(await p.js('document.querySelector(".guide-via").textContent'), /WebUSB/);
   await p.key('Escape');
-  await p.soon('document.querySelector(".guide").hidden', 'closed');
+  await p.soon(guideClosed, 'closed');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true);
+  assert.deepEqual(await p.js('["top", "left", "stage", "inspector"].map((id) => document.getElementById(id).inert)'), [false, false, false, false]);
   // Help: the guide is a row of the panel.
   await p.click('#top .help-btn');
   await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help with the guide');
@@ -188,7 +193,7 @@ test('opened from the Console menu (its first item without a console) and from H
   assert.equal(await p.js('Boolean(document.querySelector(".pop"))'), false);
   // × closes it too.
   await p.click('.guide-head .icon-btn');
-  await p.soon('document.querySelector(".guide").hidden', 'closed by ×');
+  await p.soon(guideClosed, 'closed by ×');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .help-btn")'), true);
 });
 
@@ -346,7 +351,7 @@ test('taking the offer opens the guide in place of it', T, async (t) => {
   assert.equal(await p.state('K.state.ui.guideOffer'), true, 'taken: not offered again');
 });
 
-test('by keyboard: the walk with the arrows and its pictures, Tab within the guide, the editor usable beside it', T, async (t) => {
+test('by keyboard: the walk with the arrows and its large picture, the focus kept inside, the page behind out of reach', T, async (t) => {
   const p = await page(t, { console: 'usb' });
   if (!p) return;
   await p.js('document.querySelector("#top .console-btn").focus()');
@@ -362,39 +367,98 @@ test('by keyboard: the walk with the arrows and its pictures, Tab within the gui
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.className'), 'g-walk-item');
   const picture = () => p.js('document.querySelector(".g-walk-pic .g-shot").getAttribute("aria-label")');
+  const big = () => p.js('document.querySelector(".g-walk-big").textContent');
   assert.match(await picture(), /Main Menu, Configuration highlighted/);
+  assert.equal(await p.js('document.querySelector(".g-walk-where").textContent'), 'On the console, step 1 of 5');
   await p.key('ArrowDown');
   assert.match(await p.js('document.activeElement.textContent'), /^2Move to General/);
   assert.match(await picture(), /Configuration, General highlighted, X Advanced at the foot/);
+  assert.match(await big(), /^Move to General but do not open it\. Press X/);
   assert.equal(await p.js('document.querySelector(".g-shot-hint.on").textContent'), 'XAdvanced');
   await p.key('ArrowDown');
   assert.match(await picture(), /Warning over Configuration, I Understand chosen/);
   assert.equal(await p.js('document.querySelector(".g-shot-option.on").textContent'), 'I Understand');
   await p.key('End');
   assert.match(await picture(), /Unsaved Changes over Advanced, Save chosen/);
+  assert.equal(await p.js('document.querySelector(".g-walk-nav button[aria-label=\'Next step on the console\']").disabled'), true, 'no Next after the last');
   await p.key('ArrowUp');
   assert.match(await picture(), /Advanced, section Storage, USB Function highlighted showing Android Debug Bridge/);
   assert.deepEqual(await p.js('[...document.querySelectorAll(".g-shot-row")].map((r) => r.textContent)'), ['Secondary Partition', 'External Partition', 'USB FunctionAndroid Debug Bridge']);
+  // The drawn screen is large: wider than half the window, its type too.
+  const shot = await p.box('.g-walk-pic .g-shot');
+  assert.ok(shot.w >= 480, `the screen is ${shot.w} px wide`);
+  assert.ok(await p.js('parseFloat(getComputedStyle(document.querySelector(".g-shot-row")).fontSize)') >= 16);
   // The arrows in the walk stay its own: the preview's focus does not move.
   assert.equal(await p.state('K.state.focus.main'), 0);
-  // One Tab stop: Tab leaves the walk.
+  // One Tab stop: Tab leaves the walk, to Connect…, then Previous (Next),
+  // the causes, and round to the close button: the focus stays inside.
   await p.key('Tab');
-  assert.notEqual(await p.js('document.activeElement.className'), 'g-walk-item');
-  // The editor beside it: a screen from the left column, the guide stays.
-  await p.click('[...document.querySelectorAll("#left .screens .side-row")].find((b) => b.textContent.includes("Settings"))');
-  await p.soon('(async () => (await import("/ui.js")).state.screen === "settings")()', 'the settings screen');
-  assert.equal(await p.js(guideOpen), true, 'the guide stays open');
-  // Opening it again brings the focus back to it; Esc there closes it.
-  await p.click('#top .console-btn');
-  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
-  await p.click('.pop .menu-guide');
-  await p.soon('document.activeElement.id === "guide-title"', 'the focus in the guide');
+  assert.equal(await p.js('document.activeElement.textContent'), 'Connect…');
+  await p.key('Tab');
+  assert.equal(await p.js('document.activeElement.textContent'), 'Previous');
+  await p.key('Tab');
+  assert.equal(await p.js('document.activeElement.textContent'), 'Next');
+  await p.key('Enter');
+  assert.match(await picture(), /Unsaved Changes over Advanced/, 'Next moves the picture on');
+  await p.key('Tab');
+  assert.equal(await p.js('document.activeElement.textContent'), 'It still does not show up');
+  await p.key('Tab');
+  assert.equal(await p.js('document.activeElement.getAttribute("aria-label")'), 'Close the guide', 'Tab goes round inside');
+  await p.key('Tab', { shift: true });
+  assert.equal(await p.js('document.activeElement.textContent'), 'It still does not show up', 'and back');
+  // The page's own keys wait: 3 does not change the screen behind.
+  await p.key('3');
+  assert.equal(await p.state('K.state.screen'), 'main');
+  // A click on the dimmed page behind reaches nothing there.
+  await p.clickAt(150, 300);
+  assert.equal(await p.state('K.state.screen'), 'main');
+  assert.equal(await p.js(guideOpen), true);
+  // Esc closes it and gives the focus back.
+  await p.js('document.querySelector(".g-walk-item[aria-current=true]").focus()');
   await p.key('Escape');
-  await p.soon('document.querySelector(".guide").hidden', 'closed');
+  await p.soon(guideClosed, 'closed');
   assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true);
 });
 
-test('a narrow window: the guide and the offer fit, nothing in them runs out, the bar keeps every control', T, async (t) => {
+test('the window fits 1280×800 without scrolling; at 1000 px and in a short window it scrolls inside itself, the page never', T, async (t) => {
+  const measure = `(() => {
+    const g = document.querySelector('.guide').getBoundingClientRect();
+    const body = document.querySelector('.guide-body');
+    const out = [...document.querySelectorAll('.guide *')].filter((e) => e.getClientRects().length).map((e) => ({ e, r: e.getBoundingClientRect() }))
+      .filter(({ r }) => r.width && (r.left < g.left - 0.5 || r.right > g.right + 0.5)).map(({ e }) => e.className || e.localName);
+    const path = document.querySelector('.g-path');
+    return { left: g.left, right: g.right, top: g.top, bottom: g.bottom, mid: (g.left + g.right) / 2, down: body.scrollHeight - body.clientHeight, over: body.scrollWidth - body.clientWidth, out,
+      pathLines: Math.round(path.getBoundingClientRect().height / document.querySelector('.g-chip').getBoundingClientRect().height),
+      page: document.scrollingElement.scrollHeight - innerHeight, pageScroll: document.scrollingElement.scrollTop };
+  })()`;
+  for (const [w, h, fits] of [[1280, 800, true], [1000, 760, false], [1000, 600, false]]) {
+    const p = await page(t, { console: 'usb', width: w, height: h });
+    if (!p) return;
+    await p.click('#top .help-btn');
+    await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+    await p.click('.pop .help-guide');
+    await p.soon(guideOpen, 'the guide open');
+    const m = await p.js(measure);
+    const what = `${w}×${h} ${JSON.stringify(m)}`;
+    assert.ok(m.left >= 0 && m.right <= w && m.top >= 0 && m.bottom <= h, what);
+    assert.ok(Math.abs(m.mid - w / 2) <= 1, `centred: ${what}`);
+    assert.equal(m.over, 0, `nothing runs out sideways: ${what}`);
+    assert.deepEqual(m.out, [], what);
+    assert.equal(m.pathLines, 1, `the path in one line: ${what}`);
+    assert.ok(m.page <= 0, `the page behind does not scroll: ${what}`);
+    if (fits) assert.equal(m.down, 0, `no scrolling: ${what}`);
+    else if (h === 600) {
+      assert.ok(m.down > 0, `it scrolls inside itself: ${what}`);
+      // The wheel over the window scrolls the window, not the page.
+      const b = await p.box('.g-steps');
+      await p.b.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: b.cx, y: b.cy, deltaX: 0, deltaY: 400 });
+      await p.waitFor('document.querySelector(".guide-body").scrollTop > 0', 'the window scrolled');
+      assert.equal(await p.js('document.scrollingElement.scrollTop'), 0);
+    }
+  }
+});
+
+test('a narrow window: the offer fits under Connect…, Show the guide opens the window, the bar keeps every control', T, async (t) => {
   const p = await page(t, { console: 'usb', webusb: 'fake', width: 1000, height: 760 });
   if (!p) return;
   const connect = '[...document.querySelectorAll("#top .console .primary")].find((b) => b.textContent === "Connect…" && b.offsetParent)';
@@ -405,24 +469,31 @@ test('a narrow window: the guide and the offer fit, nothing in them runs out, th
   assert.ok(o.x >= 0 && o.x + o.w <= 1000 && o.y + o.h <= 760, JSON.stringify(o));
   await p.click('.guide-offer .primary');
   await p.soon(guideOpen, 'the guide open');
-  await p.js('document.querySelector(".g-trouble").open = true');
-  const fit = await p.js(`(() => {
-    const g = document.querySelector('.guide').getBoundingClientRect();
-    const body = document.querySelector('.guide-body');
-    const top = document.getElementById('top').getBoundingClientRect();
-    const out = [...document.querySelectorAll('.guide-body *')].filter((e) => e.offsetParent).map((e) => ({ e, r: e.getBoundingClientRect() }))
-      .filter(({ r }) => r.width && (r.left < g.left - 0.5 || r.right > g.right + 0.5)).map(({ e }) => e.className || e.localName);
-    return { left: g.left, right: g.right, top: g.top, bottom: g.bottom, barBottom: top.bottom, over: body.scrollWidth - body.clientWidth, out };
-  })()`);
-  assert.ok(fit.left >= 0 && fit.right <= 1000 && fit.bottom <= 760, JSON.stringify(fit));
-  assert.ok(fit.top >= fit.barBottom - 1, 'under the bar, not over it');
-  assert.equal(fit.over, 0, 'nothing runs out sideways');
-  assert.deepEqual(fit.out, []);
+  assert.equal(await p.js('Boolean(document.querySelector(".guide-offer"))'), false);
+  await p.key('Escape');
+  await p.soon(guideClosed, 'closed');
   const bar = await p.barFit();
   assert.ok(bar.over <= 0 && bar.right <= 0 && !bar.overlaps.length, JSON.stringify(bar));
-  // The preview is still there to use, beside it.
-  const v = await p.box('#view');
-  assert.ok(v.x + v.w / 2 < fit.left, 'the preview\u2019s middle is not under the guide');
+});
+
+test('Send to console in the guide sends and closes it; the send reports in the editor', T, async (t) => {
+  const p = await page(t, { console: 'usb', webusb: 'fake' });
+  if (!p) return;
+  await p.click('#top .console-btn');
+  await p.soon('Boolean(document.querySelector(".pop .menu-guide"))', 'the Console menu');
+  await p.click('.pop .menu-guide');
+  await p.soon(guideOpen, 'the guide open');
+  await p.js('window.__usb.choose = "console"');
+  await p.click(shownBtn('connect', 'Connect…'));
+  await p.waitFor(`${stepState('ready')} === "done"`, 'connected');
+  await p.soon(`Boolean(${shownBtn('ready', 'Send to console')}) && !${shownBtn('ready', 'Send to console')}.disabled`, 'Send offered');
+  await p.click(shownBtn('ready', 'Send to console'));
+  await p.soon(guideClosed, 'the guide closed');
+  assert.equal(await p.js('document.activeElement === document.querySelector("#top .console-btn")'), true, 'the focus back where it came from');
+  assert.equal(await p.js('document.getElementById("stage").inert'), false, 'the editor in reach again');
+  // The send's own report, as every send has it.
+  await p.soon('(async () => (await import("/messages.js")).list().some((m) => m.about === "Console" && /^Building and sending musth-/.test(m.text)))()', 'the send reported');
+  await p.waitFor('(async () => !(await import("/ui.js")).consoleState.running)()', 'the send over');
 });
 
 test('the offer\u2019s answer is kept as page state and read back only as true', QUICK, async () => {

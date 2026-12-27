@@ -232,27 +232,34 @@ to the control that stands in for it.
 
 **Connecting a console.** `How to connect a console…` in the Console menu
 (its first item while there is no console), in Help, and on a console
-problem in the messages panel opens a guide at the right, over the
-inspector; the preview, the bar and the left column stay usable beside it,
-since the person goes back and forth between the console and the page. It
-is a live checklist, one step under the other, each showing what the page
-knows of it:
+problem in the messages panel opens a guide: a window of its own in the
+middle of the page, with the editor dimmed behind it and out of reach
+(inert) while it is open, so the focus stays in the window. Everything the
+person needs is inside it, `Connect…` and `Send to console` included. Across
+its top, the path on the console as chips in one line, one per screen with
+the option and its value at the end, large enough to read from across a
+desk. On the left a live checklist, each step showing what the page knows
+of it; on the right the console's screen, drawn in the page with its real
+labels and the row to pick highlighted, for the step of the walk on the
+console chosen in the list (or with Previous and Next), and that step in
+large words under it. At 1280×800 it fits without scrolling; in a smaller
+window it scrolls inside itself, never the page. The steps:
 
 - **The browser** (WebUSB): whether it can reach USB. Without WebUSB the
   guide says plainly that sending is not possible in this browser, and that
   Export .muxthm works in any browser. With the local server: whether it
   has found adb.
-- **Switch on ADB on the console**: the path as chips, one per screen with
-  the option and its value at the end, large enough to read from across a
-  desk, and the steps from Start, each with the console's screen drawn in
-  the page (its real labels, the row to pick highlighted).
+- **Switch on ADB on the console**: the walk from Start, step by step,
+  each with its drawn screen; it folds away once the console answers.
 - **Plug it into this computer**, with a cable that carries data.
 - **Choose it in the browser** (`Connect…`, the browser's list) or **adb
   finds the console** (local server), with what to do when it is held by
   the desktop adb, asks for a key, stops answering, is one of several or
   is lost.
 - **Connected**: the step ticks, the guide says so, and `Send to console`
-  is right there.
+  is right there. A send started there closes the guide: the send then
+  reports in the editor as every send does (its toasts, the console's
+  screen captured after it, the messages), which the window would cover.
 
 The page cannot see the console's setting or the cable, so those are
 things to do until the console answers. While the guide is open and no
@@ -263,9 +270,9 @@ charges, ADB not switched on, on Linux a missing udev rule, another program
 holding the console, a browser without WebUSB; the one the page's state
 points to is marked. The first time `Connect…` comes back without a console
 (the list cancelled or empty), a small note under the button offers the
-guide; once dismissed, or taken, it does not come back. Esc in the guide,
-or ×, closes it and gives the focus back to what opened it. Nothing in it
-calls anywhere. The steps and the console's words live in one place,
+guide; `Show the guide` opens the window, and once dismissed, or taken,
+the note does not come back. Esc or × closes the window and gives the focus
+back to what opened it. Nothing in it calls anywhere. The steps and the console's words live in one place,
 `web/adb-guide.js`; `tests/guide.test.mjs` holds this README to it.
 
 Until the editor is usable (its code, the variants and the fonts loaded and
@@ -283,7 +290,7 @@ preview's playing, `web/sound-rules.js` says which sound the console plays
 when, `web/zoom.js`
 and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
 resets a part, `web/adb-guide.js` and `web/guide.js` are the guide to
-connecting a console (its steps and words, and the panel), `web/console.js`
+connecting a console (its steps and words, and the window), `web/console.js`
 is the only place that talks to a console (a transport with status, send,
 capture, put back and remove: the local
 server's, or WebUSB from the browser). The classic page lives in

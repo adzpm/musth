@@ -2,15 +2,21 @@
 // console and a cable" to "connected", drawn from adb-guide.js (the steps,
 // the console's own words, what each transport state means).
 //
-// - A panel at the right, over the inspector, that does not block the page:
-//   the preview, the bar and the left column stay usable beside it, and it
-//   stays open while the person goes back and forth between console and
-//   page. Esc (with the focus in it) or × closes it and gives the focus back
-//   to what opened it.
+// - A window of its own in the middle of the page, over the editor, which
+//   is dimmed behind it and out of reach (inert) while it is open: the
+//   focus stays inside, Esc or × closes it and gives the focus back to what
+//   opened it. Everything the person needs is in it: Connect… where the
+//   console is chosen, Send to console at the end.
+// - The checklist on the left; on the right the console's screen, drawn
+//   large, for the step of the walk on the console chosen in the list, with
+//   that step in large words under it; the path on the console in chips
+//   across the top.
 // - Each step shows what the page knows of it, updated as the console's
 //   state changes; while it is open and no console is connected, the page
 //   checks every few seconds. When the console connects, the last step
-//   ticks, the guide says so and offers Send to console.
+//   ticks, the guide says so and offers Send to console. A send started
+//   there closes the guide: the send reports in the editor as every send
+//   does (its toasts, the console's screen captured after it, Messages).
 // - Opened from the Console menu, the Help panel and a console problem in
 //   the messages; offered in place, once, after a Connect that brought no
 //   console (offerGuide).
@@ -25,8 +31,10 @@ const STATE_NAME = { done: 'done', todo: 'to do', wait: 'checking', problem: 'ne
 const POLL_MS = 3000;
 const linux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
+let back = null;
 let panel = null;
 let parts = null;
+let inerted = [];
 let opener = null;
 let poll = 0;
 let wasConnected = false;
@@ -120,12 +128,24 @@ function shot(w) {
 }
 
 // The walk on the console: its short steps in a list (one Tab stop, up and
-// down move), and a large picture of the step chosen.
+// down move) in the checklist, and the screen of the step chosen drawn
+// large beside it, with that step in large words and Previous and Next.
 function walk() {
-  const wrap = el('div', 'g-walk');
   const pic = el('div', 'g-walk-pic');
   pic.id = 'g-walk-pic';
+  const where = el('p', 'g-walk-where');
+  const say = el('p', 'g-walk-big');
+  say.setAttribute('aria-hidden', 'true');
+  const prev = button('Previous', 'mini', () => choose(current - 1));
+  const next = button('Next', 'mini', () => choose(current + 1));
+  prev.setAttribute('aria-label', 'Previous step on the console');
+  next.setAttribute('aria-label', 'Next step on the console');
+  const nav = el('div', 'g-walk-nav');
+  nav.append(where, prev, next);
+  const side = el('div', 'g-walk-side');
+  side.append(pic, nav, say);
   const list = el('ol', 'g-walk-list');
+  let current = 0;
   const items = G.ADB_WALK.map((w, i) => {
     const b = el('button', 'g-walk-item');
     b.type = 'button';
@@ -137,14 +157,20 @@ function walk() {
     list.append(li);
     return b;
   });
-  const choose = (i, focus = false) => {
+  function choose(i, focus = false) {
+    current = Math.max(0, Math.min(items.length - 1, i));
     items.forEach((b, j) => {
-      b.setAttribute('aria-current', String(i === j));
-      b.tabIndex = i === j ? 0 : -1;
+      b.setAttribute('aria-current', String(current === j));
+      b.tabIndex = current === j ? 0 : -1;
     });
-    pic.replaceChildren(shot(G.ADB_WALK[i]));
-    if (focus) items[i].focus();
-  };
+    const w = G.ADB_WALK[current];
+    pic.replaceChildren(shot(w));
+    where.textContent = `On the console, step ${current + 1} of ${items.length}`;
+    say.replaceChildren(...inline(w.say));
+    prev.disabled = current === 0;
+    next.disabled = current === items.length - 1;
+    if (focus) items[current].focus();
+  }
   items.forEach((b, i) => {
     b.addEventListener('click', () => choose(i));
     b.addEventListener('focus', () => choose(i));
@@ -152,22 +178,23 @@ function walk() {
   list.addEventListener('keydown', (e) => {
     const i = items.indexOf(document.activeElement);
     if (i < 0) return;
-    const to = { ArrowDown: Math.min(items.length - 1, i + 1), ArrowUp: Math.max(0, i - 1), Home: 0, End: items.length - 1 }[e.key];
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     e.stopPropagation();
     choose(to, true);
   });
   choose(0);
-  wrap.append(pic, list);
-  return wrap;
+  return { list, side };
 }
 
 function build() {
+  back = el('div', 'guide-back');
+  back.hidden = true;
   panel = el('section', 'guide');
   panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'guide-title');
-  panel.hidden = true;
   const head = el('div', 'guide-head');
   const title = el('h2', '', 'Connect a console');
   title.id = 'guide-title';
@@ -179,7 +206,11 @@ function build() {
   const titles = el('div', 'guide-titles');
   titles.append(title, via);
   head.append(titles, close);
+  // The path on the console, across the top.
+  const path = el('div', 'guide-path');
+  path.append(pathChips());
   const body = el('div', 'guide-body');
+  const main = el('div', 'guide-list');
   const live = el('p', 'guide-live');
   live.setAttribute('role', 'status');
   const steps = el('ol', 'g-steps');
@@ -189,7 +220,7 @@ function build() {
     li.dataset.step = id;
     const mark = el('span', 'g-mark');
     mark.setAttribute('aria-hidden', 'true');
-    const main = el('div', 'g-step-main');
+    const box = el('div', 'g-step-main');
     const h = el('h3', 'g-step-title');
     const name = el('span', 'g-step-name');
     const st = el('span', 'sr-only g-step-state');
@@ -197,8 +228,8 @@ function build() {
     const text = el('p', 'g-step-text');
     const extra = el('div', 'g-step-extra');
     const acts = el('div', 'g-actions');
-    main.append(h, text, extra, acts);
-    li.append(mark, main);
+    box.append(h, text, extra, acts);
+    li.append(mark, box);
     steps.append(li);
     rows[id] = { li, name, st, text, extra, acts };
     return rows[id];
@@ -206,18 +237,24 @@ function build() {
   const kind = K.transport.kind;
   const ids = [...(kind === 'usb' ? ['browser'] : kind === 'server' ? ['adb'] : []), 'setting', 'cable', 'connect', 'ready'];
   for (const id of ids) make(id);
-  // The step on the console: the path at a glance, then the walk.
+  // The step on the console: its walk, folded away once the console answers.
+  const { list, side } = walk();
   const how = el('details', 'g-how');
   how.open = true;
-  how.append(el('summary', '', `How, on the console (${G.RELEASE})`), walk());
-  rows.setting.extra.append(pathChips(), how);
+  how.append(el('summary', '', `How, on the console (${G.RELEASE})`), list);
+  rows.setting.extra.append(how);
   // Each step's controls; update() shows the ones that fit its state.
+  // Connect… opens the browser's list from this click (requestDevice is
+  // the first thing it does), so the list counts it as the person's own.
   const act = {
-    exportBtn: button('Export .muxthm', 'mini', () => K.exportArchive().catch((e) => K.fail(e))),
+    exportBtn: button('Export .muxthm', 'mini', () => K.exportArchive()),
     connect: button('Connect…', 'primary', () => K.consoleAction(K.connectConsole)),
     check: button('Check again', 'mini', () => K.checkConsole()),
     checkAdb: button('Check again', 'mini', () => K.checkConsole()),
-    send: button('Send to console', 'primary', () => K.consoleAction(K.sendToConsole)),
+    send: button('Send to console', 'primary', () => {
+      closeGuide();
+      K.consoleAction(K.sendToConsole);
+    }),
   };
   if (rows.browser) rows.browser.acts.append(act.exportBtn);
   if (rows.adb) rows.adb.acts.append(act.checkAdb);
@@ -226,22 +263,58 @@ function build() {
   const trouble = el('details', 'g-trouble');
   const tlist = el('ol', 'g-trouble-list');
   trouble.append(el('summary', '', 'It still does not show up'), tlist);
-  body.append(live, steps, trouble);
-  panel.append(head, body);
+  main.append(live, steps);
+  const aside = el('div', 'guide-side');
+  aside.append(side, trouble);
+  body.append(main, aside);
+  panel.append(head, path, body);
+  back.append(panel);
+  // The focus stays in the window; the page's own keys wait.
   panel.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       closeGuide();
-    }
+    } else if (e.key === 'Tab') {
+      const all = focusables();
+      if (!all.length) return;
+      const first = all[0];
+      const last = all[all.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || !all.includes(at))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || !panel.contains(at))) {
+        e.preventDefault();
+        first.focus();
+      }
+      e.stopPropagation();
+    } else e.stopPropagation();
   });
   parts = { via, live, rows, how, act, tlist, trouble, doneBefore: false };
-  // After the bar, so Tab reaches it from there.
-  document.getElementById('top').after(panel);
+  document.body.append(back);
+}
+
+// What Tab goes through in the window, in order.
+function focusables() {
+  return [...panel.querySelectorAll('button, summary, a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => !e.disabled && e.tabIndex >= 0 && e.getClientRects().length);
+}
+
+// While the window is open the rest of the page is out of reach: every
+// other part of the body is inert, except a question the page asks over
+// it and its toasts, which come after and stay above.
+function setInert(on) {
+  if (on) {
+    inerted = [...document.body.children].filter((e) => e !== back && !e.inert && !e.classList.contains('toast') && !e.classList.contains('modal-back'));
+    for (const e of inerted) e.inert = true;
+  } else {
+    for (const e of inerted) e.inert = false;
+    inerted = [];
+  }
 }
 
 function update() {
-  if (!panel) return;
+  if (!panel || back.hidden) return;
   const m = G.guideModel(context());
   const { rows, act } = parts;
   parts.via.textContent = K.transport.kind === 'usb' ? 'Over USB, from this browser (WebUSB)' : K.transport.kind === 'server' ? 'Through the local server and adb' : 'Console actions are off on this page';
@@ -291,7 +364,7 @@ function changed() {
   const now = Boolean(K.transport.available && s.connected);
   if (now) lost = false;
   else if (wasConnected) lost = true;
-  if (panel && !panel.hidden) {
+  if (guideOpen()) {
     if (now && !wasConnected) parts.live.textContent = 'Connected. Send to console sends the theme to it.';
     else if (!now && wasConnected) parts.live.textContent = 'The console is no longer connected.';
     update();
@@ -311,11 +384,13 @@ function startPoll() {
 // Opens the guide (or brings the focus to it when it is open already).
 export function openGuide(from = document.activeElement) {
   removeOffer();
+  K.closePop();
   if (!panel) build();
-  if (panel.hidden) {
-    opener = from && from !== document.body && !panel.contains(from) ? from : null;
+  if (back.hidden) {
+    opener = from && from !== document.body && !back.contains(from) ? from : null;
     parts.live.textContent = '';
-    panel.hidden = false;
+    setInert(true);
+    back.hidden = false;
     startPoll();
     if (K.transport.available && !K.consoleState.running && !K.consoleState.status.connected) K.checkConsole();
   }
@@ -324,15 +399,16 @@ export function openGuide(from = document.activeElement) {
 }
 
 export function closeGuide() {
-  if (!panel || panel.hidden) return;
-  panel.hidden = true;
+  if (!guideOpen()) return;
+  back.hidden = true;
+  setInert(false);
   clearInterval(poll);
   const to = shown(opener) ? opener : document.querySelector('#top .console-btn');
   opener = null;
   if (to) to.focus();
 }
 
-export const guideOpen = () => Boolean(panel && !panel.hidden);
+export const guideOpen = () => Boolean(back && !back.hidden);
 
 // ---------------------------------------------------------------- the offer
 
