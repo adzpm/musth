@@ -336,6 +336,11 @@ Everything loads by relative paths and the variants are plain files in
 editing, variants, open, save and export work there, and sending goes over
 WebUSB (see Start).
 
+A first visit, in a browser that has kept no draft, opens with Mustard
+(`FIRST_VARIANT` in `web/scheme.js`): the theme as the variant is, with
+nothing to undo and nothing to ask about before starting from another.
+Start from lists the nine in their usual order.
+
 The page remembers the theme, the screen, the overlay, the zoom, whether the
 preview plays sounds and which sections are open between reloads (browser
 storage; a theme too big for it, such as one with a long video, keeps only
