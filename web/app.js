@@ -6,6 +6,7 @@ import * as Z from './zoom.js';
 import * as S from './soundlib.js';
 import * as M from './messages.js';
 import { createOverview } from './overview.js';
+import './guide.js';
 
 const { state, el } = K;
 const $ = (id) => document.getElementById(id);
@@ -186,7 +187,14 @@ function helpMenu() {
     m.setAttribute('aria-labelledby', head.id);
     const keys = el('dl', 'keys');
     for (const [k, what] of KEYS) keys.append(el('dt', '', k), el('dd', '', what));
-    m.append(head, keys);
+    // The way to a connected console, for anyone who has one at hand.
+    const guide = el('button', 'menu-item help-guide', 'How to connect a console');
+    guide.type = 'button';
+    guide.addEventListener('click', () => {
+      K.closePop();
+      K.openGuide(b);
+    });
+    m.append(head, keys, guide);
     // The classic page only works with the local server (and is not in the
     // published image).
     if (K.transport.kind === 'server') {

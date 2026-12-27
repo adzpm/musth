@@ -102,6 +102,9 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
   // what it read from a console that has since gone.
   let link = 0;
   let linkDevice = null;
+  // Devices the page forgot itself (a browser may tell of a forgotten
+  // device as of one unplugged): the guide does not call those unplugged.
+  const forgotten = new WeakSet();
 
   const remembered = () => {
     try {
@@ -124,6 +127,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     if (conn) conn.close();
     conn = null;
     if (forget && held.length) {
+      for (const d of held) forgotten.add(d);
       device = null;
       preferred = null;
       linkDevice = null;
@@ -330,6 +334,7 @@ export function usbTransport({ usb = globalThis.navigator && globalThis.navigato
     available: Boolean(usb),
     unavailableText: 'This browser cannot reach USB devices (no WebUSB). Use desktop Chrome, Edge, Opera or another Chromium browser; Firefox and Safari do not have it. Or run python3 server.py and open the page it serves.',
     needsConnect: true,
+    forgotByPage: (d) => forgotten.has(d),
 
     // Whether the console's grant is kept in this browser between sessions.
     get remember() {

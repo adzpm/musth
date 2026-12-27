@@ -474,10 +474,13 @@ test('the top bar: every control names what it does, in groups; the Console and 
   await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the Console menu open');
   assert.equal(await p.js('document.querySelector("#top .console-btn").getAttribute("aria-expanded")'), 'true');
   const items = await p.js('[...document.querySelectorAll(".pop [role=menuitem]")].map((b) => b.textContent)');
-  for (const want of ['Capture console screen', 'Put back the theme from before', 'Choose another console…', 'Forget this console now', 'Check again']) assert.ok(items.includes(want), `${want} in ${items}`);
+  for (const want of ['How to connect a console…', 'Capture console screen', 'Put back the theme from before', 'Choose another console…', 'Forget this console now', 'Check again']) assert.ok(items.includes(want), `${want} in ${items}`);
   assert.equal(await p.js('Boolean(document.querySelector(".pop [role=menuitemcheckbox]"))'), true, 'Remember this console');
   assert.ok((await p.js('document.querySelector(".pop .menu-status").textContent')).length > 5);
-  // The focus is on the first item it can take; the arrows move.
+  // The focus is on the first item it can take (with no console, the
+  // guide); the arrows move.
+  assert.equal(await p.js('document.activeElement.textContent'), 'How to connect a console…');
+  await p.key('ArrowDown');
   assert.equal(await p.js('document.activeElement.textContent'), 'Choose another console…');
   await p.key('ArrowDown');
   assert.equal(await p.js('document.activeElement.textContent'), 'Forget this console now');
@@ -914,7 +917,7 @@ test('the Console menu by keys on the WebUSB page: Home, End and "Remember this 
   await p.key('Enter');
   await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the menu open');
   const focused = () => p.js('document.activeElement.textContent');
-  assert.equal(await focused(), 'Choose another console…');
+  assert.equal(await focused(), 'How to connect a console…');
   await p.key('End');
   assert.equal(await focused(), 'Remember this console in this browser');
   assert.equal(await p.js('document.activeElement.getAttribute("role")'), 'menuitemcheckbox');
@@ -927,7 +930,7 @@ test('the Console menu by keys on the WebUSB page: Home, End and "Remember this 
   await p.key('Enter');
   assert.equal(await p.state('K.transport.remember'), false, 'Enter turns it off');
   await p.key('Home');
-  assert.equal(await focused(), 'Choose another console…');
+  assert.equal(await focused(), 'How to connect a console…');
   await p.key('ArrowUp');
   assert.equal(await focused(), 'Remember this console in this browser', 'the arrows go round');
   // The menu is named by the console's state; its items are all it holds.

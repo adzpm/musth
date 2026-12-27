@@ -84,7 +84,9 @@ export const state = {
   preview: { showTitle: false, playMotion: true, bluetooth: false, network: false, sound: true, contentGames: false },
   variants: [],
   // Page layout, kept between reloads.
-  ui: { zoom: 'fit', open: {}, group: 'Colours' },
+  // guideOffer: the guide was offered after a Connect without a console
+  // (and dismissed or taken); it is not offered again.
+  ui: { zoom: 'fit', open: {}, group: 'Colours', guideOffer: false },
   storage: 'kept', // or 'too-big': the theme is not kept between reloads
   lastMove: performance.now(),
 };
@@ -282,6 +284,7 @@ export function restore() {
     if (saved.ui.zoom !== undefined) state.ui.zoom = saved.ui.zoom;
     Object.assign(state.ui.open, saved.ui.open);
     if (saved.ui.group) state.ui.group = saved.ui.group;
+    if (saved.ui.guideOffer) state.ui.guideOffer = true;
   }
 }
 const LOADING_KEY = `musth.loading.v1:${location.pathname}`;
@@ -327,9 +330,14 @@ export async function offerDraft() {
   if (yes) download(`${(theme.name || 'draft').replace(/[^A-Za-z0-9 ._()+-]/g, '').trim() || 'draft'} (draft).json`, JSON.stringify(theme, null, 2) + '\n', 'application/json');
 }
 
-export function setUi(key, value) {
+// now: kept at once rather than a moment later (a choice the page must not
+// forget even if it is closed right after).
+export function setUi(key, value, { now = false } = {}) {
   state.ui[key] = value;
-  saveSoon();
+  if (!now) return saveSoon();
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  save();
 }
 
 // ---------------------------------------------------------------- assets
@@ -2399,6 +2407,24 @@ export function schemeView() {
 
 export const consoleState = { status: { connected: false, state: transport.available ? 'checking' : 'none' }, running: false, shot: null };
 
+// The guide for getting a console connected (guide.js sets these): opened
+// from the Console menu, Help and a console problem in the messages, and
+// offered once after a Connect that brought no console.
+const guide = { open: () => {}, offer: () => {} };
+export function setGuide(fns) {
+  Object.assign(guide, fns);
+}
+export const openGuide = (from) => guide.open(from);
+
+// What a console problem in the messages offers: the guide.
+const GUIDE_ACTION = {
+  label: 'How to connect',
+  run: () => {
+    const from = document.querySelector('#top .messages-btn');
+    closePop();
+    openGuide(from);
+  },
+};
 const CONSOLE_PROBLEMS = {
   'no-webusb': 'warning', 'other-tab': 'warning', several: 'warning', claimed: 'error', auth: 'error', stalled: 'error',
   'no-interface': 'error', 'no-adb': 'error', unauthorized: 'error', offline: 'error', error: 'error', server: 'error',
@@ -2412,7 +2438,7 @@ export async function checkConsole() {
   consoleState.status = next;
   // A console that cannot be reached for a reason the user can act on is
   // a message while it lasts (not merely unplugged or not chosen yet).
-  if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console', standing: true });
+  if (CONSOLE_PROBLEMS[next.state]) M.post(CONSOLE_PROBLEMS[next.state], consoleLine(next), { about: 'Console', key: 'console', standing: true, action: GUIDE_ACTION });
   else M.drop('console');
   emit('console');
   // An install whose answer was lost, now settled: told once.
@@ -2559,9 +2585,20 @@ export async function connectConsole() {
   try {
     await transport.connect();
   } catch (e) {
-    if (e && e.name === 'NotFoundError') return;
+    if (e && e.name === 'NotFoundError') {
+      // The list was cancelled or had no console in it: the first time,
+      // the guide is offered in place.
+      guide.offer();
+      return;
+    }
     throw e;
   }
+}
+
+// A console the browser already allows, plugged in or out: the page looks
+// at once instead of at the next check.
+if (transport.kind === 'usb' && transport.available && globalThis.navigator && navigator.usb) {
+  for (const type of ['connect', 'disconnect']) navigator.usb.addEventListener(type, () => !consoleState.running && checkConsole());
 }
 
 // Leaving mid-send is safe for the console (see adb-transport.js), but the
@@ -2655,12 +2692,21 @@ export function consoleWidget() {
     hd.setAttribute('aria-hidden', 'true');
     head.append(hd, el('span', '', line));
     m.append(head);
+    // The guide: first while there is no console, last once there is one.
+    const guideItem = el('button', 'menu-item menu-guide', 'How to connect a console…');
+    guideItem.type = 'button';
+    guideItem.addEventListener('click', () => {
+      closePop();
+      openGuide(btn);
+    });
     if (!transport.available) {
       m.setAttribute('role', 'dialog');
       m.setAttribute('aria-label', 'Console');
+      m.append(guideItem);
       popoverAt(btn, m);
       return;
     }
+    guideItem.setAttribute('role', 'menuitem');
     m.setAttribute('role', 'menu');
     m.setAttribute('aria-label', `Console: ${line}`);
     head.setAttribute('aria-hidden', 'true');
@@ -2668,6 +2714,7 @@ export function consoleWidget() {
       const via = el('div', 'menu-via', `Through ${transport.kind === 'server' ? 'the local server' : transport.name}`);
       via.setAttribute('aria-hidden', 'true');
       m.append(via);
+      if (!s.connected) m.append(guideItem);
       const items = [
         ['Capture console screen', () => consoleAction(() => capture()), s.connected],
         [s.previous ? `Put back “${s.previous.active}”` : 'Put back the theme from before', () => consoleAction(putBack), s.connected && Boolean(s.previous)],
@@ -2686,6 +2733,7 @@ export function consoleWidget() {
         });
         m.append(b);
       }
+      if (s.connected) m.append(guideItem);
       if (transport.needsConnect) m.append(rememberRow());
     }
     menuAt(btn, m);

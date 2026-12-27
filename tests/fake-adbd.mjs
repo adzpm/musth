@@ -26,7 +26,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const id4 = (s) => new DataView(enc.encode(s).buffer).getUint32(0, true);
 const S = { SEND: id4('SEND'), RECV: id4('RECV'), DATA: id4('DATA'), DONE: id4('DONE'), OKAY: id4('OKAY'), FAIL: id4('FAIL'), QUIT: id4('QUIT') };
-const tick = () => new Promise((r) => setImmediate(r));
+// (In Node the next turn; in a page, where the page tests run it, a task.)
+const tick = () => new Promise((r) => (globalThis.setImmediate ? setImmediate(r) : setTimeout(r, 0)));
 
 function sum(d) {
   let s = 0;

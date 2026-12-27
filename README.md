@@ -30,8 +30,39 @@ console line says which):
   done with it (see "The browser's USB permission" below), so Connect asks
   again next time unless you choose to remember it.
 
-Either way the console needs ADB over USB enabled. `python3 server.py --no-console`
-serves the page as a preview with every console action switched off.
+Either way the console needs ADB over USB switched on, and muOS 2606.0 has
+it off. On the console:
+
+1. On the Main Menu, open **Configuration**.
+2. Move to **General** but do not open it, and press X (**Advanced**). A
+   **Warning** opens with **Cancel** chosen: press Up for **I Understand**,
+   then A.
+3. Press R1 until the top row says **Storage**, go down to **USB Function**
+   and press Right or Left until it says **Android Debug Bridge**.
+4. Press B. If it asks about **Unsaved Changes**, keep **Save** and press A.
+
+In short: Configuration › General, press X › Advanced › Storage › USB Function: Android Debug Bridge.
+The other values are Disabled (the default) and Media Transfer Protocol. The
+change applies when you leave Advanced and save, with no restart: muOS then
+starts its USB gadget with adbd. While Configuration › Connectivity › Direct
+Link › USB Cable is on, USB Function is paused; set USB Cable to Disabled.
+The console then shows up in the browser's USB list under its board name in
+capitals (such as RG35XX-H), made by MustardOS. Its USB ids are 1d6b:0105;
+a console switched to ADB from Media Transfer Protocol keeps 1d6b:0100 until
+it restarts, since muOS keeps the USB gadget it made for MTP. On Linux the
+browser and adb need a udev rule to open it. Save it as
+`/etc/udev/rules.d/51-musth-console.rules` (numbered below 73, or systemd
+does not apply `TAG+="uaccess"`, which gives the logged-in user access on
+systemd distributions; elsewhere your user must be in the plugdev group),
+run `sudo udevadm control --reload-rules` and plug the console in again:
+`SUBSYSTEM=="usb", ATTR{idVendor}=="1d6b", ATTR{idProduct}=="0105|0100", MODE="0664", GROUP="plugdev", TAG+="uaccess"`.
+All of this is read from the muOS 2606.0 sources (MustardOS/frontend and
+MustardOS/internal at the tag 2606.0_Andromeda); `web/adb-guide.js` names
+the files and lines, and the page's guide (see The page) shows the same
+steps from there.
+
+`python3 server.py --no-console` serves the page as a preview with every
+console action switched off.
 
 The page is plain files with relative paths, so it works from any folder and
 any host, at a sub-path or at `/` of a domain of its own.
@@ -200,9 +231,69 @@ to the control that stands in for it.
   panel marks them seen, and `Clear` empties it but for the warnings whose
   cause still holds, which go when it ends. Questions that need an
   answer at once (before replacing a theme, before discarding changes) are
-  still asked in the page. Help (a panel, not a menu) lists the keys and, with the local server,
-  links to the classic page at `/classic/` (the previous layout, kept for
-  now).
+  still asked in the page. Help (a panel, not a menu) lists the keys, opens
+  the guide to connecting a console and, with the local server, links to
+  the classic page at `/classic/` (the previous layout, kept for now).
+
+**Connecting a console.** `How to connect a console…` in the Console menu
+(its first item while there is no console), in Help, and on a console
+problem in the messages panel opens a guide: a window of its own in the
+middle of the page, with the editor dimmed behind it and out of reach
+(inert) while it is open, so the focus stays in the window. Everything the
+person needs is inside it, `Connect…` and `Send to console` included. Across
+its top, the path on the console as chips in one line, one per screen with
+the option and its value at the end, large enough to read from across a
+desk. On the left a live checklist, each step showing what the page knows
+of it; on the right the console's screen, drawn in the page with its real
+labels and the row to pick highlighted, for the step of the walk on the
+console chosen in the list (or with Previous and Next), and that step in
+large words under it. At 1280×800 it fits without scrolling; in a smaller
+window it scrolls inside itself, never the page. The steps:
+
+- **The browser** (WebUSB): whether it can reach USB. Without WebUSB the
+  guide says plainly that sending is not possible in this browser, and that
+  Export .muxthm works in any browser. With the local server: whether it
+  has found adb.
+- **Switch on ADB on the console**: the walk from Start, step by step,
+  each with its drawn screen; it folds away once the console answers.
+- **Plug it into this computer**, with a cable that carries data.
+- **Choose it in the browser** (`Connect…`, the browser's list) or **adb
+  finds the console** (local server), with what to do when it is held by
+  the desktop adb, asks for a key, stops answering, is one of several or
+  is lost.
+- **Connected**: the step ticks, the guide says so, and the window then
+  says that one thing: connected, what the console shows, and `Send to
+  console`. The path and the drawn walk step aside (`Show the steps on the
+  console` brings them back). A send started there closes the guide: the
+  send then reports in the editor as every send does (its toasts, the
+  console's screen captured after it, the messages), which the window would
+  cover.
+
+The page cannot see the console's setting or the cable, so those are
+things to do until the console answers, or until it has seen a device with
+ADB that it could not use (held by the desktop adb, asking for a key, not
+answering, not authorised): then ADB is on and the cable carries data, and
+both steps tick. While the guide is open and no console is connected, the
+page checks every few seconds; one check runs at a time, on either
+transport. Apart from the guide, the page also checks at once when a
+console the browser already allows is plugged in or out (WebUSB's connect
+and disconnect events), instead of at its next check. `It still does
+not show up` lists the causes in the order they happen: a cable that only
+charges, ADB not switched on, on Linux a missing udev rule, another program
+holding the console, a browser without WebUSB; the one the page's state
+points to is marked. When `Connect…` comes back without a console (the
+list cancelled or empty), a small note under the button offers the guide.
+It leaves the focus where it was, so the next key is still the person's,
+and a live region already in the page reads it out. `Show the guide` opens
+the window. Answered (`Show the guide`, `No thanks`, or Esc in it), it
+never comes back. Unanswered, it goes with the next click elsewhere (another
+`Connect…` included) or Esc, and is offered at most once per page load.
+Esc or × closes the window and gives the focus back to what opened it.
+While it is open no key reaches the editor behind it, wherever the focus
+is (a click on the window's text or on the dimmed page keeps it in the
+window), and Esc always closes it.
+Nothing in it calls anywhere. The steps and the console's words live in one place,
+`web/adb-guide.js`; `tests/guide.test.mjs` holds this README to it.
 
 Until the editor is usable (its code, the variants and the fonts loaded and
 the first frame drawn) the page shows a loading screen instead of a
@@ -218,8 +309,10 @@ makes the built-in sounds, `web/soundlib.js` is the sound library and the
 preview's playing, `web/sound-rules.js` says which sound the console plays
 when, `web/zoom.js`
 and `web/history.js` are the zoom maths and the undo stack, `web/reset.js`
-resets a part, `web/console.js` is the only place that talks to a console
-(a transport with status, send, capture, put back and remove: the local
+resets a part, `web/adb-guide.js` and `web/guide.js` are the guide to
+connecting a console (its steps and words, and the window), `web/console.js`
+is the only place that talks to a console (a transport with status, send,
+capture, put back and remove: the local
 server's, or WebUSB from the browser). The classic page lives in
 `web/classic/` and only shares the model, renderer and definitions; removing
 it is deleting that folder and the link in the Help menu.
@@ -230,6 +323,13 @@ and drives it with real mouse and key events through the DevTools protocol
 (`tests/page-driver.mjs`), each test with its own server, browser and
 temporary profile, and checks what the page shows. It waits on conditions
 on the page, never on a clock.
+
+`tests/guide.test.mjs` holds the guide to connecting a console: what each
+step says for every transport and console state, this README against
+`web/adb-guide.js`, and the page itself in the same way as
+`tests/page.test.mjs`, with a stand-in for WebUSB in the page whose
+consoles play adbd's side (`tests/page-usb.mjs` over the WebUSB tests'
+`tests/fake-adbd.mjs`) and the local server's answers given by the test.
 
 Everything loads by relative paths and the variants are plain files in
 `web/variants/`, so `web/` also works from any static host or sub-path:
