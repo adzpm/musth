@@ -361,13 +361,16 @@ The published site, https://musth.adz.pm/, counts its visits anonymously,
 so that it can be seen how the builder is used: how many people opened it,
 connected a console, sent a theme or exported one, and how long a visit
 lasts. It goes to the owner's own Umami server, `stats.adz.pm`, and nowhere
-else (`web/counting.js` is the only code that talks to it).
+else (`web/counting.js` is the only code that talks to it). Help says, by
+the switch "Count visits anonymously":
+
+> On musth.adz.pm, visits are counted on musth’s own server: that the page was opened, which actions were used (connect, send, export, save, open, a variant, the overview, the guide, put back) and how long it stayed open. The server keeps the country, region and city and the kind of browser, system and device, nothing that names you, and never your theme, files or console.
 
 - **What is sent:** a page view when the editor is ready (the address is
   always `/`; the site the visitor came from, as its origin only, such as
   `https://forum.example`; the browser's language and screen size), and one
-  event per action, each at most five times per page load and 25 requests
-  in all: `console-connected` (`transport`: `usb` or `server`), `theme-sent`
+  event per action, each at most five times per page load and 15 requests
+  in all, the page view included: `console-connected` (`transport`: `usb` or `server`), `theme-sent`
   (`transport`, and `result`: `ok`, `cancelled`, `busy`, `lost` or
   `failed`), `theme-exported`, `theme-saved`, `theme-opened`,
   `variant-picked` (`variant`: the file, such as `2-mustard`),
@@ -375,8 +378,9 @@ else (`web/counting.js` is the only code that talks to it).
   `messages` or `offer`), `put-back` (`result`: `ok` or `failed`), and
   `page-hidden` when the page is hidden or closed (`seconds` in the
   foreground since the last such report, rounded to ten with the rest
-  carried on; at most eight while the page lives, apart from the actions'
-  budget, and the last one as the page goes in any case).
+  carried on; at most four while the page lives, apart from the actions'
+  budget, and one more as the page goes; one leave makes one report). So a
+  page load sends at most 20 requests, within the service's burst limit.
 - **What is never sent:** anything of the theme (its name, colours, files,
   sizes), file names, the console's name, serial or anything read from it,
   text typed anywhere, error messages, the page's query or fragment, or the
@@ -392,7 +396,9 @@ else (`web/counting.js` is the only code that talks to it).
   server, a copy on another host, a file, the tests: no request is made at
   all), when the browser asks not to be tracked (Do Not Track, Global
   Privacy Control), when `localStorage['umami.disabled']` is set, or when
-  "Count visits anonymously" in Help is off (it sets that same key).
+  "Count visits anonymously" in Help is off (it sets that same key; turned
+  off, it holds at once for the visit even if the browser will not keep
+  the choice, and Help then says so).
 - **It never gets in the way:** nothing waits for it, nothing is retried,
   the first failure ends it for that page load, and the page works the same
   with the server blocked or down. The content security policy allows that

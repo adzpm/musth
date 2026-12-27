@@ -181,7 +181,7 @@ test('one page load sends at most a few of each kind and a fixed number in all; 
   assert.equal(sent.length, C.PER_LOAD);
   // The actions' cap does not take the time reports with it.
   assert.equal(c.hidden(30000), true, 'a report still goes out with the actions spent');
-  assert.ok(C.PER_LOAD <= 25, 'well under the service\u2019s burst limit per address');
+  assert.ok(C.PER_LOAD + C.HIDE_BUDGET + 1 <= 20, 'a page load stays within the service\u2019s burst of about 20 per address');
 });
 
 test('time in the foreground: each report carries the time since the last, rounded with the rest carried on; a budget of its own; the last one always goes', QUICK, async () => {
@@ -217,6 +217,52 @@ test('time in the foreground: each report carries the time since the last, round
   c2.hidden(0, true);
   await settle();
   assert.deepEqual(w2.sent.filter((x) => x.body.payload.name === 'page-hidden').map((x) => x.body.payload.data.seconds), [40]);
+});
+
+test('one leave, one report, in either order of pagehide and the hiding', QUICK, async () => {
+  for (const order of [['leaving first (Chrome)', [[42000, true], [0, false]]], ['hidden first', [[42000, false], [0, true]]]]) {
+    const { win, sent } = fakeWindow();
+    const c = C.createCounter(win);
+    c.view();
+    for (const [ms, leaving] of order[1]) c.hidden(ms, leaving);
+    await settle();
+    assert.deepEqual(sent.filter((x) => x.body.payload.name === 'page-hidden').map((x) => x.body.payload.data.seconds), [40], order[0]);
+  }
+});
+
+test('names the object prototype carries are not events', QUICK, () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.equal(C.cleanData(name), null, name);
+    const { win } = fakeWindow();
+    const c = C.createCounter(win);
+    c.view();
+    assert.equal(c.event(name), false, name);
+  }
+});
+
+test('off in the switch holds at once even when the browser will not keep it', QUICK, async () => {
+  const { win, sent } = fakeWindow();
+  win.localStorage.setItem = () => {
+    throw new DOMException('full', 'QuotaExceededError');
+  };
+  const c = C.createCounter(win);
+  c.view();
+  assert.equal(C.setCounting(false, win), false, 'not kept');
+  assert.equal(C.countingState(win), 'switch');
+  c.event('theme-saved');
+  c.event('overview-opened');
+  c.hidden(30000);
+  c.hidden(0, true);
+  await settle();
+  assert.equal(sent.length, 1, 'only the view from before');
+  assert.equal(C.setCounting(true, win), true);
+  assert.equal(C.countingState(win), '');
+});
+
+test('Help and the README say the same about it', QUICK, async () => {
+  const readme = await readFile(join(root, 'README.md'), 'utf8');
+  assert.ok(readme.includes(`> ${C.COUNTING_SENTENCE}`), 'the README quotes the sentence Help shows');
+  for (const word of ['connect', 'send', 'export', 'save', 'open', 'a variant', 'the overview', 'the guide', 'put back']) assert.ok(C.COUNTING_SENTENCE.includes(word), word);
 });
 
 test('the first failure ends counting for the page load: nothing is retried', QUICK, async () => {
@@ -291,7 +337,7 @@ test('on a local address the page makes no request to the counting service, what
   await p.soon('Boolean(document.querySelector(".pop .help-count"))', 'Help');
   // Help says why nothing is counted here.
   assert.equal(await p.js('document.querySelector(".help-count input").disabled'), true);
-  assert.match(await p.js('document.querySelector(".help-count-note").textContent'), /^Nothing is counted here: only the published site, musth\.adz\.pm, counts\./);
+  assert.match(await p.js('document.querySelector(".help-count-note").textContent'), /^Nothing is counted on this copy: only musth\.adz\.pm counts\. On musth\.adz\.pm, visits are counted/);
   await p.click('.pop .help-guide');
   await p.soon('!document.querySelector(".guide-back").hidden', 'the guide');
   await p.js('window.__usb.choose = "console"');
@@ -340,8 +386,9 @@ test('on the published site: one page view when the editor is ready, then each a
   await upTo(9, 'sent');
   // Leaving: how long it was in the foreground.
   await leave(p);
-  await upTo(10, 'hidden');
-  assert.deepEqual(names(p).slice(0, 10), ['view', 'theme-saved', 'theme-exported', 'variant-picked', 'theme-opened', 'overview-opened', 'guide-opened', 'console-connected', 'theme-sent', 'page-hidden']);
+  // One leave, one report; then the next page's own view.
+  await upTo(11, 'hidden, and the next page');
+  assert.deepEqual(names(p), ['view', 'theme-saved', 'theme-exported', 'variant-picked', 'theme-opened', 'overview-opened', 'guide-opened', 'console-connected', 'theme-sent', 'page-hidden', 'view']);
   for (const s of p.stats) {
     assert.equal(s.method, 'POST');
     assert.equal(s.url, 'https://stats.adz.pm/api/send');
@@ -370,7 +417,7 @@ test('the switch in Help turns it off in this browser, and back on', T, async (t
   assert.deepEqual(names(p), ['view']);
   await p.click('#top .help-btn');
   await p.soon('Boolean(document.querySelector(".pop .help-count input"))', 'Help');
-  assert.match(await p.js('document.querySelector(".help-count-note").textContent'), /musth\u2019s own server\. Never your theme, files or console\./);
+  assert.match(await p.js('document.querySelector(".help-count-note").textContent'), /nothing that names you, and never your theme, files or console\.$/);
   await p.click('.help-count input');
   assert.equal(await p.js('localStorage.getItem("umami.disabled")'), '1');
   await p.key('Escape');
@@ -391,11 +438,32 @@ test('the switch in Help turns it off in this browser, and back on', T, async (t
   assert.equal(await p.js('localStorage.getItem("umami.disabled")'), null);
 });
 
+test('the switch turned off holds at once when the browser will not keep it, and Help says so', T, async (t) => {
+  const p = await page(t, { published: true, script: `{ const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'umami.disabled') throw new DOMException('full', 'QuotaExceededError'); return set.call(this, k, v); }; }` });
+  if (!p) return;
+  await p.statsReach(1, 'the page view');
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop .help-count input"))', 'Help');
+  await p.click('.help-count input');
+  assert.equal(await p.js('document.querySelector(".help-count input").checked'), false);
+  assert.match(await p.js('document.querySelector(".help-count-note").textContent'), /^Off for this visit: this browser did not keep the choice\./);
+  assert.equal(await p.js('localStorage.getItem("umami.disabled")'), null, 'storage refused it');
+  await p.key('Escape');
+  await p.click('[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Save")');
+  await p.click('[...document.querySelectorAll(".view-mode button")].find((b) => b.textContent === "Overview")');
+  await p.soon('!document.getElementById("overview").hidden', 'the overview');
+  await leave(p);
+  // Nothing after the switch, not even the report as the page went; the
+  // next page, which the browser could not be told about, counts again.
+  await p.statsReach(2, 'the next page\u2019s view');
+  assert.deepEqual(names(p), ['view', 'view']);
+});
+
 test('Do Not Track, Global Privacy Control and umami.disabled each keep the published page silent', T, async (t) => {
   for (const [what, script, note] of [
     ['Do Not Track', `Object.defineProperty(Navigator.prototype, 'doNotTrack', { configurable: true, get: () => '1' });`, /^Off: this browser asks sites not to track it\./],
     ['Global Privacy Control', `Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { configurable: true, get: () => true });`, /^Off: this browser asks sites not to track it\./],
-    ['umami.disabled', `try { localStorage.setItem('umami.disabled', '1'); } catch {}`, /^Counts, without cookies/],
+    ['umami.disabled', `try { localStorage.setItem('umami.disabled', '1'); } catch {}`, /^Off in this browser\. On musth\.adz\.pm/],
   ]) {
     const p = await page(t, { published: true, script });
     if (!p) return;
@@ -417,9 +485,9 @@ test('the cap holds in the page: Save pressed ten times is counted five times', 
   const save = '[...document.querySelectorAll("#top button")].find((b) => b.textContent === "Save")';
   for (let i = 0; i < 10; i++) await p.click(save);
   await leave(p);
-  // The page view, five saves, and the last event of the page.
-  await p.statsReach(1 + C.PER_KIND + 1, 'every request of the page');
-  assert.equal(names(p)[C.PER_KIND + 1], 'page-hidden');
+  // The page view, five saves, one report as it goes; then the next page's view.
+  await p.statsReach(1 + C.PER_KIND + 2, 'every request of the page, and the next one');
+  assert.deepEqual(names(p), ['view', ...Array(C.PER_KIND).fill('theme-saved'), 'page-hidden', 'view']);
   assert.equal(names(p).filter((n) => n === 'theme-saved').length, C.PER_KIND);
 });
 

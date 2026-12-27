@@ -48,20 +48,24 @@ export const EVENTS = {
   'put-back': { result: ['ok', 'failed'] },
   'page-hidden': { seconds: 'seconds' },
 };
+// One page load sends at most PER_LOAD requests for the view and actions,
+// HIDE_BUDGET reports of time in the foreground (page-hidden: a budget of
+// their own, so neither starves the other) and the page's last report as
+// it goes: 20 in all, within the service's burst of about 20 per address.
 export const PER_KIND = 5;
-export const PER_LOAD = 25;
-// The reports of time in the foreground (page-hidden) have a budget of
-// their own, apart from the actions', so neither starves the other; the
-// page's last one, as it goes, is sent whatever is left.
-export const HIDE_BUDGET = 8;
+export const PER_LOAD = 15;
+export const HIDE_BUDGET = 4;
 // The key Umami's own script reads; the switch in Help sets it too.
 export const OFF_KEY = 'umami.disabled';
+
+// What the page says about it, in Help and, word for word, in the README.
+export const COUNTING_SENTENCE = 'On musth.adz.pm, visits are counted on musth\u2019s own server: that the page was opened, which actions were used (connect, send, export, save, open, a variant, the overview, the guide, put back) and how long it stayed open. The server keeps the country, region and city and the kind of browser, system and device, nothing that names you, and never your theme, files or console.';
 
 // The data of an event as it may be sent, or null when it is not one the
 // list allows.
 export function cleanData(name, data = {}) {
+  if (typeof name !== 'string' || !Object.hasOwn(EVENTS, name)) return null;
   const shape = EVENTS[name];
-  if (!shape || typeof name !== 'string') return null;
   const out = {};
   for (const [k, rule] of Object.entries(shape)) {
     const v = data[k];
@@ -90,11 +94,17 @@ export function referrerOrigin(referrer, own) {
 }
 
 // Why counting is off on this page, or '' when it is on.
+// Windows whose switch was turned off in this page load (kept in memory,
+// so off means off at once even when storage refuses to keep it).
+const turnedOff = new WeakSet();
+
 export function offBecause(win) {
   const loc = win.location || {};
   if (loc.protocol !== 'https:' || loc.hostname !== SERVICE.host) return 'host';
   const nav = win.navigator || {};
   if (nav.doNotTrack === '1' || nav.doNotTrack === 'yes' || win.doNotTrack === '1' || nav.globalPrivacyControl === true) return 'browser';
+  // Off in this page whatever storage did with the choice.
+  if (turnedOff.has(win)) return 'switch';
   try {
     if (win.localStorage && win.localStorage.getItem(OFF_KEY) !== null) return 'switch';
   } catch {
@@ -194,8 +204,9 @@ export function createCounter(win = globalThis) {
         owed = true;
         return false;
       }
-      // Already hidden, and that reported: no second, empty report.
-      if (leaving && ms <= 0 && !owed && hides > 0) return false;
+      // Nothing new since a report just sent (the page hidden and then
+      // going, in either order of the two events): no second, empty one.
+      if (ms <= 0 && !owed && hides > 0) return false;
       const seconds = Math.round(unreported / 10000) * 10;
       unreported -= seconds * 1000;
       hides++;
@@ -211,27 +222,45 @@ export const count = (name, data) => counter.event(name, data);
 
 if (globalThis.document && globalThis.addEventListener) {
   let shownSince = document.visibilityState === 'visible' ? performance.now() : null;
+  // The page is going: Chrome fires pagehide while the page is still
+  // visible and only then turns it hidden; that hiding is the same leave.
+  let gone = false;
   const hidden = (leaving) => {
     const ms = shownSince === null ? 0 : performance.now() - shownSince;
     shownSince = null;
     counter.hidden(ms, leaving);
   };
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') hidden(false);
-    else if (shownSince === null) shownSince = performance.now();
+    if (document.visibilityState === 'hidden') {
+      if (!gone) hidden(false);
+    } else if (shownSince === null) shownSince = performance.now();
   });
-  addEventListener('pagehide', () => hidden(true));
+  addEventListener('pagehide', () => {
+    if (!gone) hidden(true);
+    gone = true;
+  });
+  // Back from the browser's back-forward cache: a page that lives again.
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return;
+    gone = false;
+    if (document.visibilityState === 'visible') shownSince = performance.now();
+  });
 }
 
 // The switch in Help: whether counting is on here, and why not.
 export function countingState(win = globalThis) {
   return offBecause(win);
 }
+// Turns it on or off; off holds at once for this page load. Returns
+// whether the browser kept the choice for later visits.
 export function setCounting(on, win = globalThis) {
+  if (on) turnedOff.delete(win);
+  else turnedOff.add(win);
   try {
     if (on) win.localStorage.removeItem(OFF_KEY);
     else win.localStorage.setItem(OFF_KEY, '1');
+    return true;
   } catch {
-    // storage blocked: nothing to keep
+    return false;
   }
 }
