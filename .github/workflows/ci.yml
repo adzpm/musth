@@ -42,6 +42,42 @@ jobs:
       - name: Python tests
         run: python3 -m unittest -v tests.test_server
 
+  # TEMPORARY, removed before the pull request's last commit: the guide
+  # tests 40 times on the runner (4 jobs of 10 runs), every run counted.
+  guide-repeat:
+    name: Guide tests x10 (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Guide tests, 10 runs
+        env:
+          MUSTH_CHROME: /usr/bin/google-chrome
+          SHARD: ${{ matrix.shard }}
+        run: |
+          failed=0
+          for i in $(seq 1 10); do
+            if node --test tests/guide.test.mjs > run.log 2>&1; then
+              echo "shard $SHARD run $i: pass ($(grep -E '^ℹ (pass|fail) ' run.log | tr '\n' ' '))"
+            else
+              failed=$((failed + 1))
+              echo "::error::shard $SHARD run $i failed"
+              cat run.log
+            fi
+          done
+          echo "shard $SHARD: $((10 - failed)) of 10 runs passed"
+          test "$failed" -eq 0
+
   go:
     name: Go server
     runs-on: ubuntu-24.04
