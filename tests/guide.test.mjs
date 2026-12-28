@@ -387,6 +387,38 @@ test('local server: adb missing, then found and waiting, a problem, and a consol
   assert.equal(await p.js(`Boolean(${sendBtn})`), true);
 });
 
+// The console checks, held by the test (WebUSB, console: 'usb'). Every
+// check over WebUSB starts by asking the browser for the allowed devices,
+// and a check asked for while one runs shares it; holding that answer
+// holds every check, the page's first one, the guide's on opening, its
+// poll and the page's own alike. answerCheck(p) lets the waiting one
+// answer and returns once the page has heard it (the guide follows the
+// console in the same handler), so when the guide hears from the console,
+// and so may move the focus, is the test's choice, not the clock's.
+const HELD_CHECKS = `(() => {
+  const usb = navigator.usb;
+  const getDevices = usb.getDevices.bind(usb);
+  const c = (window.__checks = { waiting: [], heard: 0 });
+  usb.getDevices = () => new Promise((go) => c.waiting.push(go)).then(getDevices);
+})()`;
+async function answerCheck(p) {
+  await p.waitFor('window.__checks.waiting.length > 0', 'a console check waiting');
+  const heard = await p.js('(() => { const c = window.__checks; for (const go of c.waiting.splice(0)) go(); return c.heard; })()');
+  await p.waitFor(`window.__checks.heard > ${heard}`, 'the console check heard');
+}
+// Counts what the page hears from the console, then lets the page's first
+// check answer: the guide opens on a console state the page knows.
+async function holdChecks(p) {
+  await p.js('(async () => { (await import("/ui.js")).on((what) => what === "console" && window.__checks.heard++); })()');
+  await answerCheck(p);
+}
+const openFromHelp = async (p) => {
+  await p.click('#top .help-btn');
+  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
+  await p.click('.pop .help-guide');
+  await p.soon(guideOpen, 'the guide open');
+};
+
 const CONNECT_BTN = '[...document.querySelectorAll("#top .console .primary")].find((b) => b.textContent === "Connect…" && b.offsetParent)';
 const connectDone = '(async () => !(await import("/ui.js")).consoleState.running)()';
 const offerShown = 'Boolean(document.querySelector(".guide-offer"))';
@@ -522,8 +554,11 @@ test('after Forget this console now, the guide does not ask to plug it in again'
 });
 
 test('by keyboard: the walk with the arrows and its large picture, the focus kept inside, the page behind out of reach', T, async (t) => {
-  const p = await page(t, { console: 'usb' });
+  const p = await page(t, { console: 'usb', script: HELD_CHECKS });
   if (!p) return;
+  // The page knows the console's state (no console chosen: Connect… is
+  // offered); the guide's check on opening waits until the test lets it.
+  await holdChecks(p);
   await p.js('document.querySelector("#top .console-btn").focus()');
   await p.key('Enter');
   await p.soon('Boolean(document.querySelector(".pop [role=menu]"))', 'the menu');
@@ -564,6 +599,10 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
   // the causes, and round to the close button: the focus stays inside.
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.textContent'), 'Connect…');
+  // The guide's check answers with the focus on a control in the window:
+  // the focus stays where the person put it.
+  await answerCheck(p);
+  assert.equal(await p.js('document.activeElement.textContent'), 'Connect…', 'the console\u2019s answer leaves the focus alone');
   await p.key('Tab');
   assert.equal(await p.js('document.activeElement.textContent'), 'Previous');
   await p.key('Tab');
@@ -593,8 +632,9 @@ test('by keyboard: the walk with the arrows and its large picture, the focus kep
 });
 
 test('with the focus strayed to the page, the browser\u2019s own shortcuts still go through; undo does not', T, async (t) => {
-  const p = await page(t, { console: 'usb' });
+  const p = await page(t, { console: 'usb', script: HELD_CHECKS });
   if (!p) return;
+  await holdChecks(p);
   await p.click('input.name');
   await p.key('End');
   await p.type('z');
@@ -604,16 +644,19 @@ test('with the focus strayed to the page, the browser\u2019s own shortcuts still
   // Whether each key's default action was prevented, read once its
   // handling is over.
   await p.js(`window.__prevented = {}; addEventListener('keydown', (e) => setTimeout(() => (window.__prevented[e.key] = e.defaultPrevented)), true)`);
-  await p.click('#top .help-btn');
-  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
-  await p.click('.pop .help-guide');
-  await p.soon(guideOpen, 'the guide open');
+  await openFromHelp(p);
+  // The guide's check on opening answers first; the next one waits, so
+  // the keys below come with the focus still on the page. (The other
+  // order, the console heard after the focus left, is in the test below.)
+  await answerCheck(p);
   await p.js('document.activeElement.blur()');
+  assert.equal(await p.js('document.activeElement === document.body'), true);
   await p.key('f', { meta: true });
   await p.soon('"f" in window.__prevented', 'the key handled');
   assert.equal(await p.js('window.__prevented.f'), false, 'the first ⌘F is not swallowed');
   assert.equal(await p.js('document.querySelector(".guide").contains(document.activeElement)'), true, 'and the focus is back in the window');
   await p.js('document.activeElement.blur()');
+  assert.equal(await p.js('document.activeElement === document.body'), true);
   await p.key('z', { meta: true });
   await p.soon('"z" in window.__prevented', 'the key handled');
   assert.equal(await p.js('window.__prevented.z'), true, '⌘Z is the editor\u2019s: held');
@@ -655,8 +698,9 @@ test('when the console connects from the window, the focus moves to Send to cons
 });
 
 test('no key reaches the editor behind the window, even after a click on its text or on the dimmed page; Esc always closes it', T, async (t) => {
-  const p = await page(t, { console: 'usb' });
+  const p = await page(t, { console: 'usb', script: HELD_CHECKS });
   if (!p) return;
+  await holdChecks(p);
   // A change that undo would take back.
   await p.click('input.name');
   await p.key('End');
@@ -673,33 +717,50 @@ test('no key reaches the editor behind the window, even after a click on its tex
     await p.key('ArrowDown');
     await p.key('Enter');
   };
+  // The guide checks the console on opening (and every few seconds), and
+  // what it hears may move the focus: each case is tried with the check
+  // answering before the click or the focus put on the page, and after.
   for (const [where, at] of [['the dimmed page', async () => p.clickAt(20, 400)], ['a step\u2019s text', async () => p.click('.g-step[data-step="cable"] .g-step-text')], ['the drawn screen', async () => p.click('.g-walk-pic .g-shot')]]) {
-    await p.click('#top .help-btn');
-    await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
-    await p.click('.pop .help-guide');
-    await p.soon(guideOpen, 'the guide open');
-    await at();
-    assert.equal(await p.js('document.querySelector(".guide-back").contains(document.activeElement)'), true, `the focus stays in the window after a click on ${where}`);
-    await press();
-    assert.deepEqual(await behind(), still, `nothing changed behind after a click on ${where}`);
-    assert.equal(await p.js(guideOpen), true);
-    await p.key('Escape');
-    await p.soon(guideClosed, `Esc closes it after a click on ${where}`);
+    for (const heardFirst of [true, false]) {
+      const what = `a click on ${where}, the console heard ${heardFirst ? 'before' : 'after'} it`;
+      await openFromHelp(p);
+      if (heardFirst) await answerCheck(p);
+      await at();
+      assert.equal(await p.js('document.querySelector(".guide-back").contains(document.activeElement)'), true, `the focus stays in the window after ${what}`);
+      if (!heardFirst) {
+        await p.js('void (window.__at = document.activeElement)');
+        await answerCheck(p);
+        assert.equal(await p.js('document.activeElement === window.__at'), true, `the console\u2019s answer leaves the focus where the click put it: ${what}`);
+      }
+      await press();
+      assert.deepEqual(await behind(), still, `nothing changed behind after ${what}`);
+      assert.equal(await p.js(guideOpen), true);
+      await p.key('Escape');
+      await p.soon(guideClosed, `Esc closes it after ${what}`);
+    }
   }
   // Even with the focus put outside the window (it cannot get there by the
-  // mouse or Tab), a key is stopped and Esc closes.
-  await p.click('#top .help-btn');
-  await p.soon('Boolean(document.querySelector(".pop .help-guide"))', 'Help');
-  await p.click('.pop .help-guide');
-  await p.soon(guideOpen, 'the guide open');
-  await p.js('document.activeElement.blur()');
-  assert.equal(await p.js('document.activeElement === document.body'), true);
-  await press();
-  assert.deepEqual(await behind(), still, 'nothing changed behind with the focus on the page');
-  assert.equal(await p.js('document.querySelector(".guide").contains(document.activeElement)'), true, 'a key brings the focus back in');
-  await p.js('document.activeElement.blur()');
-  await p.key('Escape');
-  await p.soon(guideClosed, 'Esc closes it with the focus on the page');
+  // mouse or Tab), a key is stopped and Esc closes. Heard after the focus
+  // left, the console's answer brings the focus back into the window, and
+  // the keys then come there.
+  for (const heardFirst of [true, false]) {
+    const what = heardFirst ? 'the console heard, then the focus put on the page' : 'the focus put on the page, then the console heard';
+    await openFromHelp(p);
+    if (heardFirst) await answerCheck(p);
+    await p.js('document.activeElement.blur()');
+    assert.equal(await p.js('document.activeElement === document.body'), true, what);
+    if (!heardFirst) {
+      await answerCheck(p);
+      assert.equal(await p.js('document.activeElement.id'), 'guide-title', `the console\u2019s answer brings the focus back in: ${what}`);
+    }
+    await press();
+    assert.deepEqual(await behind(), still, `nothing changed behind: ${what}`);
+    assert.equal(await p.js('document.querySelector(".guide").contains(document.activeElement)'), true, `the focus is in the window: ${what}`);
+    await p.js('document.activeElement.blur()');
+    assert.equal(await p.js('document.activeElement === document.body'), true, what);
+    await p.key('Escape');
+    await p.soon(guideClosed, `Esc closes it with the focus on the page: ${what}`);
+  }
 });
 
 test('after a Connect attempt in the window the focus is back on Connect…', T, async (t) => {
